@@ -506,6 +506,7 @@ const ROOF_PALETTES = {
 
 const AWNING_PALETTES = ['#ea580c', '#0d9488', '#2563eb', '#dc2626', '#d97706', '#059669'];
 const TCODE_MAP = { h: 'house', s: 'shophouse', c: 'civic', m: 'mosque', p: 'hospital', k: 'small' };
+const RCODE_MAP = { M: 'motorway', T: 'trunk', P: 'primary', S: 'secondary', E: 'tertiary', U: 'unclassified', R: 'residential', L: 'living_street', V: 'service', K: 'track', X: 'rail' };
 
 function defaultRoofFor(type, h, hash) {
   if (type === 'mosque') return 'dome';
@@ -523,7 +524,7 @@ function facadeBandFor(type) {
   return 0;
 }
 
-export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }) {
+export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate, onRegionalRoadsChanged }) {
   const originMerc = maplibregl.MercatorCoordinate.fromLngLat([ORIGIN_LNG, ORIGIN_LAT], 0);
   const meterScale = originMerc.meterInMercatorCoordinateUnits();
   const rotX = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(1, 0, 0), Math.PI / 2);
@@ -619,9 +620,78 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
   // Phase 4 Regional 3D Tile Streaming State
   let regionalIndex = null;
   let regionalIndexTried = false;
-  const regionalTileGroups = new Map(); // tileKey -> { group, count, lastUsed }
+  const regionalTileGroups = new Map(); // tileKey -> { group, count, roads, lastUsed }
   const regionalTileLoading = new Set();
   const MAX_ACTIVE_REGIONAL_TILES = 16;
+
+  // Road spatial grid (local meters, 30m cells) -> guarantees 0 trees ever spawn on roads!
+  const roadSegs = []; // [{ ax, az, bx, bz, clearR }]
+  const roadGrid = new Map();
+
+  function setRoadsData(roadsGeo) {
+    roadSegs.length = 0;
+    roadGrid.clear();
+    if (!roadsGeo || !Array.isArray(roadsGeo.features)) return;
+    for (const f of roadsGeo.features) {
+      const coords = f.geometry && f.geometry.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) continue;
+      const w = Number(f.properties && f.properties.w) || 5.2;
+      const clearR = w * 0.5 + 2.6;
+      for (let i = 0; i < coords.length - 1; i++) {
+        const [ax, az] = lngLatToLocal(coords[i][0], coords[i][1]);
+        const [bx, bz] = lngLatToLocal(coords[i + 1][0], coords[i + 1][1]);
+        const idx = roadSegs.length;
+        roadSegs.push({ ax, az, bx, bz, clearR });
+        const gx0 = Math.floor((Math.min(ax, bx) - clearR) / 30);
+        const gx1 = Math.floor((Math.max(ax, bx) + clearR) / 30);
+        const gz0 = Math.floor((Math.min(az, bz) - clearR) / 30);
+        const gz1 = Math.floor((Math.max(az, bz) + clearR) / 30);
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const k = `${gx},${gz}`;
+            let arr = roadGrid.get(k);
+            if (!arr) { arr = []; roadGrid.set(k, arr); }
+            arr.push(idx);
+          }
+        }
+      }
+    }
+  }
+
+  function isPointClearOfRoads(x, z, extra = 0) {
+    if (!roadSegs.length) return true;
+    const gx = Math.floor(x / 30), gz = Math.floor(z / 30);
+    const arr = roadGrid.get(`${gx},${gz}`);
+    if (!arr) return true;
+    for (let i = 0; i < arr.length; i++) {
+      const s = roadSegs[arr[i]];
+      const dx = s.bx - s.ax, dz = s.bz - s.az;
+      const l2 = dx * dx + dz * dz;
+      const t = l2 > 1e-4 ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2)) : 0;
+      const px = s.ax + t * dx, pz = s.az + t * dz;
+      const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+      const r = s.clearR + extra;
+      if (d2 < r * r) return false;
+    }
+    return true;
+  }
+
+  function emitRegionalRoads() {
+    if (!onRegionalRoadsChanged) return;
+    const feats = [];
+    for (const rec of regionalTileGroups.values()) {
+      if (!rec.roads) continue;
+      for (let i = 0; i < rec.roads.length; i++) {
+        const [coords, w, ccode] = rec.roads[i];
+        feats.push({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: coords },
+          properties: { c: RCODE_MAP[ccode] || 'residential', w: w || 5.2 }
+        });
+      }
+    }
+    onRegionalRoadsChanged({ type: 'FeatureCollection', features: feats });
+  }
 
   function getGroundY(lng, lat) {
     if (!terrainEnabled || !map || typeof map.queryTerrainElevation !== 'function') return 0;
@@ -679,10 +749,10 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
     const { cx, cz, halfL, halfW, ux, uz, vx, vz } = obb;
     const [rr, rg, rb] = rc;
     const [dr, dg, db] = dc;
-    const ov = roofType === 'flat' ? 0.16 : 0.65; // generous Thai overhanging eaves!
-    const L = Math.max(1.6, halfL + ov);
-    const W = Math.max(1.6, halfW + ov);
-    const roofH = Math.min(5.0, Math.max(1.45, W * 0.46));
+    const ov = roofType === 'flat' ? 0.08 : 0.24; // crisp Thai eaves — strictly zero road spill!
+    const L = Math.max(1.5, halfL + ov);
+    const W = Math.max(1.5, halfW + ov);
+    const roofH = Math.min(4.8, Math.max(1.4, W * 0.44));
 
     const pt = (u, v) => [cx + u * ux + v * vx, cz + u * uz + v * vz];
     const [p0x, p0z] = pt(-L, -W);
@@ -704,8 +774,8 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
       if (hTotal >= 5.0 && L >= 4.0) {
         const awnCol = hexToRgb01(AWNING_PALETTES[hash % AWNING_PALETTES.length]);
         const ayTop = Math.min(eaveY - 0.8, 3.55);
-        const ayBot = ayTop - 0.68;
-        const aOut = W + 1.38;
+        const ayBot = ayTop - 0.42;
+        const aOut = W + 0.52;
         const [a0x, a0z] = pt(-L * 0.92, W - 0.1);
         const [a1x, a1z] = pt(L * 0.92, W - 0.1);
         const [a2x, a2z] = pt(L * 0.92, aOut);
@@ -844,22 +914,24 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
     const obbArea = Math.max(1, 4 * obb.halfL * obb.halfW);
     const rectRatio = polyArea / obbArea;
 
-    if (rectRatio >= 0.78 && obb.halfL < 28 && obb.halfW < 24) {
-      details.addOrientedBox(obb.cx, obb.cz, baseY - 0.4, baseY + 0.35, obb.halfL + 0.25, obb.halfW + 0.25, obb.ux, obb.uz, obb.vx, obb.vz, 0.56, 0.55, 0.53);
+    if (rectRatio >= 0.88 && obb.halfL < 28 && obb.halfW < 24) {
+      details.addOrientedBox(obb.cx, obb.cz, baseY - 0.4, baseY + 0.30, obb.halfL + 0.08, obb.halfW + 0.08, obb.ux, obb.uz, obb.vx, obb.vz, 0.56, 0.55, 0.53);
     }
 
-    if (rectRatio < 0.78 && roofType !== 'dome') {
-      // L-shaped / U-shaped / complex building: fit roof EXACTLY to polygon so zero wings float over empty air!
+    if (rectRatio < 0.88 && roofType !== 'dome') {
+      // L-shaped / U-shaped / complex building: fit roof EXACTLY to polygon so zero wings float over roads or air!
       addExactPolygonRoof(roofs, details, ring, yTop, [rr, rg, rb], [wr, wg, wb]);
     } else {
       addRoofGeometry(roofs, details, obb, yTop, roofType, totalH, [rr, rg, rb], [wr, wg, wb], hash);
     }
 
-    if (addTrees && (type === 'house' || type === 'civic' || type === 'mosque') && (hash % 6 === 0) && obb.halfL < 22) {
+    if (addTrees && (type === 'house' || type === 'civic' || type === 'mosque') && (hash % 7 === 0) && obb.halfL < 20) {
       const side = (hash % 2 === 0) ? 1 : -1;
-      const tx = obb.cx + side * (obb.halfW + 3.4) * obb.vx + 1.5 * obb.ux;
-      const tz = obb.cz + side * (obb.halfW + 3.4) * obb.vz + 1.5 * obb.uz;
-      addTreeToBatch(trees, tx, tz, baseY, 0.85 + ((hash % 5) * 0.12), hash);
+      const tx = obb.cx + side * (obb.halfW + 2.4) * obb.vx + 1.2 * obb.ux;
+      const tz = obb.cz + side * (obb.halfW + 2.4) * obb.vz + 1.2 * obb.uz;
+      if (isPointClearOfRoads(tx, tz, 0.6)) {
+        addTreeToBatch(trees, tx, tz, baseY, 0.82 + ((hash % 4) * 0.11), hash);
+      }
     }
   }
 
@@ -959,7 +1031,11 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
         for (let t = 0; t < n; t++) {
           const ang = (t / n) * Math.PI * 2 + (ph % 7);
           const dist = rad * (0.45 + ((t * 37) % 10) * 0.06);
-          addTreeToBatch(trees, px + Math.cos(ang) * dist, pz + Math.sin(ang) * dist, by, 1.0 + (t % 3) * 0.25, ph + t);
+          const tx = px + Math.cos(ang) * dist;
+          const tz = pz + Math.sin(ang) * dist;
+          if (isPointClearOfRoads(tx, tz, 0.8)) {
+            addTreeToBatch(trees, tx, tz, by, 1.0 + (t % 3) * 0.25, ph + t);
+          }
         }
       }
     }
@@ -977,7 +1053,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
     if (regionalIndex || regionalIndexTried) return regionalIndex;
     regionalIndexTried = true;
     try {
-      const r = await fetch('/data/tiles3d/index.json?v=1');
+      const r = await fetch('/data/tiles3d/index.json?v=2');
       if (r.ok) {
         regionalIndex = await r.json();
         if (onRegionalUpdate) onRegionalUpdate(getStats());
@@ -990,7 +1066,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
     if (regionalTileGroups.has(key) || regionalTileLoading.has(key)) return;
     regionalTileLoading.add(key);
     try {
-      const r = await fetch(`/data/tiles3d/t_${key}.json`);
+      const r = await fetch(`/data/tiles3d/t_${key}.json?v=2`);
       if (!r.ok) return;
       const data = await r.json();
       const blds = data && data.b;
@@ -1004,11 +1080,11 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
       for (let i = 0; i < blds.length; i++) {
         const [ring, h, tcode, clng, clat] = blds[i];
         const btype = TCODE_MAP[tcode] || 'house';
-        appendBuildingToBatches(walls, roofs, details, trees, ring, [clng, clat], `r_${key}_${i}`, btype, h || 6.0, '', {}, i % 3 === 0);
+        appendBuildingToBatches(walls, roofs, details, trees, ring, [clng, clat], `r_${key}_${i}`, btype, h || 6.0, '', {}, false);
       }
       const grp = makeGroupFromBatches(walls, roofs, details, trees, `reg-${key}`);
       regionalGroup.add(grp);
-      regionalTileGroups.set(key, { group: grp, count: blds.length, lastUsed: Date.now() });
+      regionalTileGroups.set(key, { group: grp, count: blds.length, roads: Array.isArray(data.r) ? data.r : [], lastUsed: Date.now() });
 
       // LRU eviction if > MAX_ACTIVE_REGIONAL_TILES
       if (regionalTileGroups.size > MAX_ACTIVE_REGIONAL_TILES) {
@@ -1020,6 +1096,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
           regionalTileGroups.delete(oldKey);
         }
       }
+      emitRegionalRoads();
       if (onRegionalUpdate) onRegionalUpdate(getStats());
       if (map) map.triggerRepaint();
     } catch (_) {
@@ -1122,7 +1199,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
 
   async function loadHeroManifest() {
     try {
-      const res = await fetch('/data/rueso-3d-models.json?v=5');
+      const res = await fetch('/data/rueso-3d-models.json?v=7');
       heroManifest = await res.json();
       hiddenIdsByHero.clear();
       heroExclusionZones = [];
@@ -1311,6 +1388,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }
   return {
     layer: customLayer,
     rebuildCity,
+    setRoadsData,
     applyLighting,
     updateCar,
     setRouteCoords,

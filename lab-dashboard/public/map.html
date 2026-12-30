@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css">
 <script src="/vendor/maplibre/maplibre-gl.js"></script>
 <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
-<script src="/map-3d-engine.js?v=20261230-8"></script>
+<script src="/map-3d-engine.js?v=20261230-9"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/map-guide-modal.js?v=20261227-1" defer></script>
 <style>
@@ -536,8 +536,9 @@
 
 <!-- 3D Mode Compact Controls (visible only in 3D mode) -->
 <div class="hud-3d-bar" id="hud-3d-bar">
-  <span class="hud-3d-chip badge" id="b3d-count-badge">🏘️ 2,584 ตึก</span>
+  <span class="hud-3d-chip badge" id="b3d-count-badge">🏘️ 4,500+ ตึก</span>
   <button type="button" class="hud-3d-chip active" id="b3d-city-mode" title="สลับโหมดเมืองสถาปัตยกรรมจริง 3D / บล็อกเบา">🏘️ เมืองจริง</button>
+  <button type="button" class="hud-3d-chip active" id="b3d-roads-toggle" title="เปิด/ปิดเส้นแนวถนนจริง 3D (กันตึกล้ำถนนชัดเจน)">🛣️ ถนน</button>
   <select class="hud-3d-select" id="b3d-landmarks" title="บินไปดูแลนด์มาร์ก 3D ของจริงในรือเสาะ"></select>
   <button type="button" class="hud-3d-chip" id="b3d-terrain" title="เปิด/ปิดภูเขา 3D">🏔️ ภูเขา</button>
   <button type="button" class="hud-3d-chip" id="b3d-pitch" title="ปรับมุมเอียงกล้อง 3D">📐 เอียง</button>

@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "region": "Rueso, Narathiwat + Southern Thailand Phase 4",
+  "version": 5,
+  "region": "Rueso, Narathiwat + Southern Thailand Phase 4 (Road-Cleared v4)",
   "center": [101.5161127, 6.38614],
   "carModel": {
     "url": "/data/models/rueso_3d_car.glb",
@@ -9,17 +9,17 @@
   },
   "models": [
     {
-      "id": "home-villa-v2",
+      "id": "home-villa-v3",
       "name": "บ้านของมึง (หลังคาแดง + บ้านติดกัน)",
-      "url": "/data/models/rueso_home_villa.glb?v=2",
+      "url": "/data/models/rueso_home_villa.glb?v=3",
       "vaultId": "rueso-home-villa-d49067",
-      "lng": 101.516145,
-      "lat": 6.386226,
+      "lng": 101.516162,
+      "lat": 6.386220,
       "altitude": 0,
-      "rotateDeg": -33,
+      "rotateDeg": -28,
       "scale": 1.0,
-      "replacesIds": ["home_main_red", "home_attached_east"],
-      "hideRadiusM": 11
+      "replacesIds": ["home_main_red", "home_attached_east", "r_4055"],
+      "hideRadiusM": 14.5
     },
     {
       "id": "mosque-jamiyah-v1",
@@ -30,7 +30,7 @@
       "lat": 6.395828,
       "altitude": 0,
       "rotateDeg": 75,
-      "scale": 1.05,
+      "scale": 1.02,
       "replacesIds": ["b_148"],
       "hideRadiusM": 18
     },
@@ -39,13 +39,13 @@
       "name": "สถานีรถไฟรือเสาะ",
       "url": "/data/models/rueso_railway_station.glb",
       "vaultId": "rueso-railway-station-dd34e9",
-      "lng": 101.515111,
-      "lat": 6.394152,
+      "lng": 101.515155,
+      "lat": 6.394175,
       "altitude": 0,
       "rotateDeg": 124,
-      "scale": 1.25,
+      "scale": 1.18,
       "replacesIds": ["b_537"],
-      "hideRadiusM": 20
+      "hideRadiusM": 18
     },
     {
       "id": "hospital-rueso-v1",
@@ -56,7 +56,7 @@
       "lat": 6.377004,
       "altitude": 0,
       "rotateDeg": 15,
-      "scale": 1.15,
+      "scale": 1.12,
       "replacesIds": ["b_1778"],
       "hideRadiusM": 20
     },
@@ -69,7 +69,7 @@
       "lat": 6.392403,
       "altitude": 0,
       "rotateDeg": -141,
-      "scale": 1.35,
+      "scale": 1.28,
       "replacesIds": ["b_2345"],
       "hideRadiusM": 20
     }

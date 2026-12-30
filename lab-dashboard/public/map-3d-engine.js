@@ -18,13 +18,13 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     toast
   } = ctx;
 
-  const HOME = { lng: 101.516136, lat: 6.386220 };
+  const HOME = { lng: 101.516162, lat: 6.386220 };
   const GPS_HOME = { lng: 101.5161127, lat: 6.38614 };
   const WORK = { lng: 101.517558, lat: 6.393277 };
-  const STATION = { lng: 101.515111, lat: 6.394152 };
+  const STATION = { lng: 101.515155, lat: 6.394175 };
 
   const LANDMARKS = [
-    { id: 'home', label: '🏠 บ้านของมึง (หลังคาแดง + บ้านติดกัน)', lng: 101.516136, lat: 6.386200, zoom: 18.6, pitch: 62, bearing: -16 },
+    { id: 'home', label: '🏠 บ้านของมึง (หลังคาแดง + บ้านติดกัน)', lng: 101.516162, lat: 6.386210, zoom: 18.6, pitch: 62, bearing: -16 },
     { id: 'mosque', label: '🕌 มัสยิดยุมอียะห์ (3D Dome)', lng: 101.517933, lat: 6.395828, zoom: 18.1, pitch: 64, bearing: -25 },
     { id: 'station', label: '🚂 สถานีรถไฟรือเสาะ (3D)', lng: 101.515111, lat: 6.394152, zoom: 17.9, pitch: 62, bearing: 35 },
     { id: 'market', label: '🛒 ตลาดสดรือเสาะ (3D)', lng: 101.51784, lat: 6.392403, zoom: 18.0, pitch: 64, bearing: -40 },
@@ -51,6 +51,7 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
   let styleReady = false;
   let currentMode = 'sat'; // 'dark' | 'street' | 'sat'
   let realCityOn = true;   // True = Three.js Real Architecture + GLBs; False = MapLibre Flat Blocks
+  let roadsOn = true;      // True = Crisp true-width vector road corridors below 3D city
   let terrainOn = false;   // Default flat ground so 3D town streets/buildings align razor-sharp; toggleable anytime
   let radiusOn = false;
   let orbiting = false;
@@ -64,6 +65,8 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
   let city3d = null;
   let cityModulePromise = null;
   let buildingsGeo = null;
+  let roadsGeo = null;
+  let regionalRoadsGeo = { type: 'FeatureCollection', features: [] };
   let poisData = null;
   let dataLoading = false;
   let selectedFeature = null;
@@ -367,7 +370,7 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
   async function ensureCityLayerAttached() {
     if (!m3d || !styleReady) return;
     if (!cityModulePromise) {
-      cityModulePromise = import('/map-3d-city.js?v=20261230-8').catch((e) => {
+      cityModulePromise = import('/map-3d-city.js?v=20261230-9').catch((e) => {
         console.warn('[map-3d-engine] Three.js city layer failed to import:', e);
         cityModulePromise = null;
         return null;
@@ -384,7 +387,13 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
             carMarker.getElement().style.opacity = realCityOn ? '0' : '1';
           }
         },
-        onRegionalUpdate: () => updateCountBadge()
+        onRegionalUpdate: () => updateCountBadge(),
+        onRegionalRoadsChanged: (geo) => {
+          regionalRoadsGeo = geo || { type: 'FeatureCollection', features: [] };
+          if (m3d && styleReady && m3d.getSource('regional-roads')) {
+            m3d.getSource('regional-roads').setData(regionalRoadsGeo);
+          }
+        }
       });
     }
     if (!m3d.getLayer('rueso-city-3d-layer')) {
@@ -395,6 +404,7 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     city3d.setVisible(realCityOn);
     city3d.applyLighting(currentMode);
     city3d.setTerrainEnabled(terrainOn);
+    if (roadsGeo && city3d.setRoadsData) city3d.setRoadsData(roadsGeo);
     if (buildingsGeo) {
       city3d.rebuildCity(buildingsGeo, poisData, overrides);
     }
@@ -419,9 +429,140 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     }
   }
 
+  function getRoadPaint(mode) {
+    const isSat = mode === 'sat';
+    const isDay = mode === 'street';
+    return {
+      casingColor: isDay ? '#94a3b8' : (isSat ? '#cbd5e1' : '#334155'),
+      casingOp: isSat ? 0.62 : 0.88,
+      surfColor: [
+        'match', ['get', 'c'],
+        'motorway', isDay ? '#475569' : '#1e293b',
+        'trunk', isDay ? '#475569' : '#1e293b',
+        'primary', isDay ? '#526072' : '#243041',
+        'secondary', isDay ? '#64748b' : '#2c394b',
+        'tertiary', isDay ? '#738296' : '#334155',
+        isDay ? '#94a3b8' : '#3b4859'
+      ],
+      surfOp: isSat ? 0.56 : (isDay ? 0.78 : 0.90),
+      dashColor: isSat ? '#f8fafc' : (isDay ? '#ffffff' : '#fbbf24'),
+      dashOp: isSat ? 0.72 : 0.82
+    };
+  }
+
+  function addRoadLayersFor(sourceId, prefix) {
+    const rp = getRoadPaint(currentMode);
+    const vis = roadsOn ? 'visible' : 'none';
+    const beforeId = m3d.getLayer('nav-routes-glow')
+      ? 'nav-routes-glow'
+      : (m3d.getLayer('rueso-buildings-3d')
+        ? 'rueso-buildings-3d'
+        : (m3d.getLayer('rueso-city-3d-layer') ? 'rueso-city-3d-layer' : undefined));
+    const roadWidthExpr = (scale) => [
+      'interpolate', ['exponential', 2], ['zoom'],
+      13, ['*', ['coalesce', ['get', 'w'], 5.2], 0.14 * scale],
+      16, ['*', ['coalesce', ['get', 'w'], 5.2], 0.92 * scale],
+      18, ['*', ['coalesce', ['get', 'w'], 5.2], 3.45 * scale],
+      20, ['*', ['coalesce', ['get', 'w'], 5.2], 12.8 * scale]
+    ];
+    if (!m3d.getLayer(`${prefix}-casing`)) {
+      m3d.addLayer({
+        id: `${prefix}-casing`,
+        type: 'line',
+        source: sourceId,
+        filter: ['!=', ['get', 'c'], 'rail'],
+        layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
+        paint: {
+          'line-color': rp.casingColor,
+          'line-width': roadWidthExpr(1.22),
+          'line-opacity': rp.casingOp
+        }
+      }, beforeId);
+    }
+    if (!m3d.getLayer(`${prefix}-surface`)) {
+      m3d.addLayer({
+        id: `${prefix}-surface`,
+        type: 'line',
+        source: sourceId,
+        filter: ['!=', ['get', 'c'], 'rail'],
+        layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
+        paint: {
+          'line-color': rp.surfColor,
+          'line-width': roadWidthExpr(0.96),
+          'line-opacity': rp.surfOp
+        }
+      }, beforeId);
+    }
+    if (!m3d.getLayer(`${prefix}-centerline`)) {
+      m3d.addLayer({
+        id: `${prefix}-centerline`,
+        type: 'line',
+        source: sourceId,
+        filter: ['in', ['get', 'c'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'tertiary']]],
+        minzoom: 14.5,
+        layout: { 'line-cap': 'butt', 'line-join': 'round', visibility: vis },
+        paint: {
+          'line-color': rp.dashColor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 0.8, 18, 1.8],
+          'line-dasharray': [3, 3],
+          'line-opacity': rp.dashOp
+        }
+      }, beforeId);
+    }
+    if (!m3d.getLayer(`${prefix}-rail`)) {
+      m3d.addLayer({
+        id: `${prefix}-rail`,
+        type: 'line',
+        source: sourceId,
+        filter: ['==', ['get', 'c'], 'rail'],
+        layout: { 'line-cap': 'butt', 'line-join': 'round', visibility: vis },
+        paint: {
+          'line-color': '#cbd5e1',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 18, 4.2],
+          'line-dasharray': [2, 2],
+          'line-opacity': 0.85
+        }
+      }, beforeId);
+    }
+  }
+
+  function updateRoadLayerStyles() {
+    if (!m3d || !styleReady) return;
+    const rp = getRoadPaint(currentMode);
+    const vis = roadsOn ? 'visible' : 'none';
+    for (const prefix of ['rueso-roads', 'regional-roads']) {
+      for (const suf of ['casing', 'surface', 'centerline', 'rail']) {
+        const lid = `${prefix}-${suf}`;
+        if (m3d.getLayer(lid)) m3d.setLayoutProperty(lid, 'visibility', vis);
+      }
+      if (m3d.getLayer(`${prefix}-casing`)) {
+        m3d.setPaintProperty(`${prefix}-casing`, 'line-color', rp.casingColor);
+        m3d.setPaintProperty(`${prefix}-casing`, 'line-opacity', rp.casingOp);
+      }
+      if (m3d.getLayer(`${prefix}-surface`)) {
+        m3d.setPaintProperty(`${prefix}-surface`, 'line-color', rp.surfColor);
+        m3d.setPaintProperty(`${prefix}-surface`, 'line-opacity', rp.surfOp);
+      }
+      if (m3d.getLayer(`${prefix}-centerline`)) {
+        m3d.setPaintProperty(`${prefix}-centerline`, 'line-color', rp.dashColor);
+        m3d.setPaintProperty(`${prefix}-centerline`, 'line-opacity', rp.dashOp);
+      }
+    }
+  }
+
   function addCustomLayers() {
     if (!m3d || !styleReady) return;
     ensureTerrain();
+
+    // Crisp true-width vector road corridors rendered BELOW 3D buildings so roads & lots NEVER blur together!
+    if (roadsGeo && !m3d.getSource('rueso-roads')) {
+      m3d.addSource('rueso-roads', { type: 'geojson', data: roadsGeo });
+      addRoadLayersFor('rueso-roads', 'rueso-roads');
+    }
+    if (!m3d.getSource('regional-roads')) {
+      m3d.addSource('regional-roads', { type: 'geojson', data: regionalRoadsGeo });
+      addRoadLayersFor('regional-roads', 'regional-roads');
+    }
 
     if (!m3d.getSource('radius-3km')) {
       m3d.addSource('radius-3km', { type: 'geojson', data: makeCircleGeoJSON(HOME.lng, HOME.lat, 3000) });
@@ -748,12 +889,16 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     if (buildingsGeo || dataLoading) return;
     dataLoading = true;
     try {
-      const [bRes, pRes] = await Promise.all([
-        fetch('/data/rueso-3d-buildings.json?v=4'),
-        fetch('/data/rueso-3d-pois.json?v=4')
+      const [bRes, pRes, rRes] = await Promise.all([
+        fetch('/data/rueso-3d-buildings.json?v=5'),
+        fetch('/data/rueso-3d-pois.json?v=4'),
+        fetch('/data/rueso-3d-roads.json?v=2').catch(() => null)
       ]);
       buildingsGeo = await bRes.json();
       poisData = await pRes.json();
+      if (rRes && rRes.ok) {
+        roadsGeo = await rRes.json();
+      }
       updateCountBadge();
       if (m3d && styleReady) addCustomLayers();
       syncServerOverrides();
@@ -1189,6 +1334,7 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
       m3d.setPaintProperty('rueso-pois-label', 'text-color', currentMode === 'street' ? '#0f172a' : '#f1f5f9');
       m3d.setPaintProperty('rueso-pois-label', 'text-halo-color', currentMode === 'street' ? '#ffffff' : '#070b12');
     }
+    updateRoadLayerStyles();
     updateFlatBoxOpacity();
   }
 
@@ -1271,6 +1417,17 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
         if (city3d) city3d.setVisible(realCityOn);
         updateFlatBoxOpacity();
         toast(realCityOn ? '🏘️ เปิดโหมดเมืองสถาปัตยกรรม 3D + โมเดล GLB จริง' : '📦 สลับเป็นโหมดบล็อกเบา (ประหยัดแบต)', 2000);
+      };
+    }
+
+    const roadsBtn = $('b3d-roads-toggle');
+    if (roadsBtn) {
+      roadsBtn.classList.toggle('active', roadsOn);
+      roadsBtn.onclick = () => {
+        roadsOn = !roadsOn;
+        roadsBtn.classList.toggle('active', roadsOn);
+        updateRoadLayerStyles();
+        toast(roadsOn ? '🛣️ เปิดแนวถนนจริง 3D ชัดเจน' : 'ปิดเส้นแนวถนน 3D (โชว์ภาพดาวเทียมล้วน)', 1800);
       };
     }
 

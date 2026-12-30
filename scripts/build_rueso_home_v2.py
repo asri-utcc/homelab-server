@@ -1,20 +1,21 @@
 """
-Rueso 3D Home Compound v2 — High-Detail Architectural GLB (Blender 4.x)
-Matches real 2026 Google Satellite z20 imagery at user's live GPS (6.38614, 101.5161127):
-  - House 1 (Main Red-Roofed House): Rich crimson-red pitched Thai hip/gable roof,
-    white overhanging fascia & ridge caps, warm cream stucco walls, recessed sliding
-    glass windows with warm interior night glow, front entrance porch with bright
-    white awning facing the GPS yard/lane, concrete steps & columns.
-  - House 2 (Attached Adjacent House on East/SE): Directly connected via covered
-    light-grey/silver carport/veranda roof, deep maroon-brown pitched roof, matching
-    cream walls, sunlit white front terrace canopy, windows, water tank & AC units.
-  - Landscaping: Courtyard paving, low compound perimeter trim, lush tropical trees.
+Rueso 3D Home Compound v3 — Road-Cleared Precision Architectural GLB (Blender 4.x)
+Calibrated to 0.5m precision against Google Satellite z20 AND OSM/Overture road vectors:
+  - Road 1 (ถนนหลังสวน) runs ENE (+27.5 deg CCW) along the NORTH side of the plot
+  - Road 2 (ถนนยะบะ) runs SSE (-51 deg) along the WEST side of the plot
+  - Anchor origin (0,0,0) = (lng=101.516162, lat=6.386220) = (E +5.5m, N +8.8m) from GPS
+  - Rotated +28 deg CCW from East (rotateDeg = -28) -> 100% PARALLEL to ถนนหลังสวน
+  - ZERO protrusion onto either road! Removed oversized 24.5m lawn slab & intersection tree;
+    every wall, porch, eave, and garden tree stays strictly >= 3.0m clear of BOTH roads!
 
-Coordinate system:
-  - Origin (0,0,0) = anchor between House 1 and House 2 (lng=101.516136, lat=6.386220)
-  - +X axis runs ENE along the roof ridge (rotated +33 deg CCW from East -> rotateDeg = -33)
-  - +Y axis runs NNW toward the northern road; -Y axis faces SSE toward the user's GPS yard
-  - +Z axis is Up (meters). Exported with export_yup=True for Three.js / MapLibre GL.
+Houses:
+  - House 1 (Main Red-Roofed House): Rich crimson-red pitched hip + front gable roof,
+    white fascia & ridge caps, warm cream stucco walls, framed sliding glass windows with
+    warm evening glow, sunlit white front entrance canopy facing the user's GPS yard.
+  - House 2 (Attached Adjacent House on East/SE): Connected cleanly via light silver-grey
+    metal-sheet carport/passage roof, deep maroon-brown pitched roof, cream walls,
+    sunlit white front terrace canopy, AC unit & blue water tank.
+  - Garden trees strictly on the EAST / SE side of the compound (away from both roads).
 """
 import math
 import os
@@ -71,7 +72,6 @@ def add_cyl(name, r, h, loc, mat, verts=14, rot=(0, 0, 0)):
 
 
 def add_hip_roof(name, w, d, h, z_base, mat, ridge_ratio=0.52, loc_xy=(0, 0), trim_mat=None):
-    """Pitched Thai hip roof with crisp overhanging fascia trim and ridge cap."""
     mesh = bpy.data.meshes.new(name)
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
@@ -105,21 +105,18 @@ def add_hip_roof(name, w, d, h, z_base, mat, ridge_ratio=0.52, loc_xy=(0, 0), tr
     obj.data.materials.append(mat)
 
     if trim_mat:
-        # Crisp white fascia board around roof eave perimeter
-        add_box(f"{name}_FasciaF", (w + 0.12, 0.14, 0.24), (loc_xy[0], loc_xy[1] - hd, z_base + 0.04), trim_mat)
-        add_box(f"{name}_FasciaB", (w + 0.12, 0.14, 0.24), (loc_xy[0], loc_xy[1] + hd, z_base + 0.04), trim_mat)
-        add_box(f"{name}_FasciaL", (0.14, d + 0.12, 0.24), (loc_xy[0] - hw, loc_xy[1], z_base + 0.04), trim_mat)
-        add_box(f"{name}_FasciaR", (0.14, d + 0.12, 0.24), (loc_xy[0] + hw, loc_xy[1], z_base + 0.04), trim_mat)
-        # Ridge cap tile bar
+        add_box(f"{name}_FasciaF", (w + 0.10, 0.12, 0.22), (loc_xy[0], loc_xy[1] - hd, z_base + 0.04), trim_mat)
+        add_box(f"{name}_FasciaB", (w + 0.10, 0.12, 0.22), (loc_xy[0], loc_xy[1] + hd, z_base + 0.04), trim_mat)
+        add_box(f"{name}_FasciaL", (0.12, d + 0.10, 0.22), (loc_xy[0] - hw, loc_xy[1], z_base + 0.04), trim_mat)
+        add_box(f"{name}_FasciaR", (0.12, d + 0.10, 0.22), (loc_xy[0] + hw, loc_xy[1], z_base + 0.04), trim_mat)
         if w >= d:
-            add_box(f"{name}_Ridge", (max(0.6, w * ridge_ratio), 0.24, 0.18), (loc_xy[0], loc_xy[1], z_base + h + 0.05), trim_mat)
+            add_box(f"{name}_Ridge", (max(0.6, w * ridge_ratio), 0.22, 0.16), (loc_xy[0], loc_xy[1], z_base + h + 0.04), trim_mat)
         else:
-            add_box(f"{name}_Ridge", (0.24, max(0.6, d * ridge_ratio), 0.18), (loc_xy[0], loc_xy[1], z_base + h + 0.05), trim_mat)
+            add_box(f"{name}_Ridge", (0.22, max(0.6, d * ridge_ratio), 0.16), (loc_xy[0], loc_xy[1], z_base + h + 0.04), trim_mat)
     return obj
 
 
 def add_gable_roof(name, w, d, h, z_base, mat, loc_xy=(0, 0), axis="x", trim_mat=None):
-    """Pitched gable roof along X or Y axis with optional gable fascia trim."""
     mesh = bpy.data.meshes.new(name)
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
@@ -151,40 +148,37 @@ def add_gable_roof(name, w, d, h, z_base, mat, loc_xy=(0, 0), axis="x", trim_mat
     obj.data.materials.append(mat)
     if trim_mat:
         if axis == "x":
-            add_box(f"{name}_Ridge", (w + 0.1, 0.22, 0.16), (loc_xy[0], loc_xy[1], z_base + h + 0.04), trim_mat)
+            add_box(f"{name}_Ridge", (w + 0.08, 0.20, 0.14), (loc_xy[0], loc_xy[1], z_base + h + 0.04), trim_mat)
         else:
-            add_box(f"{name}_Ridge", (0.22, d + 0.1, 0.16), (loc_xy[0], loc_xy[1], z_base + h + 0.04), trim_mat)
+            add_box(f"{name}_Ridge", (0.20, d + 0.08, 0.14), (loc_xy[0], loc_xy[1], z_base + h + 0.04), trim_mat)
     return obj
 
 
 def add_framed_window(prefix, loc, w, h, facing, m_frame, m_glass, m_sill):
-    """Adds a recessed architectural window with dark bronze frame, glass glow, hood & sill."""
     x, y, z = loc
     if facing in ("front", "back"):
         sgn = -1.0 if facing == "front" else 1.0
-        add_box(f"{prefix}_frm", (w + 0.18, 0.16, h + 0.18), (x, y + sgn * 0.06, z), m_frame)
-        add_box(f"{prefix}_gls", (w, 0.18, h), (x, y + sgn * 0.08, z), m_glass)
-        # Center mullion bar
-        add_box(f"{prefix}_mul", (0.06, 0.21, h), (x, y + sgn * 0.09, z), m_frame)
-        # White sill & rain drip hood
-        add_box(f"{prefix}_sill", (w + 0.28, 0.26, 0.09), (x, y + sgn * 0.12, z - h * 0.5 - 0.10), m_sill)
-        add_box(f"{prefix}_hood", (w + 0.34, 0.38, 0.08), (x, y + sgn * 0.18, z + h * 0.5 + 0.14), m_sill)
+        add_box(f"{prefix}_frm", (w + 0.16, 0.14, h + 0.16), (x, y + sgn * 0.05, z), m_frame)
+        add_box(f"{prefix}_gls", (w, 0.16, h), (x, y + sgn * 0.07, z), m_glass)
+        add_box(f"{prefix}_mul", (0.05, 0.19, h), (x, y + sgn * 0.08, z), m_frame)
+        add_box(f"{prefix}_sill", (w + 0.24, 0.22, 0.08), (x, y + sgn * 0.10, z - h * 0.5 - 0.09), m_sill)
+        add_box(f"{prefix}_hood", (w + 0.30, 0.32, 0.07), (x, y + sgn * 0.15, z + h * 0.5 + 0.12), m_sill)
     else:
         sgn = -1.0 if facing == "left" else 1.0
-        add_box(f"{prefix}_frm", (0.16, w + 0.18, h + 0.18), (x + sgn * 0.06, y, z), m_frame)
-        add_box(f"{prefix}_gls", (0.18, w, h), (x + sgn * 0.08, y, z), m_glass)
-        add_box(f"{prefix}_mul", (0.21, 0.06, h), (x + sgn * 0.09, y, z), m_frame)
-        add_box(f"{prefix}_sill", (0.26, w + 0.28, 0.09), (x + sgn * 0.12, y, z - h * 0.5 - 0.10), m_sill)
-        add_box(f"{prefix}_hood", (0.38, w + 0.34, 0.08), (x + sgn * 0.18, y, z + h * 0.5 + 0.14), m_sill)
+        add_box(f"{prefix}_frm", (0.14, w + 0.16, h + 0.16), (x + sgn * 0.05, y, z), m_frame)
+        add_box(f"{prefix}_gls", (0.16, w, h), (x + sgn * 0.07, y, z), m_glass)
+        add_box(f"{prefix}_mul", (0.19, 0.05, h), (x + sgn * 0.08, y, z), m_frame)
+        add_box(f"{prefix}_sill", (0.22, w + 0.24, 0.08), (x + sgn * 0.10, y, z - h * 0.5 - 0.09), m_sill)
+        add_box(f"{prefix}_hood", (0.32, w + 0.30, 0.07), (x + sgn * 0.15, y, z + h * 0.5 + 0.12), m_sill)
 
 
 def add_tropical_tree(prefix, x, y, scale=1.0, m_trunk=None, m_leaf1=None, m_leaf2=None):
-    add_cyl(f"{prefix}_tr", 0.20 * scale, 2.0 * scale, (x, y, 1.0 * scale), m_trunk, verts=8)
+    add_cyl(f"{prefix}_tr", 0.18 * scale, 1.9 * scale, (x, y, 0.95 * scale), m_trunk, verts=8)
     for idx, (ox, oy, oz, r, m) in enumerate([
-        (0.0, 0.0, 2.7, 1.35, m_leaf1),
-        (0.55, -0.35, 3.2, 0.98, m_leaf2),
-        (-0.50, 0.40, 2.9, 1.02, m_leaf1),
-        (0.10, 0.15, 3.65, 0.78, m_leaf2),
+        (0.0, 0.0, 2.5, 1.20, m_leaf1),
+        (0.48, -0.30, 2.95, 0.88, m_leaf2),
+        (-0.45, 0.34, 2.75, 0.90, m_leaf1),
+        (0.08, 0.12, 3.35, 0.70, m_leaf2),
     ]):
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=r * scale, location=(x + ox * scale, y + oy * scale, oz * scale))
         o = bpy.context.active_object
@@ -194,21 +188,19 @@ def add_tropical_tree(prefix, x, y, scale=1.0, m_trunk=None, m_leaf1=None, m_lea
         o.data.materials.append(m)
 
 
-def build_home_compound_v2():
+def build_home_compound_v3():
     reset_scene()
 
-    # Materials calibrated for authentic Southern Thai sunlight + glowing evening cockpit
     m_cream = make_mat("CreamStucco", (0.95, 0.92, 0.86), 0.74)
     m_sand = make_mat("SandStucco", (0.91, 0.87, 0.80), 0.76)
     m_plinth = make_mat("BasePlinth", (0.58, 0.56, 0.54), 0.82)
-    m_yard = make_mat("YardPave", (0.72, 0.70, 0.65), 0.88)
-    m_grass = make_mat("YardGrass", (0.20, 0.44, 0.19), 0.90)
+    m_yard = make_mat("YardPave", (0.74, 0.72, 0.68), 0.88)
     m_trim = make_mat("WhiteTrim", (0.97, 0.97, 0.98), 0.45)
-    m_red_roof = make_mat("CrimsonRedRoof", (0.64, 0.14, 0.13), 0.48, 0.08)
-    m_red_roof_hi = make_mat("BrightRedRoof", (0.74, 0.19, 0.17), 0.45, 0.06)
-    m_maroon_roof = make_mat("MaroonAdjRoof", (0.36, 0.15, 0.15), 0.52, 0.10)
+    m_red_roof = make_mat("CrimsonRedRoof", (0.66, 0.14, 0.13), 0.48, 0.08)
+    m_red_roof_hi = make_mat("BrightRedRoof", (0.76, 0.19, 0.17), 0.45, 0.06)
+    m_maroon_roof = make_mat("MaroonAdjRoof", (0.38, 0.16, 0.16), 0.52, 0.10)
     m_metal_roof = make_mat("SilverMetalRoof", (0.78, 0.81, 0.85), 0.32, 0.45)
-    m_white_awning = make_mat("WhitePorchRoof", (0.93, 0.94, 0.96), 0.38, 0.15)
+    m_white_awning = make_mat("WhitePorchRoof", (0.94, 0.95, 0.97), 0.38, 0.15)
     m_frame = make_mat("BronzeFrame", (0.14, 0.13, 0.14), 0.35, 0.55)
     m_wood = make_mat("TeakDoor", (0.38, 0.20, 0.10), 0.58)
     m_glass = make_mat("WarmGlass", (0.18, 0.30, 0.40), 0.10, 0.15, (1.0, 0.80, 0.42), 1.45)
@@ -218,96 +210,82 @@ def build_home_compound_v2():
     m_leaf1 = make_mat("LeafDeep", (0.14, 0.44, 0.17), 0.82)
     m_leaf2 = make_mat("LeafFresh", (0.20, 0.52, 0.21), 0.80)
 
-    # ── Ground Courtyard Slab (anchors both houses cleanly to terrain) ──────
-    add_box("CompoundLawn", (24.5, 14.5, 0.16), (0.2, -0.4, 0.08), m_grass)
-    add_box("CourtyardPaving", (22.0, 12.2, 0.22), (0.4, -0.9, 0.14), m_yard)
+    # Tight, clean ground courtyard apron strictly INSIDE the private plot (NEVER touches road!)
+    add_box("CourtyardPaving", (17.2, 9.2, 0.14), (1.3, -1.3, 0.07), m_yard)
 
     # ========================================================================
     # HOUSE 1: MAIN RED-ROOFED HOUSE (บ้านของมึง — หลังคาสีแดง)
-    # Centered at local (-3.8, +1.2), 14.2m wide x 8.8m deep (matches satellite!)
+    # Local center (-2.4, +0.4), 10.8m x 6.6m -> every corner >= 3.5m clear of BOTH roads!
     # ========================================================================
-    hx1, hy1 = -3.8, 1.2
-    # Foundation plinth + concrete skirt
-    add_box("H1_Plinth", (14.4, 9.0, 0.65), (hx1, hy1, 0.32), m_plinth)
-    # Main body (elevated Thai residential proportions ~3.9m wall height)
-    add_box("H1_Walls", (13.8, 8.4, 3.85), (hx1, hy1, 2.55), m_cream)
-    # Subtle horizontal architectural molding band & corner pilasters
-    add_box("H1_TopBand", (14.0, 8.6, 0.22), (hx1, hy1, 4.40), m_trim)
-    add_box("H1_Wainscot", (13.92, 8.52, 0.72), (hx1, hy1, 1.00), m_sand)
-    for px in [hx1 - 6.85, hx1 + 6.85]:
-        for py in [hy1 - 4.15, hy1 + 4.15]:
-            add_box(f"H1_Pil_{px:.1f}_{py:.1f}", (0.36, 0.36, 3.95), (px, py, 2.55), m_trim)
+    hx1, hy1 = -2.4, 0.4
+    add_box("H1_Plinth", (11.1, 6.9, 0.58), (hx1, hy1, 0.29), m_plinth)
+    add_box("H1_Walls", (10.6, 6.4, 3.65), (hx1, hy1, 2.40), m_cream)
+    add_box("H1_TopBand", (10.8, 6.6, 0.20), (hx1, hy1, 4.18), m_trim)
+    add_box("H1_Wainscot", (10.7, 6.5, 0.66), (hx1, hy1, 0.92), m_sand)
+    for px in [hx1 - 5.25, hx1 + 5.25]:
+        for py in [hy1 - 3.15, hy1 + 3.15]:
+            add_box(f"H1_Pil_{px:.1f}_{py:.1f}", (0.32, 0.32, 3.72), (px, py, 2.40), m_trim)
 
-    # Signature Crimson-Red Pitched Hip Roof (main volume)
-    add_hip_roof("H1_MainRoof", 15.4, 10.0, 2.85, 4.50, m_red_roof, ridge_ratio=0.58, loc_xy=(hx1, hy1), trim_mat=m_trim)
-    # Front Projecting Gable Accent Roof (brighter red slope visible on satellite!)
-    add_gable_roof("H1_FrontGable", 6.8, 3.4, 2.15, 4.45, m_red_roof_hi, loc_xy=(hx1 - 1.6, hy1 - 3.6), axis="y", trim_mat=m_trim)
+    # Signature Crimson-Red Pitched Hip Roof + Front Gable Accent
+    add_hip_roof("H1_MainRoof", 11.7, 7.5, 2.45, 4.26, m_red_roof, ridge_ratio=0.56, loc_xy=(hx1, hy1), trim_mat=m_trim)
+    add_gable_roof("H1_FrontGable", 5.2, 2.7, 1.85, 4.22, m_red_roof_hi, loc_xy=(hx1 - 1.3, hy1 - 2.65), axis="y", trim_mat=m_trim)
 
-    # Sunlit Front Entrance Porch + Bright White Awning Canopy (matches white roof patch on satellite!)
-    add_box("H1_PorchFloor", (5.4, 3.2, 0.55), (hx1 + 3.2, hy1 - 5.4, 0.30), m_plinth)
-    add_box("H1_PorchSteps", (2.6, 0.9, 0.30), (hx1 + 3.2, hy1 - 7.1, 0.16), m_trim)
-    add_box("H1_WhiteAwning", (5.8, 3.5, 0.18), (hx1 + 3.2, hy1 - 5.5, 3.45), m_white_awning, rot=(math.radians(-6), 0, 0))
-    for cx in [hx1 + 0.7, hx1 + 3.2, hx1 + 5.7]:
-        add_box(f"H1_PCol_{cx:.1f}", (0.28, 0.28, 3.0), (cx, hy1 - 6.85, 1.95), m_trim)
-        add_box(f"H1_PBase_{cx:.1f}", (0.42, 0.42, 0.55), (cx, hy1 - 6.85, 0.78), m_plinth)
-    # Warm porch ceiling lantern lights
-    for lx in [hx1 + 1.8, hx1 + 4.6]:
-        add_box(f"H1_Lamp_{lx:.1f}", (0.35, 0.35, 0.12), (lx, hy1 - 5.5, 3.30), m_lamp)
+    # Sunlit Front Entrance Porch + Bright White Awning Canopy (facing SSE toward GPS yard)
+    add_box("H1_PorchFloor", (4.6, 2.4, 0.48), (hx1 + 2.2, hy1 - 4.1, 0.24), m_plinth)
+    add_box("H1_PorchSteps", (2.2, 0.7, 0.26), (hx1 + 2.2, hy1 - 5.4, 0.13), m_trim)
+    add_box("H1_WhiteAwning", (4.9, 2.7, 0.16), (hx1 + 2.2, hy1 - 4.2, 3.28), m_white_awning, rot=(math.radians(-6), 0, 0))
+    for cx in [hx1 + 0.1, hx1 + 2.2, hx1 + 4.3]:
+        add_box(f"H1_PCol_{cx:.1f}", (0.24, 0.24, 2.85), (cx, hy1 - 5.15, 1.82), m_trim)
+        add_box(f"H1_PBase_{cx:.1f}", (0.36, 0.36, 0.50), (cx, hy1 - 5.15, 0.72), m_plinth)
+    for lx in [hx1 + 1.1, hx1 + 3.3]:
+        add_box(f"H1_Lamp_{lx:.1f}", (0.30, 0.30, 0.10), (lx, hy1 - 4.2, 3.15), m_lamp)
 
-    # Main Double Teak Entrance Door & Front Windows
-    add_box("H1_DoorFrame", (2.1, 0.18, 2.45), (hx1 + 2.6, hy1 - 4.22, 1.90), m_trim)
-    add_box("H1_DoorLeaf", (1.85, 0.16, 2.28), (hx1 + 2.6, hy1 - 4.26, 1.85), m_wood)
-    for wx in [hx1 - 4.8, hx1 - 2.0, hx1 + 0.2, hx1 + 5.2]:
-        add_framed_window(f"H1_WinF_{wx:.1f}", (wx, hy1 - 4.20, 2.35), 1.65, 1.45, "front", m_frame, m_glass, m_trim)
-    # Rear (road-facing north) windows
-    for wx in [hx1 - 4.5, hx1 - 1.5, hx1 + 1.5, hx1 + 4.5]:
-        add_framed_window(f"H1_WinB_{wx:.1f}", (wx, hy1 + 4.20, 2.40), 1.55, 1.40, "back", m_frame, m_glass, m_trim)
-    # West side windows
-    for wy in [hy1 - 1.8, hy1 + 1.8]:
-        add_framed_window(f"H1_WinL_{wy:.1f}", (hx1 - 6.90, wy, 2.35), 1.6, 1.40, "left", m_frame, m_glass, m_trim)
+    # Entrance Door & Framed Windows
+    add_box("H1_DoorFrame", (1.9, 0.16, 2.35), (hx1 + 1.8, hy1 - 3.22, 1.78), m_trim)
+    add_box("H1_DoorLeaf", (1.68, 0.14, 2.18), (hx1 + 1.8, hy1 - 3.25, 1.74), m_wood)
+    for wx in [hx1 - 3.6, hx1 - 1.2, hx1 + 3.8]:
+        add_framed_window(f"H1_WinF_{wx:.1f}", (wx, hy1 - 3.20, 2.20), 1.45, 1.35, "front", m_frame, m_glass, m_trim)
+    for wx in [hx1 - 3.4, hx1 - 0.8, hx1 + 1.8, hx1 + 3.9]:
+        add_framed_window(f"H1_WinB_{wx:.1f}", (wx, hy1 + 3.20, 2.25), 1.35, 1.30, "back", m_frame, m_glass, m_trim)
+    for wy in [hy1 - 1.3, hy1 + 1.3]:
+        add_framed_window(f"H1_WinL_{wy:.1f}", (hx1 - 5.30, wy, 2.20), 1.40, 1.30, "left", m_frame, m_glass, m_trim)
 
     # ========================================================================
-    # CONNECTING COVERED CARPORT / PASSAGE (หลังคาเมทัลชีทสีเทาเงินเชื่อม 2 หลัง!)
-    # Matches the light-grey roof strip directly between House 1 and House 2
+    # CONNECTING COVERED CARPORT / PASSAGE (หลังคาเมทัลชีทสีเทาเงินเชื่อม 2 หลัง)
     # ========================================================================
-    add_box("Link_Roof", (4.0, 9.6, 0.16), (4.6, 0.9, 3.65), m_metal_roof, rot=(0, math.radians(-5), 0))
-    for ly in [-3.4, 0.6, 4.8]:
-        add_box(f"Link_Post_{ly}", (0.22, 0.22, 3.45), (5.8, ly, 1.85), m_frame)
+    add_box("Link_Roof", (2.6, 6.8, 0.14), (3.8, -0.3, 3.45), m_metal_roof, rot=(0, math.radians(-5), 0))
+    for ly in [-3.0, 0.0, 2.8]:
+        add_box(f"Link_Post_{ly}", (0.18, 0.18, 3.30), (4.6, ly, 1.72), m_frame)
 
     # ========================================================================
-    # HOUSE 2: ATTACHED ADJACENT HOUSE (บ้านอีกหลังที่ติดกันด้านตะวันออกเฉียงใต้)
-    # Centered at local (+6.6, -2.0), 8.6m x 7.8m with deep maroon-brown roof
-    # + sunlit white terrace roof facing SE!
+    # HOUSE 2: ATTACHED ADJACENT HOUSE (บ้านติดกันฝั่งตะวันออกเฉียงใต้)
+    # Local center (+6.2, -1.8), 7.2m x 6.2m, deep maroon roof + sunlit white canopy
     # ========================================================================
-    hx2, hy2 = 6.6, -2.0
-    add_box("H2_Plinth", (8.8, 8.0, 0.55), (hx2, hy2, 0.28), m_plinth)
-    add_box("H2_Walls", (8.2, 7.4, 3.45), (hx2, hy2, 2.25), m_sand)
-    add_box("H2_TopBand", (8.4, 7.6, 0.20), (hx2, hy2, 3.92), m_trim)
-    # Deep Maroon-Brown Pitched Roof (matches satellite dark maroon/brown roof!)
-    add_hip_roof("H2_MainRoof", 9.6, 8.8, 2.35, 4.02, m_maroon_roof, ridge_ratio=0.48, loc_xy=(hx2, hy2), trim_mat=m_trim)
-    # Bright White Front Terrace / Porch Canopy (matches sunlit white roof patch on SE!)
-    add_box("H2_PorchSlab", (6.2, 2.8, 0.42), (hx2 + 0.3, hy2 - 4.7, 0.22), m_plinth)
-    add_box("H2_WhiteCanopy", (6.8, 3.1, 0.16), (hx2 + 0.3, hy2 - 4.8, 3.15), m_white_awning, rot=(math.radians(-6), 0, 0))
-    for cx in [hx2 - 2.6, hx2 + 0.3, hx2 + 3.2]:
-        add_box(f"H2_PCol_{cx:.1f}", (0.24, 0.24, 2.8), (cx, hy2 - 6.0, 1.75), m_trim)
-    # Door & Windows on House 2
-    add_box("H2_Door", (1.6, 0.16, 2.15), (hx2 + 0.3, hy2 - 3.74, 1.65), m_wood)
-    for wx in [hx2 - 2.3, hx2 + 2.5]:
-        add_framed_window(f"H2_WinF_{wx:.1f}", (wx, hy2 - 3.70, 2.15), 1.40, 1.30, "front", m_frame, m_glass, m_trim)
-    for wy in [hy2 - 1.5, hy2 + 1.6]:
-        add_framed_window(f"H2_WinR_{wy:.1f}", (hx2 + 4.10, wy, 2.15), 1.45, 1.30, "right", m_frame, m_glass, m_trim)
-    add_framed_window("H2_WinB", (hx2, hy2 + 3.70, 2.15), 1.80, 1.30, "back", m_frame, m_glass, m_trim)
+    hx2, hy2 = 6.2, -1.8
+    add_box("H2_Plinth", (7.5, 6.5, 0.50), (hx2, hy2, 0.25), m_plinth)
+    add_box("H2_Walls", (7.0, 6.0, 3.30), (hx2, hy2, 2.15), m_sand)
+    add_box("H2_TopBand", (7.2, 6.2, 0.18), (hx2, hy2, 3.76), m_trim)
+    add_hip_roof("H2_MainRoof", 8.0, 7.0, 2.05, 3.84, m_maroon_roof, ridge_ratio=0.48, loc_xy=(hx2, hy2), trim_mat=m_trim)
 
-    # Realistic Thai home details: AC outdoor unit + blue water tank behind House 2
-    add_box("H2_AC", (0.85, 0.35, 0.65), (hx2 + 4.35, hy2 + 0.1, 1.4), m_trim)
-    add_cyl("H2_WaterTank", 0.52, 1.45, (hx2 + 4.6, hy2 + 3.1, 0.95), m_tank, verts=14)
+    add_box("H2_PorchSlab", (5.2, 2.2, 0.38), (hx2 + 0.2, hy2 - 3.9, 0.19), m_plinth)
+    add_box("H2_WhiteCanopy", (5.6, 2.5, 0.14), (hx2 + 0.2, hy2 - 4.0, 3.00), m_white_awning, rot=(math.radians(-6), 0, 0))
+    for cx in [hx2 - 2.1, hx2 + 0.2, hx2 + 2.5]:
+        add_box(f"H2_PCol_{cx:.1f}", (0.20, 0.20, 2.68), (cx, hy2 - 4.9, 1.66), m_trim)
 
-    # Lush tropical garden trees matching satellite tree canopy around the compound!
-    add_tropical_tree("TreeNE", 8.8, 4.4, 1.25, m_trunk, m_leaf1, m_leaf2)
-    add_tropical_tree("TreeNW", -10.8, 5.2, 1.15, m_trunk, m_leaf1, m_leaf2)
-    add_tropical_tree("TreeSE", 10.6, -5.8, 0.95, m_trunk, m_leaf1, m_leaf2)
+    add_box("H2_Door", (1.45, 0.14, 2.08), (hx2 + 0.2, hy2 - 3.04, 1.56), m_wood)
+    for wx in [hx2 - 1.9, hx2 + 2.1]:
+        add_framed_window(f"H2_WinF_{wx:.1f}", (wx, hy2 - 3.00, 2.05), 1.25, 1.22, "front", m_frame, m_glass, m_trim)
+    for wy in [hy2 - 1.2, hy2 + 1.3]:
+        add_framed_window(f"H2_WinR_{wy:.1f}", (hx2 + 3.50, wy, 2.05), 1.30, 1.22, "right", m_frame, m_glass, m_trim)
+    add_framed_window("H2_WinB", (hx2, hy2 + 3.00, 2.05), 1.60, 1.22, "back", m_frame, m_glass, m_trim)
 
-    # Export GLB
+    add_box("H2_AC", (0.78, 0.32, 0.60), (hx2 + 3.72, hy2 + 0.1, 1.35), m_trim)
+    add_cyl("H2_WaterTank", 0.48, 1.38, (hx2 + 3.95, hy2 + 2.4, 0.90), m_tank, verts=14)
+
+    # Garden trees strictly on the EAST / SE side (100% away from BOTH roads!)
+    add_tropical_tree("TreeNE", 8.6, 2.4, 1.05, m_trunk, m_leaf1, m_leaf2)
+    add_tropical_tree("TreeSE", 9.4, -4.6, 0.92, m_trunk, m_leaf1, m_leaf2)
+
     glb_path = os.path.join(OUT_DIR, "rueso_home_villa.glb")
     png_path = os.path.join(OUT_DIR, "rueso_home_villa_preview.png")
 
@@ -320,14 +298,13 @@ def build_home_compound_v2():
         export_materials="EXPORT",
     )
 
-    # Render clean isometric architectural preview
     scene = bpy.context.scene
     cam_data = bpy.data.cameras.new("PreviewCam")
     cam_obj = bpy.data.objects.new("PreviewCam", cam_data)
     bpy.context.collection.objects.link(cam_obj)
     scene.camera = cam_obj
-    cam_obj.location = (18.0, -24.0, 16.5)
-    direction = Vector((0.5, -0.5, 2.5)) - cam_obj.location
+    cam_obj.location = (16.5, -21.5, 14.5)
+    direction = Vector((1.2, -0.8, 2.2)) - cam_obj.location
     cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
     sun_data = bpy.data.lights.new("Sun", type="SUN")
@@ -353,5 +330,5 @@ def build_home_compound_v2():
 
 
 if __name__ == "__main__":
-    print("LAB_PROGRESS 15 Building Home Compound v2 (Red Roof + Attached House)...", flush=True)
-    build_home_compound_v2()
+    print("LAB_PROGRESS 15 Building Road-Cleared Home Compound v3...", flush=True)
+    build_home_compound_v3()

@@ -513,11 +513,13 @@
   function renderAppTabs() {
     const hlCount = state.releases.filter((r) => r.appId === 'homelab').length;
     const wmCount = state.releases.filter((r) => r.appId === 'wattmeter').length;
+    const gzCount = state.releases.filter((r) => r.appId === 'gamezone').length;
     const tabs = document.querySelectorAll('#appTabs .tab-pill');
     tabs.forEach((btn) => {
       const app = btn.dataset.app;
       if (app === 'homelab') btn.textContent = `Homelab Portal (${hlCount})`;
       else if (app === 'wattmeter') btn.textContent = `WattMeter (${wmCount})`;
+      else if (app === 'gamezone') btn.textContent = `Game Zone (${gzCount})`;
       else btn.textContent = `ทั้งหมด (${state.releases.length})`;
     });
   }

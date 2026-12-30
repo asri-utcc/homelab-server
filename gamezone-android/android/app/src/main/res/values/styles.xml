@@ -1,0 +1,8 @@
+<resources>
+    <color name="gz_bg">#06061A</color>
+    <style name="GameZone" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/gz_bg</item>
+        <item name="android:statusBarColor">@color/gz_bg</item>
+        <item name="android:navigationBarColor">@color/gz_bg</item>
+    </style>
+</resources>

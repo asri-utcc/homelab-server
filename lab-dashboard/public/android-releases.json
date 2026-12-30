@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-28T03:06:48.351236+00:00",
+  "generatedAt": "2026-12-30T09:11:00.592482+00:00",
   "currentCertPrefix": "db9ace4bfa2a9aea",
   "latestHomelabVersion": "1.11.2",
   "recommendedFallbackVersion": "1.10.1",
-  "totalCount": 26,
-  "totalBytes": 1418476116,
+  "totalCount": 27,
+  "totalBytes": 1419281325,
   "apps": [
     {
       "id": "homelab",
@@ -17,6 +17,12 @@
       "id": "wattmeter",
       "name": "WattMeter",
       "packageName": "com.homelab.wattmeter",
+      "count": 1
+    },
+    {
+      "id": "gamezone",
+      "name": "Game Zone",
+      "packageName": "com.homelab.gamezone",
       "count": 1
     }
   ],
@@ -1163,6 +1169,43 @@
         "ฝัง Tailscale (tsnet) ผ่าน Go bridge (tsbridge.aar) ไม่ชนกับแอป VPN อื่น",
         "สแกนลายนิ้วมือ/ใบหน้า (BiometricPrompt) + ล็อกอินเข้า Dashboard อัตโนมัติ",
         "เปิดใช้งาน Dashboard, AI Chat, Chrome Lab และ Terminal เต็มจอ"
+      ]
+    },
+    {
+      "appId": "gamezone",
+      "appName": "Game Zone",
+      "packageName": "com.homelab.gamezone",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "GameZone-v1.0.0.apk",
+      "downloadPath": "/downloads/GameZone-v1.0.0.apk",
+      "sizeBytes": 805209,
+      "updatedAt": "2026-12-30T09:10:55.849792+00:00",
+      "sha256": "83dc0e1e42b8f19bf373d95d733a1b0a5bd5129851e53f55c50ea12550d16397",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [],
+      "anatomy": {
+        "arm64Bytes": 0,
+        "otherAbiBytes": 0,
+        "abiBytes": {},
+        "libBytes": 0,
+        "dexCount": 1,
+        "dexBytes": 612845,
+        "dexRawBytes": 2036948,
+        "resBytes": 171613,
+        "otherBytes": 20751
+      },
+      "channel": "companion",
+      "title": "Game Zone รุ่นแรก: แอปเกมโซนแยก เล่นออฟไลน์ได้ทั้ง 10 เกม ไม่ต้องล็อกอิน",
+      "highlights": [
+        "ยกหน้า /games ทั้งหมด (Pixel Logic, Unblock Jam, Sudoku, Reversi, Brick Breaker, Orbit Pulse, 2048, Block Candy, Memory Bloom, Snooker) มาไว้ในแอป เล่นได้แม้ไม่มีเน็ต/ไม่ต่อ Tailscale",
+        "เต็มจอแบบ Immersive, จอไม่ดับระหว่างเล่น, สั่นตอบสนอง, ปุ่มย้อนกลับพากลับคลังเกม/ปิดโต๊ะสนุกเกอร์",
+        "แต้ม/เซฟเก็บในเครื่อง • Iron Dominion กับ Valoria RPG เปิดผ่านเบราว์เซอร์ (เกมออนไลน์) • แพ็กเกจแยก com.homelab.gamezone"
       ]
     },
     {

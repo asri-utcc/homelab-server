@@ -27,6 +27,8 @@ OUTPUT_PATH = "/home/dev/projects/lab-dashboard/public/android-releases.json"
 # Unified release signing certificate prefix (v1.5.0+ and WattMeter)
 CURRENT_CERT_PREFIX = "db9ace4bfa2a9aea"
 
+APP_NAMES = {"wattmeter": "WattMeter", "gamezone": "Game Zone"}
+
 # Curated accurate Thai release notes mapped by (appId, versionName)
 RELEASE_NOTES = {
     ("homelab", "1.11.2"): {
@@ -250,6 +252,15 @@ RELEASE_NOTES = {
             "แยกแพ็กเกจ (com.homelab.wattmeter) ติดตั้งคู่กับแอป Homelab ได้เลย ขนาดเบาแค่ ~630 KB",
         ],
     },
+    ("gamezone", "1.0.0"): {
+        "title": "Game Zone รุ่นแรก: แอปเกมโซนแยก เล่นออฟไลน์ได้ทั้ง 10 เกม ไม่ต้องล็อกอิน",
+        "channel": "companion",
+        "highlights": [
+            "ยกหน้า /games ทั้งหมด (Pixel Logic, Unblock Jam, Sudoku, Reversi, Brick Breaker, Orbit Pulse, 2048, Block Candy, Memory Bloom, Snooker) มาไว้ในแอป เล่นได้แม้ไม่มีเน็ต/ไม่ต่อ Tailscale",
+            "เต็มจอแบบ Immersive, จอไม่ดับระหว่างเล่น, สั่นตอบสนอง, ปุ่มย้อนกลับพากลับคลังเกม/ปิดโต๊ะสนุกเกอร์",
+            "แต้ม/เซฟเก็บในเครื่อง • Iron Dominion กับ Valoria RPG เปิดผ่านเบราว์เซอร์ (เกมออนไลน์) • แพ็กเกจแยก com.homelab.gamezone",
+        ],
+    },
 }
 
 
@@ -417,7 +428,7 @@ def inspect_apk(path: str) -> dict:
 
     return {
         "appId": app_id,
-        "appName": "Homelab Portal" if app_id == "homelab" else ("WattMeter" if app_id == "wattmeter" else app_label),
+        "appName": "Homelab Portal" if app_id == "homelab" else APP_NAMES.get(app_id, app_label),
         "packageName": manifest.get("package") or "",
         "version": version,
         "versionCode": int(manifest.get("versionCode") or 0),
@@ -496,6 +507,12 @@ def main():
                 "name": "WattMeter",
                 "packageName": "com.homelab.wattmeter",
                 "count": len([r for r in releases if r["appId"] == "wattmeter"]),
+            },
+            {
+                "id": "gamezone",
+                "name": "Game Zone",
+                "packageName": "com.homelab.gamezone",
+                "count": len([r for r in releases if r["appId"] == "gamezone"]),
             },
         ],
         "releases": releases,

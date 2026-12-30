@@ -366,6 +366,7 @@
   let routeCoords = null;
 
   let currentStyle = 'sat';
+  let styleReady = false;
   let terrainOn = true;
   let radiusOn = false;
   let followLive = false;
@@ -525,6 +526,10 @@
   });
 
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+  map.on('style.load', () => {
+    styleReady = true;
+    addCustomLayers();
+  });
 
   function ensureTerrain() {
     if (!map.getSource('terrain-dem')) {
@@ -828,8 +833,7 @@
       const customCount = (modelsManifest.models || []).length;
       $('bldg-stat').textContent = `${count.toLocaleString()} ตึกจริง · 3 กม.${customCount ? ` · ${customCount} GLB` : ''}`;
 
-      if (map.isStyleLoaded()) addCustomLayers();
-      else map.once('style.load', addCustomLayers);
+      if (styleReady || map.isStyleLoaded()) addCustomLayers();
 
       // Load personal-map state (hazards & saved places)
       loadPersonalMapState();
@@ -1092,8 +1096,8 @@
       if (m === currentStyle) return;
       currentStyle = m;
       document.querySelectorAll('[data-style]').forEach(b => b.classList.toggle('active', b === btn));
+      styleReady = false;
       map.setStyle(buildStyleObject(m));
-      map.once('style.load', addCustomLayers);
     });
   });
 

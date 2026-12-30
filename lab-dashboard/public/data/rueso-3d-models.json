@@ -1,16 +1,72 @@
 {
-  "version": 1,
+  "version": 2,
   "region": "Rueso, Narathiwat (3km radius)",
   "center": [101.5161127, 6.38614],
-  "models": [],
-  "_schema_example": {
-    "id": "home-v1",
-    "name": "บ้านของมึง",
-    "url": "/data/models/home.glb",
-    "lng": 101.5161127,
-    "lat": 6.38614,
-    "altitude": 0,
-    "rotateDeg": 0,
-    "scale": 1.0
-  }
+  "carModel": {
+    "url": "/data/models/rueso_3d_car.glb",
+    "vaultId": "3d-personal-map-suv-d6e8ee",
+    "scale": 2.15
+  },
+  "models": [
+    {
+      "id": "home-villa-v1",
+      "name": "บ้านของมึง (Home Villa)",
+      "url": "/data/models/rueso_home_villa.glb",
+      "vaultId": "rueso-home-villa-d49067",
+      "lng": 101.51621,
+      "lat": 6.386065,
+      "altitude": 0,
+      "rotateDeg": 176,
+      "scale": 1.15,
+      "replacesIds": ["b_2490", "b_668"]
+    },
+    {
+      "id": "mosque-jamiyah-v1",
+      "name": "มัสยิดยุมอียะห์ รือเสาะ",
+      "url": "/data/models/rueso_mosque_jamiyah.glb",
+      "vaultId": "jamiyah-mosque-ec8704",
+      "lng": 101.517933,
+      "lat": 6.395828,
+      "altitude": 0,
+      "rotateDeg": 75,
+      "scale": 1.05,
+      "replacesIds": ["b_148"]
+    },
+    {
+      "id": "railway-station-v1",
+      "name": "สถานีรถไฟรือเสาะ",
+      "url": "/data/models/rueso_railway_station.glb",
+      "vaultId": "rueso-railway-station-dd34e9",
+      "lng": 101.515111,
+      "lat": 6.394152,
+      "altitude": 0,
+      "rotateDeg": 124,
+      "scale": 1.25,
+      "replacesIds": ["b_537"]
+    },
+    {
+      "id": "hospital-rueso-v1",
+      "name": "โรงพยาบาลรือเสาะ",
+      "url": "/data/models/rueso_hospital.glb",
+      "vaultId": "rueso-hospital-37837a",
+      "lng": 101.509404,
+      "lat": 6.377004,
+      "altitude": 0,
+      "rotateDeg": 15,
+      "scale": 1.15,
+      "replacesIds": ["b_1778"]
+    },
+    {
+      "id": "fresh-market-v1",
+      "name": "ตลาดสดเทศบาลรือเสาะ",
+      "url": "/data/models/rueso_fresh_market.glb",
+      "vaultId": "rueso-fresh-market-9f1edf",
+      "lng": 101.51784,
+      "lat": 6.392403,
+      "altitude": 0,
+      "rotateDeg": -141,
+      "scale": 1.35,
+      "replacesIds": ["b_2345"]
+    }
+  ]
 }

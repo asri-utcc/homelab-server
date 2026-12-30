@@ -189,6 +189,20 @@ function db() {
                 action_json TEXT DEFAULT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_map_ai_chat_ts ON map_ai_chat(ts DESC);
+
+            CREATE TABLE IF NOT EXISTS map_3d_buildings (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL DEFAULT '',
+                building_type TEXT NOT NULL DEFAULT '',
+                roof_type TEXT NOT NULL DEFAULT '',
+                height_m REAL DEFAULT NULL,
+                wall_color TEXT NOT NULL DEFAULT '',
+                roof_color TEXT NOT NULL DEFAULT '',
+                model_url TEXT NOT NULL DEFAULT '',
+                model_scale REAL NOT NULL DEFAULT 1.0,
+                model_rot REAL NOT NULL DEFAULT 0.0,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );
         `);
         const tripCols = new Set(d.prepare('PRAGMA table_info(map_trips)').all().map((c) => c.name));
         for (const [col, def] of [
@@ -647,15 +661,140 @@ async function importOsmHazards({ scope = 'th', fetchImpl = null } = {}) {
 }
 
 // ── OSRM ─────────────────────────────────────────────────────────────────────
-async function osrmRoute(points, { bearing = null, overview = 'full', fetchImpl = null, timeoutMs = 7000 } = {}) {
+async function osrmRoute(points, { bearing = null, overview = 'full', steps = false, fetchImpl = null, timeoutMs = 7000 } = {}) {
     const coords = points.map((p) => `${Number(p.lng).toFixed(6)},${Number(p.lat).toFixed(6)}`).join(';');
-    const params = new URLSearchParams({ overview: overview === false ? 'false' : overview, geometries: 'geojson', steps: 'false', alternatives: 'false' });
+    const params = new URLSearchParams({ overview: overview === false ? 'false' : overview, geometries: 'geojson', steps: steps ? 'true' : 'false', alternatives: 'false' });
     if (bearing != null) params.set('bearings', [`${Math.round(normalizeBearingDeg(bearing))},50`, ...points.slice(1).map(() => '')].join(';'));
     const data = await fetchJson(`${OSRM_BASE_URL}/route/v1/driving/${coords}?${params}`, { timeoutMs, fetchImpl });
     if (!data || data.code !== 'Ok' || !Array.isArray(data.routes) || !data.routes.length) {
         throw new Error(`OSRM: ${(data && (data.message || data.code)) || 'no route'}`);
     }
     return data.routes[0];
+}
+
+function osrmStepToThai(step) {
+    const m = (step && step.maneuver) || {};
+    const type = m.type || 'continue';
+    const mod = m.modifier || '';
+    const road = step && step.name && String(step.name).trim() ? String(step.name).trim() : '';
+    const into = road ? `เข้าสู่ ${road}` : '';
+    if (type === 'arrive') return { icon: '🏁', text: `ถึงปลายทาง${mod === 'left' ? 'ด้านซ้าย' : mod === 'right' ? 'ด้านขวา' : ''}` };
+    if (type === 'depart') return { icon: '🚗', text: `ออกเดินทาง${into ? ' ' + into : ''}` };
+    if (type === 'roundabout' || type === 'rotary') {
+        const ex = m.exit ? `ออกทางออกที่ ${m.exit}` : 'วนตามวงเวียน';
+        return { icon: '🔄', text: `เข้าวงเวียน ${ex}${into ? ' ' + into : ''}` };
+    }
+    if (mod === 'uturn') return { icon: '↺', text: `กลับรถ${into ? ' ' + into : ''}` };
+    if (mod === 'sharp left') return { icon: '↰', text: `เลี้ยวซ้ายหักศอก${into ? ' ' + into : ''}` };
+    if (mod === 'left') return { icon: '↰', text: `เลี้ยวซ้าย${into ? ' ' + into : ''}` };
+    if (mod === 'slight left') return { icon: '↖️', text: `เบี่ยงซ้าย${into ? ' ' + into : ''}` };
+    if (mod === 'sharp right') return { icon: '↱', text: `เลี้ยวขวาหักศอก${into ? ' ' + into : ''}` };
+    if (mod === 'right') return { icon: '↱', text: `เลี้ยวขวา${into ? ' ' + into : ''}` };
+    if (mod === 'slight right') return { icon: '↗️', text: `เบี่ยงขวา${into ? ' ' + into : ''}` };
+    return { icon: '⬆️', text: `ขับตรงไป${road ? 'ตาม ' + road : ''}` };
+}
+
+async function navigateTurnByTurn({ from = 'current', to, fetchImpl = null } = {}) {
+    if (!to) return { ok: false, error: 'กรุณาระบุปลายทางครับ' };
+    const a = await resolveLocation(from, { fetchImpl });
+    if (!a.ok) return a;
+    const b = await resolveLocation(to, { fetchImpl });
+    if (!b.ok) return b;
+    const route = await osrmRoute([a, b], { overview: 'full', steps: true, fetchImpl, timeoutMs: 12000 });
+    const coords = (route.geometry && route.geometry.coordinates) || [];
+    const rawSteps = (route.legs || []).flatMap((l) => l.steps || []);
+    const steps = rawSteps.map((s) => {
+        const th = osrmStepToThai(s);
+        return {
+            type: (s.maneuver && s.maneuver.type) || 'continue',
+            modifier: (s.maneuver && s.maneuver.modifier) || '',
+            location: (s.maneuver && s.maneuver.location) || coords[0],
+            distance: Math.round(s.distance || 0),
+            duration: Math.round(s.duration || 0),
+            name: String(s.name || ''),
+            icon: th.icon,
+            instruction_th: th.text,
+        };
+    });
+    const hazards = hazardsAlongRoute(coords, listHazards({}));
+    return {
+        ok: true,
+        from: a,
+        to: b,
+        coords,
+        distance_m: Math.round(route.distance || 0),
+        duration_s: Math.round(route.duration || 0),
+        steps,
+        hazards,
+    };
+}
+
+// ── 3D City Builder Building Persistence ─────────────────────────────────────
+const ALLOWED_3D_TYPES = new Set(['', 'house', 'shophouse', 'civic', 'mosque', 'hospital', 'market', 'small', 'home', 'work']);
+const ALLOWED_3D_ROOFS = new Set(['', 'hip', 'gable', 'thai', 'flat', 'dome']);
+
+function sanitizeHexColor(v) {
+    const s = String(v || '').trim();
+    return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : '';
+}
+
+function sanitizeModelUrl(v) {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    if (s.startsWith('/data/models/') || s.startsWith('/api/3d-vault/')) return s.slice(0, 260);
+    return '';
+}
+
+function list3dBuildings() {
+    const rows = db().prepare('SELECT * FROM map_3d_buildings ORDER BY updated_at DESC').all();
+    const out = {};
+    for (const r of rows) {
+        out[r.id] = {
+            ...(r.name ? { n: r.name } : {}),
+            ...(r.building_type ? { type: r.building_type } : {}),
+            ...(r.roof_type ? { roof: r.roof_type } : {}),
+            ...(r.height_m != null ? { h: r.height_m } : {}),
+            ...(r.wall_color ? { wallColor: r.wall_color, c: r.wall_color } : {}),
+            ...(r.roof_color ? { roofColor: r.roof_color } : {}),
+            ...(r.model_url ? { modelUrl: r.model_url } : {}),
+            modelScale: r.model_scale ?? 1.0,
+            modelRot: r.model_rot ?? 0.0,
+            updatedAt: r.updated_at,
+        };
+    }
+    return out;
+}
+
+function upsert3dBuilding(payload = {}) {
+    const id = String(payload.id || '').trim().slice(0, 64);
+    if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) return { ok: false, error: 'รหัสอาคารไม่ถูกต้อง' };
+    const name = String(payload.n || payload.name || '').trim().slice(0, 120);
+    const btype = ALLOWED_3D_TYPES.has(String(payload.type || '')) ? String(payload.type || '') : '';
+    const rtype = ALLOWED_3D_ROOFS.has(String(payload.roof || '')) ? String(payload.roof || '') : '';
+    const hVal = payload.h != null ? Math.max(2.5, Math.min(80, Number(payload.h))) : null;
+    const wallColor = sanitizeHexColor(payload.wallColor || payload.c);
+    const roofColor = sanitizeHexColor(payload.roofColor);
+    const modelUrl = sanitizeModelUrl(payload.modelUrl);
+    const modelScale = Math.max(0.1, Math.min(10, Number(payload.modelScale || 1.0) || 1.0));
+    const modelRot = ((Number(payload.modelRot || 0) || 0) % 360 + 360) % 360;
+    const now = Date.now();
+    db().prepare(`INSERT INTO map_3d_buildings
+        (id, name, building_type, roof_type, height_m, wall_color, roof_color, model_url, model_scale, model_rot, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            name=excluded.name, building_type=excluded.building_type, roof_type=excluded.roof_type,
+            height_m=excluded.height_m, wall_color=excluded.wall_color, roof_color=excluded.roof_color,
+            model_url=excluded.model_url, model_scale=excluded.model_scale, model_rot=excluded.model_rot,
+            updated_at=excluded.updated_at`)
+        .run(id, name, btype, rtype, Number.isFinite(hVal) ? hVal : null, wallColor, roofColor, modelUrl, modelScale, modelRot, now);
+    return { ok: true, id, updatedAt: now };
+}
+
+function delete3dBuilding(id) {
+    const clean = String(id || '').trim();
+    if (!clean) return { ok: false, error: 'missing id' };
+    const r = db().prepare('DELETE FROM map_3d_buildings WHERE id = ?').run(clean);
+    return { ok: true, deleted: r.changes > 0 };
 }
 
 // ── Location resolving (ต้นทาง/ปลายทางจากข้อความ) ────────────────────────────
@@ -2310,6 +2449,27 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                 sendJson(res, out.ok ? 200 : 400, out);
                 return true;
             }
+            if (req.method === 'POST' && p === '/api/map/navigate') {
+                const b = await body();
+                const out = await navigateTurnByTurn({ from: b.from || 'current', to: b.to, fetchImpl });
+                sendJson(res, out.ok ? 200 : 400, out);
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/map/3d-buildings') {
+                sendJson(res, 200, { ok: true, buildings: list3dBuildings() });
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/3d-buildings') {
+                const b = await body();
+                const out = upsert3dBuilding(b);
+                sendJson(res, out.ok ? 200 : 400, out);
+                return true;
+            }
+            const m3dDel = p.match(/^\/api\/map\/3d-buildings\/([^/]+)$/);
+            if (req.method === 'DELETE' && m3dDel) {
+                sendJson(res, 200, delete3dBuilding(decodeURIComponent(m3dDel[1])));
+                return true;
+            }
             if (req.method === 'POST' && p === '/api/map/plan-departure') {
                 const b = await body();
                 const out = await planDeparture({ from: b.from || 'current', to: b.to, arriveBy: b.arriveBy, bufferMin: b.bufferMin, stopMin: b.stopMin, fetchImpl });
@@ -2430,6 +2590,10 @@ module.exports = {
     osmElementsToHazards,
     resolveLocation,
     routeScan,
+    navigateTurnByTurn,
+    list3dBuildings,
+    upsert3dBuilding,
+    delete3dBuilding,
     planDeparture,
     parseArriveBy,
     trafficFactor,

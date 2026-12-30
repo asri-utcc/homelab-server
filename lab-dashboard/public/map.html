@@ -9,7 +9,8 @@
 <script src="/vendor/leaflet/leaflet.js"></script>
 <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css">
 <script src="/vendor/maplibre/maplibre-gl.js"></script>
-<script src="/map-3d-engine.js?v=20261230-1"></script>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
+<script src="/map-3d-engine.js?v=20261230-2"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/map-guide-modal.js?v=20261227-1" defer></script>
 <style>
@@ -71,8 +72,8 @@
   #head-3d-btn.active { background: rgba(0, 212, 184, 0.2); border-color: var(--signal); color: var(--signal); }
 
   .b3d-inspector {
-    position: fixed; left: 14px; bottom: 72px; width: 310px; max-width: calc(100vw - var(--panel-w) - 28px);
-    max-height: 64vh; overflow-y: auto; z-index: 620;
+    position: fixed; left: 14px; bottom: 72px; width: 326px; max-width: calc(100vw - var(--panel-w) - 28px);
+    max-height: 70vh; overflow-y: auto; z-index: 620;
     background: rgba(10, 17, 29, 0.95); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--line-hi); border-radius: 15px; padding: 12px;
     box-shadow: 0 14px 36px rgba(0,0,0,0.65); display: none;
@@ -86,12 +87,54 @@
   .b3d-stat { background: rgba(255,255,255,0.04); border: 1px solid var(--line); border-radius: 9px; padding: 6px; text-align: center; }
   .b3d-stat b { display: block; font-size: 13px; }
   .b3d-stat span { font-size: 10px; color: var(--muted); }
-  .b3d-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
-  .b3d-edit { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 7px; }
+  .b3d-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+  .b3d-edit { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
   .b3d-edit label { font-size: 11px; color: var(--muted); font-weight: 700; display: flex; justify-content: space-between; }
-  .b3d-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
-  .b3d-swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
-  .b3d-swatch.active { border-color: #fff; transform: scale(1.12); }
+  .b3d-edit select, .b3d-edit input.in {
+    width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--surface-2); color: var(--ink); font-size: 12px;
+  }
+  .b3d-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .b3d-swatches { display: flex; gap: 5px; flex-wrap: wrap; }
+  .b3d-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .b3d-swatch.active { border-color: #fff; transform: scale(1.14); }
+  .hud-3d-select {
+    background: rgba(10, 17, 29, 0.90); color: var(--ink); border: 1px solid var(--line-hi);
+    border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    outline: none; max-width: 170px;
+  }
+  /* ── Turn-by-Turn 3D Cockpit Navigation Banner ───────────────────────── */
+  .nav3d-banner {
+    position: fixed; top: 104px; left: 54px; right: calc(var(--panel-w) + 14px); max-width: 520px;
+    z-index: 615; display: none; align-items: center; gap: 11px;
+    background: linear-gradient(135deg, rgba(6, 29, 32, 0.96), rgba(10, 22, 40, 0.96));
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1.5px solid var(--signal); border-radius: 16px; padding: 10px 13px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), 0 0 24px rgba(0, 212, 184, 0.18);
+  }
+  .nav3d-banner.open { display: flex; }
+  .nav3d-ico {
+    width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+    background: rgba(0, 212, 184, 0.18); border: 1px solid var(--signal);
+    display: flex; align-items: center; justify-content: center; font-size: 24px;
+  }
+  .nav3d-body { flex: 1; min-width: 0; }
+  .nav3d-dist { font-size: 16px; font-weight: 900; color: #5eead4; line-height: 1.15; }
+  .nav3d-inst { font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .nav3d-meta { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav3d-ctrls { display: flex; gap: 5px; flex-shrink: 0; align-items: center; }
+  .nav3d-ctrls button {
+    border: 1px solid var(--line); background: rgba(255,255,255,0.08); color: var(--ink);
+    border-radius: 9px; padding: 6px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .nav3d-ctrls button:hover { border-color: var(--signal); }
+  .nav3d-ctrls button.stop { background: rgba(244, 63, 94, 0.22); border-color: rgba(244, 63, 94, 0.55); color: #fda4af; }
+  @media (max-width: 860px) {
+    .nav3d-banner { top: 94px; left: 10px; right: 10px; max-width: none; padding: 8px 10px; gap: 8px; }
+    .nav3d-ico { width: 38px; height: 38px; font-size: 20px; }
+    .nav3d-dist { font-size: 14px; }
+    .nav3d-inst { font-size: 12px; }
+  }
   .b3d-car {
     width: 20px; height: 20px; border-radius: 50%;
     background: #00d4b8; border: 3px solid #fff;
@@ -492,16 +535,33 @@
 
 <!-- 3D Mode Compact Controls (visible only in 3D mode) -->
 <div class="hud-3d-bar" id="hud-3d-bar">
-  <span class="hud-3d-chip badge" id="b3d-count-badge">🏙️ 2,584 ตึก</span>
-  <button type="button" class="hud-3d-chip active" id="b3d-terrain" title="เปิด/ปิดภูเขา 3D">🏔️ ภูเขา</button>
+  <span class="hud-3d-chip badge" id="b3d-count-badge">🏘️ 2,584 ตึก</span>
+  <button type="button" class="hud-3d-chip active" id="b3d-city-mode" title="สลับโหมดเมืองสถาปัตยกรรมจริง 3D / บล็อกเบา">🏘️ เมืองจริง</button>
+  <select class="hud-3d-select" id="b3d-landmarks" title="บินไปดูแลนด์มาร์ก 3D ของจริงในรือเสาะ"></select>
+  <button type="button" class="hud-3d-chip" id="b3d-terrain" title="เปิด/ปิดภูเขา 3D">🏔️ ภูเขา</button>
   <button type="button" class="hud-3d-chip" id="b3d-pitch" title="ปรับมุมเอียงกล้อง 3D">📐 เอียง</button>
   <button type="button" class="hud-3d-chip" id="b3d-orbit" title="หมุนชมเมือง 360°">🔄 หมุน</button>
   <button type="button" class="hud-3d-chip" id="b3d-radius" title="แสดงขอบเขตรัศมี 3 กม. รอบบ้าน">⭕ 3 กม.</button>
-  <button type="button" class="hud-3d-chip" id="b3d-rueso" title="บินกลับมาบ้านรือเสาะ">🏠 รือเสาะ</button>
-  <button type="button" class="hud-3d-chip" id="b3d-demo" title="จำลองขับรถ 3D บนถนนจริงรือเสาะ">🚗 ขับจำลอง</button>
+  <button type="button" class="hud-3d-chip" id="b3d-rueso" title="บินกลับมาบ้านรือเสาะ">🏠 บ้าน</button>
+  <button type="button" class="hud-3d-chip" id="b3d-demo" title="ขับรถ 3D นำทางจำลองผ่านตัวเมืองรือเสาะ">🚗 ขับจำลอง</button>
 </div>
 
-<!-- 3D Building Inspector Card -->
+<!-- Turn-by-Turn 3D Cockpit Navigation Banner -->
+<div class="nav3d-banner" id="nav3d-banner">
+  <div class="nav3d-ico" id="nav3d-ico">⬆️</div>
+  <div class="nav3d-body">
+    <div class="nav3d-dist num" id="nav3d-dist">อีก — ม.</div>
+    <div class="nav3d-inst" id="nav3d-inst">กำลังคำนวณเส้นทาง…</div>
+    <div class="nav3d-meta num" id="nav3d-meta">—</div>
+  </div>
+  <div class="nav3d-ctrls">
+    <button type="button" id="nav3d-voice" title="เปิด/ปิดเสียงนำทางภาษาไทย">🔊</button>
+    <button type="button" id="nav3d-sim" title="จำลองขับรถ 3D ตามเส้นทางนี้">🚗 จำลองวิ่ง</button>
+    <button type="button" class="stop" id="nav3d-stop" title="จบการนำทาง">⏹️</button>
+  </div>
+</div>
+
+<!-- 3D City Builder & Building Inspector Card -->
 <aside class="b3d-inspector" id="b3d-inspector">
   <div class="b3d-head">
     <div>
@@ -516,18 +576,47 @@
     <div class="b3d-stat"><b class="num" id="b3d-d">—</b><span>ห่างบ้าน (ม.)</span></div>
   </div>
   <div class="b3d-acts">
+    <button type="button" class="btn sm pri" id="b3d-nav">🚗 นำทาง 3D มาที่นี่</button>
     <a class="btn sm amber" id="b3d-sv" href="#" target="_blank" rel="noopener">👁️ Street View</a>
-    <button type="button" class="btn sm pri" id="b3d-nav">🧭 สแกนเส้นทางมาที่นี่</button>
   </div>
   <div class="b3d-edit">
-    <label for="b3d-edit-name"><span>แต่งชื่อตึกนี้</span></label>
+    <label for="b3d-edit-name"><span>🏗️ ผู้สร้างเมือง 3D — ชื่อตึก/ร้าน</span><button type="button" class="btn sm" id="b3d-scan-btn" style="padding:2px 7px;font-size:10.5px">🔎 สแกนด่าน</button></label>
     <input class="in" id="b3d-edit-name" type="text" autocomplete="off" data-lpignore="true" placeholder="เช่น บ้านญาติ, ร้านน้ำชา, ตลาด…">
-    <label for="b3d-edit-h"><span>ปรับความสูง 3D</span><span class="num" id="b3d-edit-h-lbl">8.0 ม.</span></label>
+    <div class="b3d-row2">
+      <div>
+        <label for="b3d-edit-type"><span>ประเภทตึก</span></label>
+        <select id="b3d-edit-type">
+          <option value="house">🏡 บ้านพักอาศัย</option>
+          <option value="shophouse">🏪 ตึกแถว/ร้านค้า</option>
+          <option value="civic">🏛️ อาคารสาธารณะ</option>
+          <option value="mosque">🕌 มัสยิด</option>
+          <option value="hospital">🏥 โรงพยาบาล</option>
+          <option value="market">🛒 ตลาด/โรงเรือน</option>
+          <option value="small">🏠 อาคารเล็ก</option>
+        </select>
+      </div>
+      <div>
+        <label for="b3d-edit-roof"><span>ทรงหลังคา 3D</span></label>
+        <select id="b3d-edit-roof">
+          <option value="">✨ อัตโนมัติ</option>
+          <option value="hip">🏠 ปั้นหยา (Hip)</option>
+          <option value="gable">🔺 จั่ว (Gable)</option>
+          <option value="thai">🏯 ไทยซ้อนชั้น</option>
+          <option value="flat">🏢 ดาดฟ้า + กันสาด</option>
+          <option value="dome">🕌 โดมมัสยิด</option>
+        </select>
+      </div>
+    </div>
+    <label for="b3d-edit-h"><span>ความสูง / จำนวนชั้น</span><span class="num" id="b3d-edit-h-lbl">8.0 ม.</span></label>
     <input id="b3d-edit-h" type="range" min="3.5" max="35" step="0.5" value="8">
-    <label><span>สีตึก / หลังคา</span></label>
-    <div class="b3d-swatches" id="b3d-swatches"></div>
-    <div class="row" style="margin-top:2px">
-      <button type="button" class="btn sm pri" id="b3d-save" style="flex:1">✅ บันทึกทรงตึก</button>
+    <label><span>สีผนังอาคาร</span></label>
+    <div class="b3d-swatches" id="b3d-wall-swatches"></div>
+    <label><span>สีหลังคา 3D</span></label>
+    <div class="b3d-swatches" id="b3d-roof-swatches"></div>
+    <label for="b3d-edit-model"><span>📦 สวมโมเดล .GLB จาก 3D Vault</span></label>
+    <select id="b3d-edit-model"></select>
+    <div class="row" style="margin-top:3px">
+      <button type="button" class="btn sm pri" id="b3d-save" style="flex:1">✅ สร้าง & ซิงก์ตึก 3D</button>
       <button type="button" class="btn sm" id="b3d-reset">รีเซ็ต</button>
     </div>
   </div>
@@ -812,10 +901,11 @@
         <input id="rt-to" list="dl-places" autocomplete="off" data-lpignore="true" placeholder="เช่น นราธิวาส, ยะลา, ปัตตานี, หาดใหญ่">
         <datalist id="dl-places"></datalist>
         <div class="chips" id="rt-quick-chips" style="margin-top:7px"></div>
-        <div class="row" style="margin-top:9px">
+        <div class="row" style="margin-top:9px;flex-wrap:wrap;gap:6px">
           <label class="muted"><input type="checkbox" id="rt-round" checked> ขากลับด้วย</label>
           <button class="btn sm" id="rt-clear" style="margin-left:auto;display:none">✕ ล้างเส้น</button>
           <button class="btn pri" id="rt-scan">🔎 สแกนเส้นทาง</button>
+          <button class="btn amber" id="rt-nav3d" style="width:100%">🚗 เริ่มนำทางจริง 3D (Turn-by-Turn + เสียงไทย)</button>
         </div>
       </div>
 
@@ -1886,6 +1976,23 @@
     } catch (e) { $('rt-out').innerHTML = `<div class="card" style="color:#fda4af">${esc(e.message)}</div>`; $('rt-ai-card').style.display = 'none'; }
     b.disabled = false;
   };
+  if ($('rt-nav3d')) {
+    $('rt-nav3d').onclick = async () => {
+      const toRaw = $('rt-to').value.trim();
+      if (!toRaw) { toast('พิมพ์ปลายทางก่อนเริ่มนำทาง 3D นะ', 2400); return; }
+      const btn = $('rt-nav3d'); btn.disabled = true;
+      try {
+        const res = await api(`/api/map/search?q=${encodeURIComponent(toRaw)}`);
+        if (!res || !res.ok) throw new Error(res?.error || 'ไม่พบปลายทาง');
+        if (window.__map3d) {
+          await window.__map3d.startNavigation(res.lng, res.lat, res.label || toRaw);
+        }
+      } catch (e) {
+        toast('เริ่มนำทาง 3D ไม่ได้: ' + e.message, 3200);
+      }
+      btn.disabled = false;
+    };
+  }
   $('dp-plan').onclick = async () => {
     const b = $('dp-plan'); b.disabled = true; $('dp-out').textContent = 'กำลังคำนวณ…';
     try {

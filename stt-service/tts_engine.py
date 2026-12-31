@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Multi-tier Expressive Neural TTS engine:
+0. Capy Nano TTS (vendored ~1 MB Node model, CPU, offline, Thai+English) — default voice `capy:male`
 1. Google Gemini 2.5 Flash TTS (Studio human-like emotional Thai, if GEMINI_API_KEY is set)
 2. VachanaTTS (Local Thai VITS ONNX on CPU, 100% free & offline, 0.6s latency)
 3. Microsoft Edge Neural TTS (Multilingual fallback)
@@ -27,6 +28,10 @@ from vachanatts.main import download_voice
 from vachanatts.voice import Voice
 
 VOICES_DIR = "/home/dev/projects/stt-service/voices"
+CAPY_DIR = "/home/dev/projects/stt-service/capy"
+CAPY_NODE = "/usr/bin/node"
+CAPY_ENGINE_SPEED = 1.15  # Capy speaks slower than Vachana at 1.0; native engine speed keeps it artifact-free
+CAPY_GAIN_DB = 10.0       # raw Capy output is ~-25 dB mean; Vachana path lands ~-14 dB
 TTS_ENV_PATH = "/home/dev/projects/.tts.env"
 GEMINI_ENV_PATH = "/home/dev/.gemini/.env"
 GEMINI_SETTINGS_PATH = "/home/dev/.gemini/settings.json"
@@ -106,6 +111,23 @@ VACHANA_VOICES = [
         "name": "🇹🇭 วชนา ชาย 2 (ไทยแท้ Local - เป็นกันเอง)",
         "lang": "th-TH",
         "gender": "Male",
+        "tier": "local",
+    },
+]
+
+CAPY_VOICES = [
+    {
+        "id": "capy:male",
+        "name": "🦫 Capy ชาย (Local ~1MB ออฟไลน์ เร็วมาก ไทย+อังกฤษ)",
+        "lang": "th-TH",
+        "gender": "Male",
+        "tier": "local",
+    },
+    {
+        "id": "capy:female",
+        "name": "🦫 Capy หญิง (Local ~1MB ออฟไลน์ เร็วมาก ไทย+อังกฤษ)",
+        "lang": "th-TH",
+        "gender": "Female",
         "tier": "local",
     },
 ]
@@ -688,11 +710,11 @@ def get_gemini_api_key() -> str:
 
 
 def get_default_voice() -> str:
-    return "gemini:Charon" if get_gemini_api_key() else "vachana:th_m_1"
+    return "capy:male"
 
 
 def get_available_voices() -> list[dict]:
-    voices = []
+    voices = list(CAPY_VOICES)
     if get_gemini_api_key():
         voices.extend(GEMINI_VOICES)
     voices.extend(VACHANA_VOICES)
@@ -1052,6 +1074,7 @@ def _master_and_concat_mp3(
     warm_male: bool = False,
     tempo: float = 1.0,
     trim_silence: bool = True,
+    gain_db: float = 0.0,
 ) -> bytes:
     """Concatenate segment audio files with tight pauses, tempo scaling, and crisp vocal mastering."""
     if not part_files:
@@ -1091,10 +1114,12 @@ def _master_and_concat_mp3(
             at_filters = _build_atempo_filters(safe_tempo)
             speed_pitch_filter = (",".join(at_filters) + ",") if at_filters else ""
 
+        gain_filter = f"volume={gain_db:.1f}dB," if abs(gain_db) > 0.05 else ""
         if warm_male:
             master_chain = (
                 f"{concat_refs}concat=n={input_idx}:v=0:a=1,"
                 f"{speed_pitch_filter}"
+                f"{gain_filter}"
                 "highpass=f=80,"
                 "equalizer=f=145:t=q:w=1.2:g=0.8,"
                 "equalizer=f=320:t=q:w=1.2:g=-1.0,"
@@ -1108,6 +1133,7 @@ def _master_and_concat_mp3(
             master_chain = (
                 f"{concat_refs}concat=n={input_idx}:v=0:a=1,"
                 f"{speed_pitch_filter}"
+                f"{gain_filter}"
                 "highpass=f=85,"
                 "equalizer=f=220:t=q:w=1.2:g=-0.8,"
                 "equalizer=f=2800:t=q:w=1.2:g=2.0,"
@@ -1248,6 +1274,49 @@ async def _synth_vachana_tts(text: str, voice_name: str, style: str, speed: floa
                     pass
 
 
+def _capy_synth_wav(text: str, voice_name: str) -> str:
+    """Run the vendored Capy Nano TTS (Node, CPU) and return a temp wav path ('' when nothing to read)."""
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tf:
+        wav_path = tf.name
+    cmd = [
+        "/usr/bin/nice", "-n", "10", CAPY_NODE, os.path.join(CAPY_DIR, "cli.js"), "-", wav_path,
+        "--voice", voice_name, "--speed", f"{CAPY_ENGINE_SPEED:.2f}",
+    ]
+    proc = subprocess.run(cmd, input=text.encode("utf-8"), capture_output=True, timeout=60)
+    if proc.returncode != 0 or not os.path.getsize(wav_path):
+        try:
+            os.remove(wav_path)
+        except OSError:
+            pass
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        if "nothing to read" in err:
+            return ""
+        raise RuntimeError(err or f"capy exited {proc.returncode}")
+    return wav_path
+
+
+async def _synth_capy_tts(text: str, voice_name: str, style: str, speed: float = 1.0) -> bytes:
+    voice_name = voice_name if voice_name in ("male", "female") else "male"
+    try:
+        # Capy normalizes numbers/English itself, so skip the Vachana phonetic rewriting
+        wav_path = await asyncio.to_thread(_capy_synth_wav, prepare_spoken_text(text, thai_only_phonetic=False), voice_name)
+        if not wav_path:
+            return b""
+        try:
+            return await asyncio.to_thread(
+                _master_and_concat_mp3, [(wav_path, 0)], 1.0, voice_name == "male", speed, True, CAPY_GAIN_DB
+            )
+        finally:
+            try:
+                os.remove(wav_path)
+            except OSError:
+                pass
+    except Exception:
+        # Seamless fallback to Vachana if Capy fails for any reason
+        fb = "th_m_1" if voice_name == "male" else "th_f_1"
+        return await _synth_vachana_tts(text, fb, style, speed=speed)
+
+
 def _fmt_pct(val: int) -> str:
     return f"+{val}%" if val >= 0 else f"{val}%"
 
@@ -1347,6 +1416,10 @@ async def synthesize_expressive_mp3(
         except Exception:
             # Seamless fallback to local VachanaTTS if Gemini API fails
             return await _synth_vachana_tts(spoken_input, "th_m_1", style, speed=spd)
+
+    if chosen.startswith("capy:"):
+        c_voice = chosen.split(":", 1)[1] or "male"
+        return await _synth_capy_tts(spoken_input, c_voice, style, speed=spd)
 
     if chosen.startswith("vachana:"):
         v_voice = chosen.split(":", 1)[1] or "th_m_1"

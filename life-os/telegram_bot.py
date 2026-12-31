@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Homelab two-way Telegram bot (#1) — PM2 `lifeos-bot`, long-polling @asrida_homelab_bot.
+
+Only the owner chat (TELEGRAM_CHAT_ID in projects/.telegram.env) is served; everything
+else is ignored. Long jobs run in worker threads so polling never blocks. Also drives the
+presence watcher (#4) once a minute.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lifeos_common as L  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+TG = L.Telegram()
+OWNER = str(TG.chat_id)
+INBOX = L.STATE_DIR / 'inbox'
+INBOX.mkdir(exist_ok=True)
+
+HELP = """🤖 <b>Homelab Life OS</b> — สั่งได้เลย
+<b>ระบบ</b>  /status · /backup · /drill · /canary
+<b>บ้าน</b>  /energy · /cam [ชม.] [คำค้น] · /camnow · /away · /home
+<b>ชีวิต</b>  /review · /prayer · /car … · /pay 120 ข้าว · /income 500 ขายของ · /money
+<b>งาน</b>  /trades [วัน] · /kids · /comments · /clip tech|health|history|islamic|tazkiyah
+<b>สมอง</b>  /ask คำถาม (หรือพิมพ์ถามมาเฉยๆ)
+<b>ท่องจำ</b>  /hifz 1:1-7 แล้วส่งเสียงอ่าน
+🎙️ ส่งข้อความเสียง → โน้ต Obsidian + Keep
+🧾 ส่งรูปสลิป → ลงบัญชี (กดยืนยันก่อน)"""
+
+
+# ── helpers ─────────────────────────────────────────────────────────────────
+def reply(text: str, buttons=None):
+    TG.send(text, chat_id=OWNER, buttons=buttons)
+
+
+def bg(fn, *args, label: str = ''):
+    def wrap():
+        try:
+            fn(*args)
+        except Exception as e:
+            L.log('job failed', label, traceback.format_exc()[-800:])
+            reply(f'❌ {L.esc(label)} ล้มเหลว: <code>{L.esc(str(e)[:300])}</code>')
+    threading.Thread(target=wrap, daemon=True).start()
+
+
+def py(script: str, *args, timeout: int = 600) -> tuple[int, str]:
+    return L.run([sys.executable, str(HERE / script), *args], timeout=timeout)
+
+
+def download(file_id: str, suffix: str) -> Path:
+    info = TG.call('getFile', {'file_id': file_id})['result']
+    url = f"https://api.telegram.org/file/bot{TG.token}/{info['file_path']}"
+    dst = INBOX / f"{int(time.time())}-{file_id[-8:]}{suffix}"
+    with urllib.request.urlopen(url, timeout=120) as r:
+        dst.write_bytes(r.read())
+    return dst
+
+
+# ── commands ────────────────────────────────────────────────────────────────
+def cmd_status(_):
+    rc, out = L.run(['pm2', 'jlist'], timeout=30)
+    procs = json.loads(out[out.find('['):]) if '[' in out else []
+    bad = [p['name'] for p in procs if p['pm2_env']['status'] != 'online' and p['name'] not in ('valoria-rpg', 'iron-dominion')]
+    load = Path('/proc/loadavg').read_text().split()[:3]
+    mem = {ln.split(':')[0]: int(ln.split()[1]) for ln in Path('/proc/meminfo').read_text().splitlines()[:5]}
+    rc, df = L.run(['df', '-h', '--output=pcent', '/home'], timeout=10)
+    rc, nodes = L.run(['/home/dev/.local/bin/agent-ctl', 'nodes'], timeout=30)
+    online = re.findall(r'• (\S+) .*?🟢', nodes)
+    drill = json.loads((L.STATE_DIR / 'restore-drill.json').read_text()) if (L.STATE_DIR / 'restore-drill.json').exists() else {}
+    canary = json.loads((L.STATE_DIR / 'integrity-last.json').read_text()) if (L.STATE_DIR / 'integrity-last.json').exists() else {}
+    pres = L.kv_get('presence', {}) or {}
+    reply('\n'.join([
+        '🖥️ <b>homelab</b>',
+        f"PM2: {sum(1 for p in procs if p['pm2_env']['status'] == 'online')}/{len(procs)} online" + (f" · ⚠️ {', '.join(bad)}" if bad else ''),
+        f"load {' '.join(load)} · RAM ว่าง {mem['MemAvailable'] / 1024 / 1024:.1f}/{mem['MemTotal'] / 1024 / 1024:.1f} GB · ดิสก์ /home {df.split()[-1]}",
+        f"Workers: {', '.join(online) or 'ไม่มีออนไลน์'}",
+        f"Restore drill: {'✅' if drill.get('ok') else '❌' if drill else '–'} {(drill.get('at') or '')[:10]} · "
+        f"Canary: {len(canary.get('findings', [])) if canary else '–'} ปัญหา",
+        f"บ้าน: {'🏠 อยู่บ้าน' if pres.get('state', 'home') == 'home' else '🚪 ไม่อยู่ (เฝ้าบ้าน)'}",
+    ]))
+
+
+def cmd_energy(_):
+    rc, out = py('energy_insight.py', timeout=120)
+    reply(out[-3900:])
+
+
+def cmd_backup(_):
+    log = Path('/home/dev/projects/lab-dashboard/cron-logs/homelab_backup.log')
+    tail = '\n'.join(log.read_text(errors='ignore').splitlines()[-3:]) if log.exists() else 'no log'
+    reply(f'💾 <b>Backup ล่าสุด</b>\n<code>{L.esc(tail)}</code>\nกด /drill เพื่อทดลองกู้จริง')
+
+
+def cmd_drill(_):
+    reply('🧪 เริ่ม restore drill (ประมาณ 1-2 นาที)…')
+    bg(lambda: py('restore_drill.py', timeout=3600), label='restore drill')  # script reports itself
+
+
+def cmd_canary(_):
+    reply('🧬 ตรวจ integrity (dpkg -V ~2 นาที)…')
+    def job():
+        rc, out = py('integrity_canary.py', '--no-notify', timeout=1800)
+        reply(out[-3900:] if rc else '🟢 ' + L.esc(out[-500:]))
+    bg(job, label='canary')
+
+
+def cmd_cam(args):
+    hours, q = 24.0, ''
+    if args and re.fullmatch(r'\d+(\.\d+)?', args[0]):
+        hours, args = float(args[0]), args[1:]
+    q = ' '.join(args)
+    import camera_watch
+    reply(camera_watch.render_history(camera_watch.history(hours, q), hours))
+
+
+def cmd_camnow(_):
+    def job():
+        import camera_watch
+        for e, label in camera_watch.cfg()['cameras'].items():
+            b = camera_watch.snap(e)
+            if b:
+                f = INBOX / f'cam-{label}.jpg'
+                f.write_bytes(b)
+                TG.send_file(f, caption=f'📷 {L.esc(label)} {L.now():%H:%M}', method='sendPhoto', field='photo',
+                             chat_id=OWNER)
+    bg(job, label='camnow')
+
+
+def cmd_away(_):
+    import presence_watch
+    presence_watch.set_manual('away', 12)
+    text, buttons = presence_watch.leave_card()
+    reply(text + '\n<i>(ตั้งเองด้วยมือ 12 ชม.)</i>', buttons)
+
+
+def cmd_home(_):
+    import presence_watch
+    st = L.kv_get('presence', {}) or {}
+    reply(presence_watch.arrive_card(st.get('since', 0), st.get('kwh_start')))
+    presence_watch.set_manual('home', 0.01)
+
+
+def cmd_review(_):
+    reply('🗓️ กำลังทำ Weekly Life Review…')
+    bg(lambda: py('weekly_review.py', '--notify', timeout=900), label='weekly review')
+
+
+def cmd_prayer(_):
+    import prayer_guard
+    k, v = prayer_guard.next_prayer()
+    reply(f"🕌 {prayer_guard.summary_th()}\nถัดไป: <b>{prayer_guard.NAMES_TH[k]} {v:%H:%M}</b> "
+          f"(อีก {int((v - L.now()).total_seconds() // 60)} นาที)")
+
+
+def cmd_car(args):
+    if not args:
+        rc, out = py('car_log.py', 'status')
+        reply(out + '\n\n<i>/car odo 45230 · /car fuel 1200 30 · /car service oil · /car due พรบ 2027-03-15</i>')
+        return
+    a = list(args)
+    if a[0] == 'fuel' and len(a) >= 3:
+        a = ['fuel', a[1], '--liters', a[2]] + a[3:]
+    rc, out = py('car_log.py', *a)
+    reply(('✅ ' if rc == 0 else '❌ ') + L.esc(out[-500:]))
+
+
+def cmd_pay(args, direction='out'):
+    if not args or not re.fullmatch(r'[\d,]+(\.\d+)?', args[0]):
+        reply('ใช้แบบนี้: /pay 120 ข้าวมันไก่')
+        return
+    import ledger
+    amt = float(args[0].replace(',', ''))
+    note = ' '.join(args[1:])
+    rid = ledger.add(amt, note, direction)
+    with L.life_db() as c:
+        cat = c.execute('SELECT category FROM ledger WHERE id=?', (rid,)).fetchone()['category']
+    reply(f"{'💸' if direction == 'out' else '💰'} บันทึก {amt:,.2f} ฿ · {L.esc(cat)} · {L.esc(note)}",
+          [[('↩️ ลบรายการนี้', f'ldel:{rid}')]])
+
+
+def cmd_money(args):
+    import ledger
+    m = ledger.month_summary(args[0] if args else None)
+    extra = {}
+    try:
+        e = json.loads((L.STATE_DIR / 'energy-insight.json').read_text())
+        extra['⚡ คาดค่าไฟรอบนี้'] = f"{e['forecast_thb']:,} ฿"
+    except Exception:
+        pass
+    try:
+        import trade_journal
+        t = trade_journal.analyse(30)
+        extra['📈 บอท 30 วัน'] = f"{t['net_usdt']:+.2f} USDT"
+    except Exception:
+        pass
+    reply(ledger.render_month(m, extra))
+
+
+def cmd_trades(args):
+    days = args[0] if args and args[0].isdigit() else '7'
+    reply('📈 กำลังวิเคราะห์…')
+    bg(lambda: reply(py('trade_journal.py', '--days', days, '--ai', timeout=300)[1][-3900:]), label='trades')
+
+
+def cmd_kids(_):
+    reply('📒 กำลังทำสมุดฝึกจุดอ่อน…')
+    bg(lambda: py('bs_mistakes.py', '--notify', timeout=600), label='kids worksheet')
+
+
+def cmd_comments(_):
+    def job():
+        rc, out = py('yt_comments.py', 'scan', '--notify', timeout=900)
+        if 'no comments token' in out or out.strip().startswith('0'):
+            reply('💬 ' + L.esc(out.strip().splitlines()[-1]) +
+                  ('\nยังไม่ได้ให้สิทธิ์อ่าน/ตอบคอมเมนต์ → /ytauth main หรือ /ytauth islamic' if 'no comments token' in out else ''))
+    bg(job, label='comments')
+
+
+def cmd_ytauth(args):
+    import yt_comments
+    if args and args[0].startswith('http'):
+        reply('✅ เชื่อมแล้ว: ' + L.esc(yt_comments.auth_finish(args[0])))
+        return
+    ch = args[0] if args else 'main'
+    url = yt_comments.auth_url(ch)
+    reply(f'1) เปิดลิงก์นี้ ล็อกอินช่อง <b>{L.esc(ch)}</b> แล้วกดอนุญาต\n2) หน้าเว็บจะโหลดไม่ขึ้น (localhost) — '
+          f'ก๊อป URL ทั้งบรรทัดจากแถบที่อยู่\n3) ส่งกลับมา: <code>/ytauth http://localhost/?...</code>\n\n'
+          f'<a href="{L.esc(url)}">🔐 ขอสิทธิ์คอมเมนต์ YouTube</a>')
+
+
+CLIP_SLOTS = {'tech', 'health', 'history', 'islamic', 'tazkiyah'}
+
+
+def cmd_clip(args):
+    slot = args[0] if args else ''
+    if slot not in CLIP_SLOTS:
+        reply('เลือก slot: ' + ' · '.join(f'/clip {s}' for s in sorted(CLIP_SLOTS)))
+        return
+    reply(f'🎬 ทำคลิป <b>{slot}</b> ตอนนี้เลย? (ใช้เครดิต TTS/AI เหมือนรอบ cron)',
+          [[('✅ ทำเลย', f'clip:{slot}'), ('ยกเลิก', 'noop')]])
+
+
+def run_clip(slot: str):
+    log = f'/home/dev/projects/lab-dashboard/cron-logs/daily_{slot}_clip.log'
+    subprocess.Popen(['bash', '-c', f'/usr/bin/python3 /home/dev/projects/daily-content-clip.py --slot {shlex.quote(slot)} '
+                      f'>> {shlex.quote(log)} 2>&1'], start_new_session=True)
+    reply(f'🎬 เริ่มคลิป {slot} แล้ว — เสร็จแล้วระบบจะส่งเข้า Telegram เอง (log: <code>{log}</code>)')
+
+
+def cmd_ask(args):
+    q = ' '.join(args).strip()
+    if not q:
+        reply('ถามอะไร? เช่น /ask ปีที่แล้วตั้งค่า Caddy forward_auth ยังไง')
+        return
+    def job():
+        import semantic_search
+        reply(semantic_search.render_answer(semantic_search.ask(q)))
+    bg(job, label='ask')
+
+
+def cmd_hifz(args):
+    import hifz_coach
+    if not args:
+        reply('ใช้: /hifz 1:1-7 (ซูเราะฮ์:อายะฮ์) แล้วส่งข้อความเสียงที่อ่าน')
+        return
+    ref = args[0]
+    txt = hifz_coach.set_target(ref)
+    reply(f'📖 เป้าหมาย <b>{L.esc(ref)}</b>\n<span dir="rtl">{L.esc(txt[:600])}</span>\n\n🎙️ ส่งเสียงอ่านมาได้เลย '
+          f'(เสียงถัดไปจะถูกตรวจท่องจำ ไม่ใช่ทำโน้ต)')
+
+
+COMMANDS = {
+    'start': lambda a: reply(HELP), 'help': lambda a: reply(HELP), 'status': cmd_status, 'energy': cmd_energy,
+    'ไฟ': cmd_energy, 'backup': cmd_backup, 'drill': cmd_drill, 'canary': cmd_canary, 'cam': cmd_cam,
+    'camnow': cmd_camnow, 'away': cmd_away, 'home': cmd_home, 'review': cmd_review, 'prayer': cmd_prayer,
+    'car': cmd_car, 'pay': cmd_pay, 'จ่าย': cmd_pay, 'income': lambda a: cmd_pay(a, 'in'),
+    'รับ': lambda a: cmd_pay(a, 'in'), 'money': cmd_money, 'trades': cmd_trades, 'kids': cmd_kids,
+    'comments': cmd_comments, 'ytauth': cmd_ytauth, 'clip': cmd_clip, 'ask': cmd_ask, 'hifz': cmd_hifz,
+}
+
+
+# ── media handlers ──────────────────────────────────────────────────────────
+def on_voice(msg):
+    v = msg.get('voice') or msg.get('audio')
+    f = download(v['file_id'], '.ogg' if msg.get('voice') else Path(v.get('file_name', 'a.mp3')).suffix or '.mp3')
+    target = L.kv_get('hifz_target')
+    if target and time.time() - target.get('at', 0) < 3600:
+        reply('📖 กำลังตรวจการท่องจำ (ถอดเสียงอาหรับบน worker)…')
+        def job():
+            import hifz_coach
+            reply(hifz_coach.check(f))
+        bg(job, label='hifz')
+        return
+    reply('🎙️ ได้เสียงแล้ว กำลังถอดเสียงบน worker → สรุป → Obsidian/Keep…')
+    def job():
+        import voice_note
+        r = voice_note.process(f, keep=True, context=msg.get('caption', ''))
+        tasks = '\n'.join(f'☐ {L.esc(t)}' for t in r['tasks']) or '–'
+        reply(f"📝 <b>{L.esc(r['title'])}</b>\n{L.esc(r['summary'])}\n\n<b>To-do</b>\n{tasks}\n"
+              f"{'✅ ส่งเข้า Keep แล้ว' if r['keep_ok'] else ''}\n<code>{L.esc(Path(r['note']).name)}</code>")
+    bg(job, label='voice note')
+
+
+def on_photo(msg):
+    ph = msg['photo'][-1]
+    f = download(ph['file_id'], '.jpg')
+    def job():
+        import ledger
+        d = ledger.slip_vision(str(f))
+        if not d.get('is_slip') or not d.get('amount'):
+            reply('🖼️ รูปนี้ไม่ใช่สลิป/ใบเสร็จ (ถ้าจะจดเงิน พิมพ์ /pay 120 ข้าว)')
+            return
+        pid = f"slip:{f.stem}"
+        with L.life_db() as c:
+            c.execute('INSERT OR REPLACE INTO pending(id,kind,payload,status,created_at) VALUES(?,?,?,?,?)',
+                      (pid, 'slip', json.dumps(d, ensure_ascii=False), 'open', int(time.time())))
+        reply(f"🧾 สลิป {d.get('amount'):,.2f} ฿ · {L.esc(d.get('payee', ''))} · {L.esc(d.get('date', ''))}\n"
+              f"หมวด: {L.esc(d.get('category', ''))} · {'รายจ่าย' if d.get('direction', 'out') == 'out' else 'รายรับ'}",
+              [[('✅ บันทึก', f'slipok:{f.stem}'), ('🗑️ ไม่ใช่', f'slipno:{f.stem}')]])
+    bg(job, label='slip')
+
+
+# ── callbacks ───────────────────────────────────────────────────────────────
+def on_callback(cb):
+    data = cb.get('data', '')
+    TG.call('answerCallbackQuery', {'callback_query_id': cb['id']})
+    kind, _, arg = data.partition(':')
+    if kind == 'haoff':
+        import presence_watch
+        ok = presence_watch.turn_off(arg)
+        reply(('✅ ปิดแล้ว ' if ok else '⛔ ไม่อยู่ในรายการที่อนุญาต ') + L.esc(arg))
+    elif kind == 'ldel':
+        with L.life_db() as c:
+            c.execute('DELETE FROM ledger WHERE id=?', (int(arg),))
+        reply('↩️ ลบแล้ว')
+    elif kind in ('slipok', 'slipno'):
+        with L.life_db() as c:
+            r = c.execute("SELECT payload, status FROM pending WHERE id=?", (f'slip:{arg}',)).fetchone()
+        if not r or r['status'] != 'open':
+            reply('รายการนี้จัดการไปแล้ว')
+            return
+        if kind == 'slipok':
+            import ledger
+            d = json.loads(r['payload'])
+            ledger.add(d['amount'], f"{d.get('payee', '')} {d.get('note', '')}".strip(), d.get('direction', 'out'),
+                       d.get('date'), d.get('category'), source='telegram-slip', ref=f'slip:{arg}')
+            reply(f"✅ ลงบัญชี {d['amount']:,.2f} ฿ แล้ว")
+        with L.life_db() as c:
+            c.execute("UPDATE pending SET status=? WHERE id=?", ('done' if kind == 'slipok' else 'dismissed', f'slip:{arg}'))
+    elif kind == 'ytok':
+        import yt_comments
+        reply(yt_comments.post(arg))
+    elif kind == 'ytno':
+        import yt_comments
+        yt_comments.dismiss(arg)
+        reply('🗑️ ข้ามคอมเมนต์นี้')
+    elif kind == 'clip' and arg in CLIP_SLOTS:
+        run_clip(arg)
+
+
+# ── main loop ───────────────────────────────────────────────────────────────
+def handle(upd):
+    if 'callback_query' in upd:
+        cb = upd['callback_query']
+        if str(cb.get('message', {}).get('chat', {}).get('id')) == OWNER:
+            on_callback(cb)
+        return
+    msg = upd.get('message') or upd.get('edited_message')
+    if not msg or str(msg.get('chat', {}).get('id')) != OWNER:
+        return
+    if msg.get('voice') or msg.get('audio'):
+        return on_voice(msg)
+    if msg.get('photo'):
+        return on_photo(msg)
+    text = (msg.get('text') or '').strip()
+    if not text:
+        return
+    if text.startswith('/'):
+        parts = text[1:].split()
+        name = parts[0].split('@')[0].lower()
+        fn = COMMANDS.get(name)
+        if fn:
+            L.log('cmd', name)
+            try:
+                fn(parts[1:])
+            except Exception as e:
+                L.log(traceback.format_exc()[-800:])
+                reply(f'❌ /{L.esc(name)}: <code>{L.esc(str(e)[:300])}</code>')
+        else:
+            reply('ไม่รู้จักคำสั่งนี้ — /help')
+    else:
+        cmd_ask(text.split())
+
+
+def presence_loop():
+    import presence_watch
+    while True:
+        try:
+            presence_watch.tick(TG)
+        except Exception as e:
+            L.log('presence tick failed', e)
+        time.sleep(60)
+
+
+def set_commands():
+    cmds = [('status', 'สถานะเซิร์ฟเวอร์'), ('energy', 'ไฟฟ้า + พยากรณ์บิล'), ('ask', 'ถามสมองรวม'),
+            ('review', 'Weekly Life Review'), ('cam', 'เหตุการณ์กล้อง'), ('camnow', 'ภาพกล้องตอนนี้'),
+            ('money', 'กระแสเงินสด'), ('pay', 'จดรายจ่าย'), ('car', 'สมุดรถ'), ('trades', 'สมุดเทรด'),
+            ('kids', 'สมุดฝึกเด็ก'), ('prayer', 'เวลาละหมาด'), ('hifz', 'ตรวจท่องจำ'), ('comments', 'คอมเมนต์ YouTube'),
+            ('clip', 'สั่งทำคลิป'), ('backup', 'สถานะ backup'), ('drill', 'ทดสอบกู้ backup'), ('canary', 'ตรวจไฟล์เพี้ยน'),
+            ('away', 'โหมดเฝ้าบ้าน'), ('home', 'กลับบ้าน'), ('help', 'คำสั่งทั้งหมด')]
+    TG.call('setMyCommands', {'commands': [{'command': c, 'description': d} for c, d in cmds]})
+
+
+def main():
+    if not TG.token or not OWNER:
+        raise SystemExit('telegram env missing')
+    set_commands()
+    threading.Thread(target=presence_loop, daemon=True).start()
+    offset = L.kv_get('tg_offset', 0)
+    if not offset:  # first start: skip the backlog so stale commands are not replayed
+        res = TG.call('getUpdates', {'offset': -1, 'timeout': 0})
+        if res.get('result'):
+            offset = res['result'][-1]['update_id'] + 1
+            L.kv_set('tg_offset', offset)
+    L.log('lifeos-bot polling as owner', OWNER[:3] + '…')
+    while True:
+        try:
+            res = TG.call('getUpdates', {'offset': offset, 'timeout': 50,
+                                         'allowed_updates': ['message', 'callback_query']}, timeout=70)
+            for upd in res.get('result', []):
+                offset = upd['update_id'] + 1
+                L.kv_set('tg_offset', offset)
+                try:
+                    handle(upd)
+                except Exception:
+                    L.log(traceback.format_exc()[-1000:])
+        except Exception as e:
+            L.log('poll error', e)
+            time.sleep(5)
+
+
+if __name__ == '__main__':
+    main()

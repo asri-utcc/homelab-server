@@ -1,0 +1,39 @@
+# Life OS — the homelab "wow" layer
+
+Twenty features on top of the existing lab. All Python stdlib (plus PIL), with state in
+`~/.gemini/life-os/` (`life-os.db`, `brain.db`, JSON reports) and outputs in
+`~/.gemini/outputs/life-os/`. Heavy work goes to Agent Hub workers: STT through
+`stt-offload`, ffmpeg mixing through `agent-ctl run`. Cloud calls use Gemini flash-lite or
+embeddings and load no local model.
+
+| # | Feature | File | Runs |
+|---|---|---|---|
+| 1 | Two-way Telegram bot (@asrida_homelab_bot) | `telegram_bot.py` | PM2 `lifeos-bot` |
+| 2 | Weekly Life Review PDF, plus a วาฮิด phone summary | `weekly_review.py` | Sun 20:00 |
+| 3 | One-brain semantic search (Obsidian, memories, calls, photo OCR, PhD) | `semantic_search.py` | index hourly :45 |
+| 4 | Presence: leave/arrive cards, Away Mode, one-tap switch-off (whitelist) | `presence_watch.py` | inside the bot, every 60 s |
+| 5 | AI cameras (diff → Gemini vision, event log, away/night alerts) | `camera_watch.py` | PM2 `lifeos-camwatch` |
+| 6 | Monthly restore drill (real extract + sqlite integrity + pg_restore) | `restore_drill.py` | 2nd of month 04:50 |
+| 7 | Integrity canary (dpkg -V, page-cache vs O_DIRECT, kernel errors) | `integrity_canary.py` | daily 04:20 |
+| 8 | omsin DB secrets moved to `omsin/.env` (600), HA token 640 | — | — |
+| 9 | Cash-flow ledger (/pay, slip photos via vision, Phone Bridge OCR) | `ledger.py` | scan hourly :50 |
+| 10 | Car logbook (odometer from Personal Map trips, service/legal reminders) | `car_log.py` | daily 08:00 |
+| 11 | Energy forecast to the billing day, baseload/anomaly, load signatures | `energy_insight.py` | daily 07:05 (alerts only) |
+| 12 | Prayer-aware scheduling (`prayer_guard.py run -- CMD`) | `prayer_guard.py` | used by review call |
+| 13 | YouTube comment reply drafts with Telegram approval | `yt_comments.py` | every 2 h (needs `/ytauth`) |
+| 14 | Thumbnail A/B rotation (free PIL variants, views/hour proxy) | `thumb_ab.py` | tick hourly :25 |
+| 15 | Podcast RSS from Novel Studio (license-gated) | `podcast_feed.py` | manual |
+| 16 | Malay/English dubbing + SRT (review-only, never auto-published) | `dub.py` | manual |
+| 17 | BrightSpeak mistake notebook (BrightSpeak's own generators → PDF) | `bs_mistakes.py` | Sat 09:00 |
+| 18 | Hifz coach (word-level diff vs mushaf; not a tajweed judge) | `hifz_coach.py` | via bot `/hifz` |
+| 19 | Voice memo → Obsidian `00-Inbox/Voice Notes` + Keep checklist | `voice_note.py` | via bot (voice msg) |
+| 20 | Trade journal + AI post-mortem + risk meter | `trade_journal.py` | `/trades`, weekly review |
+
+CLI: `lifeos <drill|canary|energy|prayer|ledger|car|brain|ask|trades|kids|voice|cam|presence|comments|podcast|review|dub|thumbs|hifz>`
+
+Deploy: `pm2 start ecosystem.config.js && pm2 save`. The cron lines are in the user's crontab under `# ── Life OS`.
+
+Safety notes
+- The bot answers only `TELEGRAM_CHAT_ID`. `haoff:` only switches entities in `presence.json → offer_off`. The swiftlet-house prefixes are hard-blocked.
+- `camera_watch` budget is ≤ 90 vision calls/hour with a 90 s per-camera cooldown. Snapshots are kept 14 days.
+- PDFs come from `lab-browser pdf`, which only accepts http(s), so `L.html_to_pdf` serves the folder on a throwaway loopback port.

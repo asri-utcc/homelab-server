@@ -1,0 +1,42 @@
+services:
+  db:
+    image: mariadb:11
+    container_name: omsin-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${OMSIN_DB_ROOT_PASSWORD:?missing .env}
+      MYSQL_DATABASE: omsin
+      MYSQL_USER: omsin
+      MYSQL_PASSWORD: ${OMSIN_DB_PASSWORD:?missing .env}
+    volumes:
+      - omsin_db_data:/var/lib/mysql
+    networks:
+      - omsin-net
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  app:
+    build: .
+    container_name: omsin-app
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8086:80"
+    volumes:
+      - ./html:/var/www/html
+    depends_on:
+      - db
+    networks:
+      - omsin-net
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+networks:
+  omsin-net:
+    driver: bridge
+
+volumes:
+  omsin_db_data:

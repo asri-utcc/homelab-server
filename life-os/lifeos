@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Life OS CLI — one entry point for the homelab "wow" layer (see life-os/README.md)
+D=/home/dev/projects/homelab-server/life-os
+case "$1" in
+  drill)    shift; exec python3 "$D/restore_drill.py" "$@" ;;
+  canary)   shift; exec python3 "$D/integrity_canary.py" "$@" ;;
+  energy)   shift; exec python3 "$D/energy_insight.py" "$@" ;;
+  prayer)   shift; exec python3 "$D/prayer_guard.py" "$@" ;;
+  ledger)   shift; exec python3 "$D/ledger.py" "$@" ;;
+  car)      shift; exec python3 "$D/car_log.py" "$@" ;;
+  brain)    shift; exec python3 "$D/semantic_search.py" "$@" ;;
+  ask)      shift; exec python3 "$D/semantic_search.py" ask "$@" ;;
+  trades)   shift; exec python3 "$D/trade_journal.py" "$@" ;;
+  kids)     shift; exec python3 "$D/bs_mistakes.py" "$@" ;;
+  voice)    shift; exec python3 "$D/voice_note.py" "$@" ;;
+  cam)      shift; exec python3 "$D/camera_watch.py" "$@" ;;
+  presence) shift; exec python3 "$D/presence_watch.py" "$@" ;;
+  comments) shift; exec python3 "$D/yt_comments.py" "$@" ;;
+  podcast)  shift; exec python3 "$D/podcast_feed.py" "$@" ;;
+  review)   shift; exec python3 "$D/weekly_review.py" "$@" ;;
+  dub)      shift; exec python3 "$D/dub.py" "$@" ;;
+  thumbs)   shift; exec python3 "$D/thumb_ab.py" "$@" ;;
+  hifz)     shift; exec python3 "$D/hifz_coach.py" "$@" ;;
+  *) echo "usage: lifeos {drill|canary|energy|prayer|ledger|car|brain|ask|trades|kids|voice|cam|presence|comments|podcast|review|dub|thumbs|hifz} ..."; exit 2 ;;
+esac

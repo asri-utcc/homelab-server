@@ -50,6 +50,8 @@ def guess_category(note: str) -> str:
 def add(amount: float, note: str = '', direction: str = 'out', date: str | None = None, category: str | None = None,
         source: str = 'manual', ref: str | None = None) -> int | None:
     d = date or L.now().date().isoformat()
+    direction = 'in' if str(direction).strip().lower() in ('in', 'income', 'รับ', 'รายรับ') else 'out'
+    amount = float(str(amount).replace(',', '').replace('฿', '').strip())
     with L.life_db() as c:
         cur = c.execute('INSERT OR IGNORE INTO ledger(ts,date,amount,direction,category,note,source,ref,created_at) '
                         'VALUES(?,?,?,?,?,?,?,?,?)', (int(time.time() * 1000), d, abs(float(amount)), direction,
@@ -111,8 +113,8 @@ def month_summary(ym: str | None = None) -> dict:
                          "GROUP BY 1,2 ORDER BY s DESC", (ym + '%',)).fetchall()
     out = {'month': ym, 'out': 0.0, 'in': 0.0, 'by_cat': []}
     for r in rows:
-        out[r['direction']] += r['s']
-        if r['direction'] == 'out':
+        out['in' if r['direction'] == 'in' else 'out'] += r['s']
+        if r['direction'] != 'in':
             out['by_cat'].append({'category': r['category'], 'thb': round(r['s'], 2), 'n': r['n']})
     return out
 

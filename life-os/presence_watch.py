@@ -182,8 +182,11 @@ def tick(tg: L.Telegram | None = None) -> str | None:
 
 
 def set_manual(state: str, hours: float = 3) -> str:
+    prev = L.kv_get('presence', {}) or {}
+    g = last_home_geofence()
+    geo_ts = max(prev.get('geo_ts', 0), g['ts'] if g else 0)  # never replay geofence events already seen
     st = {'state': state, 'since': time.time(), 'pending': 0, 'manual_until': time.time() + hours * 3600,
-          'kwh_start': energy_kwh_now()}
+          'kwh_start': energy_kwh_now(), 'geo_ts': geo_ts}
     L.kv_set('presence', st)
     return state
 

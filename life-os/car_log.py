@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import re
 import sys
 import time
 from pathlib import Path
@@ -66,7 +67,18 @@ def mark_service(item: str, odo=None):
     log_event('service', odo, note=item)
 
 
+def parse_date(s: str) -> str:
+    """YYYY-MM-DD or DD/MM/YYYY (พ.ศ. ≥ 2400 converted) → ISO; ValueError otherwise."""
+    s = s.strip()
+    m = re.fullmatch(r'(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})', s)
+    if m:
+        y = int(m.group(3))
+        s = f'{y - 543 if y >= 2400 else y:04d}-{int(m.group(2)):02d}-{int(m.group(1)):02d}'
+    return dt.date.fromisoformat(s).isoformat()
+
+
 def set_due(item: str, date: str):
+    date = parse_date(date)
     with L.life_db() as c:
         c.execute('INSERT INTO car_items(item,last_date,note) VALUES(?,?,?) ON CONFLICT(item) DO UPDATE SET '
                   'last_date=excluded.last_date', (item, date, 'due-date'))
@@ -84,7 +96,11 @@ def status() -> dict:
     for it in items:
         name = it['item']
         if it['note'] == 'due-date':
-            d = dt.date.fromisoformat(it['last_date'])
+            try:
+                d = dt.date.fromisoformat(it['last_date'])
+            except (TypeError, ValueError):
+                due.append(f"{LEGAL.get(name, name)}: วันที่เสีย ({it['last_date']}) — ตั้งใหม่ /car due {name} YYYY-MM-DD")
+                continue
             left = (d - today).days
             (due if left <= 30 else ok).append(f"{LEGAL.get(name, name)}: ครบ {d:%d/%m/%Y} (อีก {left} วัน)")
             continue
@@ -98,6 +114,11 @@ def status() -> dict:
             parts.append(f"อีก {left_km:,.0f} กม.")
             is_due |= left_km <= 500
         if it['every_days']:
+            try:
+                dt.date.fromisoformat(it['last_date'])
+            except (TypeError, ValueError):
+                due.append(f"{label}: วันที่เสีย ({it['last_date']}) — บันทึกใหม่ /car service {name}")
+                continue
             left_d = (dt.date.fromisoformat(it['last_date']) + dt.timedelta(days=it['every_days']) - today).days
             parts.append(f"อีก {left_d} วัน")
             is_due |= left_d <= 14
@@ -153,8 +174,12 @@ def main() -> int:
         mark_service(a.item, a.odo)
         print(f'{a.item} done')
     elif a.cmd == 'due':
-        set_due(a.item, a.date)
-        print('saved')
+        try:
+            set_due(a.item, a.date)
+        except ValueError:
+            print(f'วันที่ไม่ถูกต้อง: {a.date} — ใช้ YYYY-MM-DD หรือ DD/MM/YYYY')
+            return 2
+        print(f'saved {parse_date(a.date)}')
     else:
         s = status()
         print(render(s))

@@ -103,7 +103,7 @@ def compare(expected: str, heard: str) -> dict:
 def render(ref: str, r: dict) -> str:
     sym = {'ok': '', 'missed': '❌', 'wrong': '⚠️'}
     line = ' '.join(f"{sym[m]}<u>{L.esc(w)}</u>" if m != 'ok' else L.esc(w) for m, w in r['marks'])
-    lines = [f"📖 <b>{L.esc(ref)}</b> · ตรงตามตัวบท {r['accuracy']}% ({r['words']} คำ)", f'<span dir="rtl">{line}</span>']
+    lines = [f"📖 <b>{L.esc(ref)}</b> · ตรงตามตัวบท {r['accuracy']}% ({r['words']} คำ)", '\u200f' + line]
     if r['issues']:
         lines += ['', '<b>จุดที่ควรทวน</b>'] + [f'• {L.esc(i)}' for i in r['issues'][:10]]
     else:

@@ -114,12 +114,13 @@ def loop(once: bool = False):
             im = small(jpeg)
             p = prev.get(entity)
             prev[entity] = im
-            if p is None:
+            if p is None and not once:
                 continue
-            diff = ImageStat.Stat(ImageChops.difference(im, p)).mean[0]
+            # once = on-demand check: no previous frame to diff against, so always ask vision
+            diff = ImageStat.Stat(ImageChops.difference(im, p)).mean[0] if p is not None else -1.0
             calls[:] = [c for c in calls if t0 - c < 3600]
-            if diff < conf.get('diff', DIFF_THRESHOLD) or t0 - last_call.get(entity, 0) < COOLDOWN \
-                    or len(calls) >= MAX_CALLS_HOUR:
+            if not once and (diff < conf.get('diff', DIFF_THRESHOLD) or t0 - last_call.get(entity, 0) < COOLDOWN
+                             or len(calls) >= MAX_CALLS_HOUR):
                 continue
             last_call[entity] = t0
             calls.append(t0)

@@ -275,7 +275,7 @@ def cmd_hifz(args):
         return
     ref = args[0]
     txt = hifz_coach.set_target(ref)
-    reply(f'📖 เป้าหมาย <b>{L.esc(ref)}</b>\n<span dir="rtl">{L.esc(txt[:600])}</span>\n\n🎙️ ส่งเสียงอ่านมาได้เลย '
+    reply(f'📖 เป้าหมาย <b>{L.esc(ref)}</b>\n\u200f{L.esc(txt[:600])}\n\n🎙️ ส่งเสียงอ่านมาได้เลย '
           f'(เสียงถัดไปจะถูกตรวจท่องจำ ไม่ใช่ทำโน้ต)')
 
 
@@ -317,7 +317,12 @@ def on_photo(msg):
     def job():
         import ledger
         d = ledger.slip_vision(str(f))
-        if not d.get('is_slip') or not d.get('amount'):
+        try:  # vision may return "1,250.00" or a missing/garbled amount
+            d['amount'] = float(str(d.get('amount') or 0).replace(',', '').replace('฿', '').strip())
+        except ValueError:
+            d['amount'] = 0.0
+        d['direction'] = 'in' if str(d.get('direction', 'out')).lower() in ('in', 'income') else 'out'
+        if not d.get('is_slip') or not d['amount']:
             reply('🖼️ รูปนี้ไม่ใช่สลิป/ใบเสร็จ (ถ้าจะจดเงิน พิมพ์ /pay 120 ข้าว)')
             return
         pid = f"slip:{f.stem}"
@@ -354,7 +359,7 @@ def on_callback(cb):
             d = json.loads(r['payload'])
             ledger.add(d['amount'], f"{d.get('payee', '')} {d.get('note', '')}".strip(), d.get('direction', 'out'),
                        d.get('date'), d.get('category'), source='telegram-slip', ref=f'slip:{arg}')
-            reply(f"✅ ลงบัญชี {d['amount']:,.2f} ฿ แล้ว")
+            reply(f"✅ ลงบัญชี {float(d['amount']):,.2f} ฿ แล้ว")
         with L.life_db() as c:
             c.execute("UPDATE pending SET status=? WHERE id=?", ('done' if kind == 'slipok' else 'dismissed', f'slip:{arg}'))
     elif kind == 'ytok':

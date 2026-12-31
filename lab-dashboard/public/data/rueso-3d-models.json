@@ -1,25 +1,25 @@
 {
-  "version": 5,
-  "region": "Rueso, Narathiwat + Southern Thailand Phase 4 (Road-Cleared v4)",
+  "version": 6,
+  "region": "Rueso, Narathiwat + Southern Thailand Phase 4 (Photo-Accurate Home v4)",
   "center": [101.5161127, 6.38614],
   "carModel": {
     "url": "/data/models/rueso_3d_car.glb",
     "vaultId": "3d-personal-map-suv-d6e8ee",
-    "scale": 2.15
+    "scale": 1.15
   },
   "models": [
     {
-      "id": "home-villa-v3",
-      "name": "บ้านของมึง (หลังคาแดง + บ้านติดกัน)",
-      "url": "/data/models/rueso_home_villa.glb?v=3",
+      "id": "home-villa-v4",
+      "name": "บ้านของมึง (ตึกบ้านนก 3 ชั้น + บ้านหลังคาแดง + โรงจอดรถ 2 ช่อง)",
+      "url": "/data/models/rueso_home_villa.glb?v=4",
       "vaultId": "rueso-home-villa-d49067",
-      "lng": 101.516162,
-      "lat": 6.386220,
+      "lng": 101.516157,
+      "lat": 6.386208,
       "altitude": 0,
-      "rotateDeg": -28,
+      "rotateDeg": -30.5,
       "scale": 1.0,
       "replacesIds": ["home_main_red", "home_attached_east", "r_4055"],
-      "hideRadiusM": 14.5
+      "hideRadiusM": 15.0
     },
     {
       "id": "mosque-jamiyah-v1",

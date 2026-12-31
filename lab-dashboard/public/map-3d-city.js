@@ -1199,7 +1199,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate, 
 
   async function loadHeroManifest() {
     try {
-      const res = await fetch('/data/rueso-3d-models.json?v=7');
+      const res = await fetch('/data/rueso-3d-models.json?v=8');
       heroManifest = await res.json();
       hiddenIdsByHero.clear();
       heroExclusionZones = [];

@@ -18,13 +18,13 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     toast
   } = ctx;
 
-  const HOME = { lng: 101.516162, lat: 6.386220 };
+  const HOME = { lng: 101.516157, lat: 6.386208 };
   const GPS_HOME = { lng: 101.5161127, lat: 6.38614 };
   const WORK = { lng: 101.517558, lat: 6.393277 };
   const STATION = { lng: 101.515155, lat: 6.394175 };
 
   const LANDMARKS = [
-    { id: 'home', label: '🏠 บ้านของมึง (หลังคาแดง + บ้านติดกัน)', lng: 101.516162, lat: 6.386210, zoom: 18.6, pitch: 62, bearing: -16 },
+    { id: 'home', label: '🏠 บ้านของมึง (ตึกบ้านนก 3 ชั้น + หลังคาแดง + โรงรถ)', lng: 101.516157, lat: 6.386208, zoom: 19.6, pitch: 68, bearing: 58 },
     { id: 'mosque', label: '🕌 มัสยิดยุมอียะห์ (3D Dome)', lng: 101.517933, lat: 6.395828, zoom: 18.1, pitch: 64, bearing: -25 },
     { id: 'station', label: '🚂 สถานีรถไฟรือเสาะ (3D)', lng: 101.515111, lat: 6.394152, zoom: 17.9, pitch: 62, bearing: 35 },
     { id: 'market', label: '🛒 ตลาดสดรือเสาะ (3D)', lng: 101.51784, lat: 6.392403, zoom: 18.0, pitch: 64, bearing: -40 },
@@ -370,7 +370,7 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
   async function ensureCityLayerAttached() {
     if (!m3d || !styleReady) return;
     if (!cityModulePromise) {
-      cityModulePromise = import('/map-3d-city.js?v=20261230-9').catch((e) => {
+      cityModulePromise = import('/map-3d-city.js?v=20261231-10').catch((e) => {
         console.warn('[map-3d-engine] Three.js city layer failed to import:', e);
         cityModulePromise = null;
         return null;
@@ -1468,7 +1468,7 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     $('b3d-rueso').onclick = () => {
       if (!m3d) return;
       stopOrbit(); stopDemoDrive(); setFollow(false);
-      m3d.flyTo({ center: [HOME.lng, HOME.lat], zoom: 18.6, pitch: 62, bearing: -16, duration: 950 });
+      m3d.flyTo({ center: [HOME.lng, HOME.lat], zoom: 19.6, pitch: 68, bearing: 58, duration: 950 });
     };
     const placeBtn = $('b3d-place-new');
     if (placeBtn) {
@@ -1545,6 +1545,7 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
 
   return {
     isActive: () => active,
+    getMap: () => m3d,
     toggle: () => setActive(!active),
     setActive,
     syncStyle,

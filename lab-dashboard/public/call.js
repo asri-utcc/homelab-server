@@ -8,7 +8,7 @@
   const LS = 'aiCall.prefs.v2';
   const prefs = Object.assign({
     mode: 'lite', liveModel: 'gemini-4-live', liveVoice: 'Charon', liteModel: 'gemini-3.1-flash-lite',
-    liteVoice: 'vachana:th_m_1', liteStt: 'auto', liteSpeed: 1.0, gate: false, captions: true,
+    liteVoice: 'capy:male', liteStt: 'auto', liteSpeed: 1.0, gate: false, captions: true,
   }, JSON.parse(localStorage.getItem(LS) || '{}'));
   const savePrefs = () => localStorage.setItem(LS, JSON.stringify(prefs));
   const persistServerPrefs = (patch) => {
@@ -1685,7 +1685,7 @@
         ? `🧠 ${brainName(x)} (โควตา AGY ฟรี) + flash-lite ทำเครื่องมือ`
         : `${x} อย่างเดียว (จ่ายตาม token)`));
       if (cfg.agy && !cfg.agy.available && isAgyBrain()) toast(`${brainName(prefs.liteModel)} พักชั่วคราว — ใช้ flash-lite แทนจนกว่าจะกลับมา`, 5000);
-      fillSelect($('optLiteVoice'), cfg.lite.ttsVoices, prefs.liteVoice, 'liteVoice', (x) => (x === 'device' ? 'เสียงมือถือ (ทันที)' : x.replace('vachana:', 'Vachana ')));
+      fillSelect($('optLiteVoice'), cfg.lite.ttsVoices, prefs.liteVoice, 'liteVoice', (x) => (x === 'device' ? 'เสียงมือถือ (ทันที)' : x.replace('capy:male', '🦫 Capy ชาย (ออฟไลน์ เร็ว)').replace('capy:female', '🦫 Capy หญิง (ออฟไลน์ เร็ว)').replace('vachana:', 'Vachana ')));
       const u = cfg.usage, r = cfg.usdThb;
       $('costInfo').innerHTML = `
         <table>

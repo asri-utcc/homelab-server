@@ -84,7 +84,7 @@ const LITE_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2
 // สมองทางเลือกจาก agy (โควตา subscription) — คิด/คุยเอง ถ้าต้องใช้เครื่องมือจะส่งต่อให้ flash-lite
 const AGY_BRAIN_MODELS = ['agy:gemini-helium-low', 'agy:gemini-4-hydrogen-low'];
 const LIVE_VOICES = ['Charon', 'Orus', 'Puck', 'Fenrir', 'Aoede', 'Kore', 'Leda', 'Zephyr', 'Sulafat'];
-const LITE_TTS_VOICES = ['vachana:th_m_1', 'vachana:th_m_2', 'vachana:th_f_1', 'vachana:th_f_2', 'device'];
+const LITE_TTS_VOICES = ['capy:male', 'capy:female', 'vachana:th_m_1', 'vachana:th_m_2', 'vachana:th_f_1', 'vachana:th_f_2', 'device'];
 
 const USD_THB = 34;
 const PRICES = {

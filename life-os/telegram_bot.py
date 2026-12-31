@@ -403,6 +403,13 @@ def handle(upd):
                 reply(f'❌ /{L.esc(name)}: <code>{L.esc(str(e)[:300])}</code>')
         else:
             reply('ไม่รู้จักคำสั่งนี้ — /help')
+    elif re.match(r'https?://localhost[/?]\S*[?&]code=', text):
+        # a bare OAuth redirect URL pasted without "/ytauth " — never treat it as a search query
+        try:
+            cmd_ytauth([text.split()[0]])
+        except Exception as e:
+            L.log(traceback.format_exc()[-800:])
+            reply(f'❌ ytauth: <code>{L.esc(str(e)[:300])}</code>\nโค้ดหมดอายุเร็ว (~10 นาที) หรือใช้ซ้ำไม่ได้ — พิมพ์ /ytauth main เพื่อเริ่มใหม่')
     else:
         cmd_ask(text.split())
 

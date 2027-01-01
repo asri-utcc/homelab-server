@@ -1169,6 +1169,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
             timeHHMM: s.timeHHMM || '',
             repeat: s.repeat || 'once',
             mode: s.mode || 'lite',
+            briefing: !!s.briefing,
             enabled: !!s.enabled,
             createdAt: s.createdAt,
             lastTriggeredAt: s.lastTriggeredAt || null,
@@ -1542,6 +1543,59 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         item.cancelledAt = Date.now();
         await saveSchedules();
         return { ok: true, cancelled: publicSchedule(item), message: `ยกเลิก "${item.title}" เวลา ${fmtThaiTime(item.runAt)} เรียบร้อยแล้วครับ` };
+    }
+
+    // แก้ไขนัดที่มีอยู่ (ชื่อ/ข้อความ/เวลา/ความถี่/โหมด) — ใช้กับนัดที่จบหรือยกเลิกแล้วได้ด้วย (ตั้งเวลาใหม่ = เปิดกลับ)
+    async function updateSchedule(args = {}) {
+        const targetId = String(args.schedule_id || args.id || '').trim();
+        const item = targetId ? schedules.find((s) => s.id === targetId) : null;
+        if (!item) return { ok: false, notFound: true, error: 'ไม่พบรายการโทรปลุกที่ต้องการแก้ไขครับ' };
+
+        const repeat = args.repeat != null ? args.repeat : (item.repeat || 'once');
+        const timeArgs = {
+            time_hhmm: args.time_hhmm != null ? args.time_hhmm : item.timeHHMM,
+            repeat,
+            run_at_iso: args.run_at_iso,
+            in_minutes: args.in_minutes,
+        };
+        if (String(repeat).toLowerCase() === 'once') {
+            timeArgs.date_ymd = args.date_ymd != null ? args.date_ymd : bangkokParts(new Date(item.runAt)).ymd;
+        }
+        const resolved = resolveScheduleTime(timeArgs, Date.now());
+        if (!resolved.ok) return { ok: false, error: resolved.error };
+
+        const conflict = schedules.find((s) => s.id !== item.id && !!scheduleConflictReason(s, resolved));
+        if (conflict) {
+            return {
+                ok: false,
+                duplicate: true,
+                error: `เวลานี้ชนกับนัด "${conflict.title}" (${fmtThaiTime(conflict.runAt)}) ที่เปิดอยู่แล้ว กรุณาเลือกเวลาอื่นหรือยกเลิกนัดเดิมก่อน`,
+                existingSchedule: publicSchedule(conflict),
+            };
+        }
+
+        const title = args.title != null ? clip(String(args.title).trim(), 80) : item.title;
+        const message = args.message != null ? clip(String(args.message).trim(), 300) : item.message;
+        if (!title) return { ok: false, error: 'กรุณาระบุชื่อนัด' };
+        if (!message) return { ok: false, error: 'กรุณาระบุข้อความที่จะให้พูดตอนโทร' };
+        item.title = title;
+        item.message = message;
+        if (args.mode != null) item.mode = args.mode === 'live' ? 'live' : 'lite';
+        if (typeof args.briefing === 'boolean') item.briefing = args.briefing;
+        item.runAt = resolved.runAt;
+        item.timeHHMM = resolved.timeHHMM;
+        item.repeat = resolved.repeat;
+        item.enabled = true;
+        delete item.cancelledAt;
+        item.updatedAt = Date.now();
+        schedules.sort((a, b) => (a.enabled === b.enabled ? (a.runAt || 0) - (b.runAt || 0) : (a.enabled ? -1 : 1)));
+        await saveSchedules();
+        return {
+            ok: true,
+            schedule: publicSchedule(item),
+            confirmedThaiTime: fmtThaiTime(item.runAt),
+            message: `แก้ไข "${item.title}" เป็น ${fmtThaiTime(item.runAt)} (${item.repeat}) เรียบร้อยแล้ว`,
+        };
     }
 
     // ── Phase 1 Fast Tools: IoT, Google Keep, Weather & Prayer, Phone Search, Morning Briefing ──
@@ -2983,6 +3037,12 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 sendJson(res, out.ok ? 200 : 404, out);
                 return true;
             }
+            if (req.method === 'POST' && p === '/api/voice/schedules/update') {
+                const body = await readJsonBody(req, 16 * 1024) || {};
+                const out = await updateSchedule(body);
+                sendJson(res, out.ok ? 200 : (out.notFound ? 404 : (out.duplicate ? 409 : 400)), out);
+                return true;
+            }
             if (req.method === 'GET' && p === '/api/voice/call-policy') {
                 const policy = getCallPolicy();
                 sendJson(res, 200, { ok: true, policy, isQuietHoursNow: isQuietHours(policy) });
@@ -3199,6 +3259,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         scheduleCall,
         listSchedules,
         cancelSchedule,
+        updateSchedule,
         buildMorningBriefing,
         getWeatherAndPrayer,
         startScheduler,

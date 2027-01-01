@@ -223,6 +223,8 @@
       background: rgba(52, 211, 153, 0.08); border: 1px solid rgba(52, 211, 153, 0.28);
       font-family: var(--mono); font-size: 12px; color: var(--green);
     }
+    .call-note { margin-top: 12px; padding: 9px 12px; border-radius: 8px; font-size: 12.5px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.3); color: #fde68a; }
+    .call-note:empty { display: none; }
     .check-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12.5px; color: var(--ink); }
     .check-row label { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--ink); cursor: pointer; }
     .check-row input[type="checkbox"] { width: auto; accent-color: var(--cyan); }
@@ -415,6 +417,55 @@
     </div>
   </aside>
 
+  <!-- Drawer: Edit Wake-up Call (AI Call schedules) -->
+  <aside class="drawer" id="call-drawer" aria-hidden="true" aria-labelledby="call-form-title">
+    <div class="drawer-head">
+      <h2 id="call-form-title">✏️ แก้ไขนัดโทรปลุก</h2>
+      <button type="button" class="btn btn-sm" id="btn-close-call" aria-label="ปิด">✕</button>
+    </div>
+    <div class="drawer-body">
+      <input type="hidden" id="call-id" value="" />
+      <div class="call-note" id="call-note"></div>
+      <label for="call-title">ชื่อนัด</label>
+      <input type="text" id="call-title" maxlength="80" placeholder="เช่น งานแต่งเพื่อน" />
+
+      <label for="call-repeat">ความถี่</label>
+      <select id="call-repeat">
+        <option value="once">ครั้งเดียว (ระบุวันที่)</option>
+        <option value="daily">ทุกวัน</option>
+        <option value="weekdays">จันทร์–ศุกร์</option>
+        <option value="weekends">เสาร์–อาทิตย์</option>
+      </select>
+
+      <div class="row-2" style="margin-top:10px;">
+        <div id="wrap-call-date">
+          <label for="call-date" style="margin-top:0;">วันที่ (เวลาไทย)</label>
+          <input type="date" id="call-date" />
+        </div>
+        <div>
+          <label for="call-time" style="margin-top:0;">เวลาโทร (เวลาไทย)</label>
+          <input type="time" id="call-time" value="08:00" />
+        </div>
+      </div>
+      <div class="cron-preview" id="call-preview"></div>
+
+      <label for="call-message">ข้อความที่ AI จะพูดตอนโทร</label>
+      <textarea id="call-message" maxlength="300" style="font-family:inherit;font-size:14px;"></textarea>
+
+      <label for="call-mode">โหมดสาย</label>
+      <select id="call-mode">
+        <option value="lite">Lite (ฟรี / ประหยัด)</option>
+        <option value="live">Live (คุยสดต่อเนื่อง · เสียเงิน)</option>
+      </select>
+      <div class="check-row">
+        <label><input type="checkbox" id="call-briefing" /> รายงานสรุปเช้าตอนรับสาย (การนอน อากาศ ค่าไฟ เมล)</label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-primary" id="btn-save-call" style="width:100%; justify-content:center; padding:12px;">💾 บันทึกนัดโทรปลุก</button>
+    </div>
+  </aside>
+
   <script>
     /* ══ helpers ═════════════════════════════════════════════════════════ */
     const $ = (id) => document.getElementById(id);
@@ -577,7 +628,8 @@
         kind: 'call', id: 'call:' + s.id, callId: s.id, name: s.title || 'นัดโทรปลุก',
         enabled: !!s.enabled, managed: false, schedule: '', message: s.message || '',
         repeat: s.repeat || 'once', timeHHMM: s.timeHHMM || '', runAt: s.runAt, runAtThai: s.runAtThai || '',
-        lastRunAt: s.lastTriggeredAt || 0, triggerCount: s.triggerCount || 0
+        lastRunAt: s.lastTriggeredAt || 0, triggerCount: s.triggerCount || 0,
+        mode: s.mode || 'lite', briefing: !!s.briefing
       };
     }
     function humanCall(j) {
@@ -760,6 +812,7 @@
           <div class="job-actions">
             <a class="btn btn-sm" href="/call">📞 เปิดหน้า AI Call</a>
             <button type="button" class="btn btn-sm" data-act="copy">📋 คัดลอกข้อความ</button>
+            <button type="button" class="btn btn-sm" data-act="call-edit">${j.enabled ? '✏️ แก้ไข' : '🔁 ตั้งใหม่'}</button>
             ${j.enabled ? '<button type="button" class="btn btn-sm btn-danger" data-act="call-cancel">✕ ยกเลิกนัด</button>' : ''}
           </div>
         </div>
@@ -895,6 +948,8 @@
           toast('ยกเลิกนัดโทรปลุกแล้ว');
         } catch (err) { toast(err.message, 'err'); }
         state.sig = ''; await loadJobs(true);
+      } else if (act === 'call-edit') {
+        openCallEditor(j);
       } else if (act === 'edit') {
         editJob(j, m.mode);
       } else if (act === 'run') {
@@ -950,11 +1005,11 @@
     document.addEventListener('keydown', (e) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
       if (e.key === 'Escape') {
-        if ($('drawer').classList.contains('on')) closeDrawer();
+        if ($('drawer').classList.contains('on') || $('call-drawer').classList.contains('on')) closeDrawer();
         else if (document.activeElement === qInput && qInput.value) { qInput.value = ''; state.q = ''; render(); }
         return;
       }
-      if (((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) && !$('drawer').classList.contains('on')) {
+      if (((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) && !$('drawer').classList.contains('on') && !$('call-drawer').classList.contains('on')) {
         e.preventDefault(); qInput.focus(); qInput.select();
       }
     });
@@ -967,12 +1022,78 @@
       $('drawer').setAttribute('aria-hidden', 'false'); document.body.classList.add('no-scroll');
     }
     function closeDrawer() {
-      $('drawer').classList.remove('on'); $('backdrop').classList.remove('on');
-      $('drawer').setAttribute('aria-hidden', 'true'); document.body.classList.remove('no-scroll');
+      ['drawer', 'call-drawer'].forEach((d) => { $(d).classList.remove('on'); $(d).setAttribute('aria-hidden', 'true'); });
+      $('backdrop').classList.remove('on'); document.body.classList.remove('no-scroll');
     }
     $('btn-new').addEventListener('click', () => { if ($('edit-id').value) resetForm(); openDrawer(); });
     $('btn-close-drawer').addEventListener('click', closeDrawer);
     $('backdrop').addEventListener('click', closeDrawer);
+
+    /* ══ แก้ไขนัดโทรปลุก (POST /api/voice/schedules/update) ═════════════════ */
+    const BKK_MS = 7 * 3600 * 1000;
+    const bkkYmd = (ms) => new Date(ms + BKK_MS).toISOString().slice(0, 10);
+    function updateCallPreview() {
+      const rep = $('call-repeat').value, once = rep === 'once';
+      $('wrap-call-date').style.display = once ? 'block' : 'none';
+      const tm = $('call-time').value || '--:--';
+      if (once) {
+        const d = $('call-date').value;
+        const txt = d ? new Date(`${d}T00:00:00+07:00`).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' }) : '(ยังไม่เลือกวันที่)';
+        $('call-preview').textContent = `📞 โทรครั้งเดียว ${txt} เวลา ${tm} น.`;
+      } else {
+        $('call-preview').textContent = `📞 โทร${REPEAT_LABEL[rep]} เวลา ${tm} น.`;
+      }
+    }
+    ['call-repeat', 'call-time', 'call-date'].forEach((id) => $(id).addEventListener('change', updateCallPreview));
+    $('call-time').addEventListener('input', updateCallPreview);
+    function openCallEditor(j) {
+      $('call-id').value = j.callId;
+      $('call-form-title').textContent = j.enabled ? `✏️ แก้ไขนัด: ${j.name}` : `🔁 ตั้งนัดใหม่: ${j.name}`;
+      $('call-note').textContent = j.enabled ? '' : 'นัดนี้โทรไปแล้วหรือถูกยกเลิกแล้ว — เลือกวันเวลาใหม่แล้วกดบันทึก นัดจะกลับมาเปิดใช้งานอีกครั้ง';
+      $('call-title').value = j.name || '';
+      $('call-message').value = j.message || '';
+      $('call-repeat').value = REPEAT_LABEL[j.repeat] ? j.repeat : 'once';
+      $('call-time').value = j.timeHHMM || '08:00';
+      const today = bkkYmd(Date.now());
+      $('call-date').min = today;
+      $('call-date').value = j.runAt && j.runAt > Date.now() ? bkkYmd(j.runAt) : today;
+      $('call-mode').value = j.mode === 'live' ? 'live' : 'lite';
+      $('call-briefing').checked = !!j.briefing;
+      updateCallPreview();
+      // ให้ตัวนับ maxlength ของ LabUX อัปเดตตามค่าที่ใส่ด้วยโค้ด
+      ['call-title', 'call-message'].forEach((id) => $(id).dispatchEvent(new Event('input', { bubbles: true })));
+      $('call-drawer').classList.add('on'); $('backdrop').classList.add('on');
+      $('call-drawer').setAttribute('aria-hidden', 'false'); document.body.classList.add('no-scroll');
+    }
+    $('btn-close-call').addEventListener('click', closeDrawer);
+    $('btn-save-call').addEventListener('click', async () => {
+      const repeat = $('call-repeat').value;
+      const body = {
+        id: $('call-id').value,
+        title: $('call-title').value.trim(),
+        message: $('call-message').value.trim(),
+        repeat,
+        time_hhmm: $('call-time').value,
+        mode: $('call-mode').value,
+        briefing: $('call-briefing').checked
+      };
+      if (repeat === 'once') body.date_ymd = $('call-date').value;
+      if (!body.title) return toast('กรุณาใส่ชื่อนัด', 'err');
+      if (!body.message) return toast('กรุณาใส่ข้อความที่จะให้พูด', 'err');
+      if (!body.time_hhmm) return toast('กรุณาเลือกเวลา', 'err');
+      if (repeat === 'once' && !body.date_ymd) return toast('กรุณาเลือกวันที่', 'err');
+      const btn = $('btn-save-call');
+      btn.disabled = true; btn.textContent = '⏳ กำลังบันทึก…';
+      try {
+        const r = await post('/api/voice/schedules/update', body);
+        if (!r || r.ok === false) throw new Error((r && r.error) || 'บันทึกไม่สำเร็จ');
+        toast(`✓ บันทึกแล้ว — โทร ${r.confirmedThaiTime || ''}`);
+        state.open.add('call:' + body.id);
+        closeDrawer();
+        state.sig = ''; await loadJobs(true);
+      } catch (err) { toast(err.message, 'err'); }
+      btn.disabled = false; btn.textContent = '💾 บันทึกนัดโทรปลุก';
+    });
 
     const freqType = $('freq-type');
     const inpTime = $('inp-time');

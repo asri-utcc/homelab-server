@@ -192,7 +192,7 @@ _AGENT_IMAGE_ALT_RE = re.compile(r"\balt\s*=\s*\"([^\"]*)\"|\balt\s*=\s*'([^']*)
 def _agent_image_tag_to_caption(match: re.Match[str]) -> str:
     """Turn Gemini's internal <Image alt=... src="image_agent_tag_..."/> into a caption line."""
     alt_match = _AGENT_IMAGE_ALT_RE.search(match.group(0))
-    alt = ((alt_match.group(1) or alt_match.group(2)) if alt_match else "").strip()
+    alt = ((alt_match.group(1) or alt_match.group(2) or "") if alt_match else "").strip()
     return f"\n\n🖼️ {alt}\n\n" if alt else ""
 
 
@@ -745,9 +745,10 @@ class _AccountSlot:
                     except Exception:
                         pass
                     if "image_agent_tag_" in (resp.text or ""):
-                        # Evidence for mapping agent-tag images to real files (see _clean_web_response_text)
+                        # Evidence for mapping agent-tag images to real files (see _clean_web_response_text).
+                        # warning level: the default loguru sink is WARNING (stderr -> gemini-web-proxy-error.log).
                         try:
-                            logger.info(
+                            logger.warning(
                                 f"Gemini Web [{self.account_id}] agent-tag <Image> in reply; "
                                 f"web_images={len(getattr(resp, 'web_images', None) or [])} "
                                 f"images={[getattr(i, 'url', '')[:80] for i in (getattr(resp, 'images', None) or [])][:5]}"

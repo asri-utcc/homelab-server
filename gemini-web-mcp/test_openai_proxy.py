@@ -7,7 +7,7 @@ import json
 import unittest
 from pathlib import Path
 
-from client_manager import _is_auth_error, _match_fallback_model
+from client_manager import _clean_web_response_text, _is_auth_error, _match_fallback_model
 from openai_proxy import (
     _CANNED_ERROR_RE,
     _PREMATURE_BAILOUT_RE,
@@ -201,6 +201,35 @@ class OpenAIProxyTests(unittest.TestCase):
         self.assertEqual(_resolve_model_and_account("gemini-web-hydrogen"), ("acc1", "56fdd199312815e2"))
         self.assertEqual(_resolve_model_and_account("gemini-web-acc2-helium"), ("acc2", "56fdd199312815e2"))
         self.assertEqual(_resolve_model_and_account("gemini-web-acc2-neon"), ("acc2", "e6fa609c3fa255c0"))
+
+
+class CleanWebResponseTextTests(unittest.TestCase):
+    def test_agent_image_tag_becomes_caption(self) -> None:
+        raw = 'ก่อน\n<Image alt="Flipper Zero device" src="image_agent_tag_7659369882016957680"/>\nหลัง'
+        self.assertEqual(_clean_web_response_text(raw), "ก่อน\n\n🖼️ Flipper Zero device\n\nหลัง")
+
+    def test_single_quoted_alt_and_reversed_attribute_order(self) -> None:
+        self.assertEqual(_clean_web_response_text("<Image alt='x y' src=\"image_agent_tag_1\"/>"), "🖼️ x y")
+        self.assertEqual(_clean_web_response_text('<Image src="image_agent_tag_1" alt="x y"></Image> t'), "🖼️ x y\n\n t")
+
+    def test_empty_alt_does_not_crash_and_drops_tag(self) -> None:
+        self.assertEqual(_clean_web_response_text('a <Image alt="" src="image_agent_tag_1"/> b'), "a  b")
+        self.assertEqual(_clean_web_response_text("a <Image alt='' src=\"image_agent_tag_1\"/> b"), "a  b")
+
+    def test_whitespace_alt_and_missing_alt_drop_tag(self) -> None:
+        self.assertEqual(_clean_web_response_text('a <Image alt="   " src="image_agent_tag_1"/> b'), "a  b")
+        self.assertEqual(_clean_web_response_text('a <Image src="image_agent_tag_1"/> b'), "a  b")
+
+    def test_code_fence_and_normal_image_tags_untouched(self) -> None:
+        fenced = 'code:\n```jsx\n<Image alt="a" src="image_agent_tag_9"/>\n```\nok'
+        self.assertEqual(_clean_web_response_text(fenced), fenced)
+        normal = 'normal <Image src="/logo.png" /> stays'
+        self.assertEqual(_clean_web_response_text(normal), normal)
+        self.assertEqual(_clean_web_response_text(None), "")
+
+    def test_elicitations_still_stripped_alongside_image_tag(self) -> None:
+        raw = 'x<ElicitationsGroup a="1"><Elicitation/></ElicitationsGroup>y <Image alt="z" src="image_agent_tag_2"/>'
+        self.assertEqual(_clean_web_response_text(raw), "xy \n\n🖼️ z")
 
 
 if __name__ == "__main__":

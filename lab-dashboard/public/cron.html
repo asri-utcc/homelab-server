@@ -8,13 +8,16 @@
     :root {
       --bg: #070b12;
       --card: rgba(13, 21, 34, 0.9);
+      --card-2: rgba(7, 11, 18, 0.75);
       --border: rgba(56, 189, 248, 0.2);
+      --line: rgba(255, 255, 255, 0.08);
       --ink: #e2e8f0;
       --muted: #94a3b8;
       --cyan: #38bdf8;
       --green: #34d399;
       --amber: #fbbf24;
       --red: #f87171;
+      --purple: #c084fc;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
     }
@@ -26,88 +29,223 @@
       color: var(--ink);
       font-family: var(--sans);
       min-height: 100vh;
-      padding: 20px;
+      padding: 20px 20px calc(96px + env(safe-area-inset-bottom, 0px));
     }
+    body.no-scroll { overflow: hidden; }
     .container { max-width: 1080px; margin: 0 auto; }
     header {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+      gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
     }
     h1 { font-size: 20px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
     .sub { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 4px; }
-    .actions { display: flex; gap: 10px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
     .btn {
       font-family: var(--mono); font-size: 12px; font-weight: 700; padding: 8px 14px;
       border-radius: 8px; border: 1px solid var(--border); background: rgba(15, 23, 42, 0.85);
       color: var(--ink); text-decoration: none; cursor: pointer; transition: all 0.15s ease;
-      display: inline-flex; align-items: center; gap: 6px;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
     }
     .btn:hover { border-color: var(--cyan); color: var(--cyan); }
     .btn-primary { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.55); color: var(--cyan); }
     .btn-danger { border-color: rgba(248, 113, 113, 0.45); color: var(--red); }
-    .btn-sm { padding: 5px 10px; font-size: 11px; }
+    .btn-danger:hover { border-color: var(--red); color: var(--red); background: rgba(248, 113, 113, 0.1); }
+    .btn-sm { padding: 6px 11px; font-size: 11.5px; }
+    button:focus-visible, .job-head:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
-    .grid-2 { display: grid; grid-template-columns: 1fr 1.4fr; gap: 18px; align-items: start; }
-    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
-
-    .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-      padding: 18px; backdrop-filter: blur(10px);
+    /* ── Stats ───────────────────────────────────────── */
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+    .stat {
+      background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px;
+      text-align: left; color: var(--ink); font-family: inherit; min-width: 0;
     }
-    .card-title { font-size: 15px; font-weight: 700; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+    button.stat { cursor: pointer; transition: border-color .15s; }
+    button.stat:hover, .stat.is-on { border-color: var(--cyan); }
+    .stat-label { font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+    .stat-val { font-size: 22px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat-val.g { color: var(--green); } .stat-val.a { color: var(--amber); }
+    .stat-next .stat-val { font-size: 13.5px; line-height: 1.35; font-weight: 700; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .stat-next .stat-sub { font-size: 11.5px; color: var(--cyan); margin-top: 1px; }
 
-    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; margin-top: 12px; }
-    label:first-of-type { margin-top: 0; }
-    input, select, textarea {
+    /* ── Toolbar ─────────────────────────────────────── */
+    .toolbar {
+      position: sticky; top: 0; z-index: 30; margin: 0 -8px 12px; padding: 8px;
+      background: rgba(7, 11, 18, 0.92); backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line); border-radius: 0 0 12px 12px;
+    }
+    .tb-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .tb-filters { display: contents; }
+    .sel.filters-toggle { display: none; position: relative; padding: 0 14px; font-weight: 600; background-image: none; }
+    .filters-toggle .dot { display: none; position: absolute; top: 7px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+    .filters-toggle.active .dot { display: block; }
+    .search { position: relative; flex: 1 1 260px; min-width: 0; }
+    .search input {
+      width: 100%; height: 42px; padding: 0 70px 0 40px; border-radius: 10px; font-size: 14px;
+      background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(255,255,255,0.14); color: var(--ink); outline: none; font-family: inherit;
+    }
+    .search input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(56,189,248,.14); }
+    .search .ico { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); font-size: 15px; opacity: .7; pointer-events: none; }
+    .search .kbd {
+      position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-family: var(--mono); font-size: 11px;
+      color: var(--muted); border: 1px solid rgba(255,255,255,.18); border-radius: 5px; padding: 1px 6px; pointer-events: none;
+    }
+    .search .clear {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 8px;
+      border: 0; background: rgba(148,163,184,.16); color: var(--ink); cursor: pointer; font-size: 13px; display: none;
+    }
+    .search.has-q .clear { display: block; } .search.has-q .kbd { display: none; }
+    .sel {
+      height: 42px; padding: 0 30px 0 12px; border-radius: 10px; font-size: 13px; color: var(--ink); cursor: pointer;
+      background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(255,255,255,0.14); font-family: inherit; outline: none;
+      appearance: none; -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2394a3b8' stroke-width='1.6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 11px center;
+    }
+    .sel:focus { border-color: var(--cyan); }
+    .seg { display: inline-flex; border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; overflow: hidden; height: 42px; background: rgba(15,23,42,.9); }
+    .seg button { border: 0; background: transparent; color: var(--muted); padding: 0 13px; font-size: 12.5px; font-family: inherit; cursor: pointer; font-weight: 600; }
+    .seg button + button { border-left: 1px solid rgba(255,255,255,0.1); }
+    .seg button.on { background: rgba(56,189,248,.18); color: var(--cyan); }
+
+    .cats { display: flex; gap: 7px; overflow-x: auto; padding: 9px 2px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .cats::-webkit-scrollbar { display: none; }
+    .cat {
+      flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
+      font-size: 12.5px; font-family: inherit; font-weight: 600; color: var(--ink);
+      background: rgba(15,23,42,.9); border: 1px solid rgba(255,255,255,.12); white-space: nowrap;
+    }
+    .cat .n { font-size: 11px; color: var(--muted); background: rgba(148,163,184,.14); padding: 0 7px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+    .cat.on { background: rgba(56,189,248,.18); border-color: rgba(56,189,248,.6); color: var(--cyan); }
+    .cat.on .n { background: rgba(56,189,248,.22); color: var(--cyan); }
+    .cat.zero { opacity: .45; }
+
+    .result-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin: 2px 2px 10px; min-height: 24px; }
+    .link-btn { background: none; border: 0; color: var(--cyan); cursor: pointer; font-size: 12px; font-family: inherit; padding: 4px 2px; }
+
+    /* ── Groups & job rows ───────────────────────────── */
+    .group { margin-bottom: 14px; }
+    .group-head {
+      width: 100%; display: flex; align-items: center; gap: 9px; padding: 8px 4px; background: none; border: 0; color: var(--ink);
+      cursor: pointer; font-family: inherit; font-size: 13.5px; font-weight: 700; text-align: left;
+    }
+    .group-head .chev { color: var(--muted); font-size: 11px; transition: transform .15s; width: 12px; }
+    .group.collapsed .chev { transform: rotate(-90deg); }
+    .group-head .gcount { font-size: 11px; color: var(--muted); font-weight: 600; background: rgba(148,163,184,.14); border-radius: 999px; padding: 1px 8px; }
+    .group-head .goff { font-size: 11px; color: var(--amber); font-weight: 600; }
+    .group-head::after { content: ''; flex: 1; height: 1px; background: var(--line); margin-left: 4px; }
+    .group.collapsed .group-items { display: none; }
+    .group-items, .flat-items { display: flex; flex-direction: column; gap: 8px; }
+
+    .job { background: var(--card); border: 1px solid var(--line); border-radius: 12px; transition: border-color .15s; }
+    .job:hover { border-color: rgba(56,189,248,.28); }
+    .job.open { border-color: rgba(56,189,248,.45); }
+    .job.is-disabled .job-title, .job.is-disabled .cat-ico { opacity: .55; }
+    .job-head { display: grid; grid-template-columns: 34px minmax(0,1fr) auto auto; gap: 12px; align-items: center; padding: 11px 14px; cursor: pointer; }
+    .cat-ico { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 17px; background: rgba(56,189,248,.09); border: 1px solid rgba(56,189,248,.16); }
+    .job-title { font-weight: 700; font-size: 13.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+    .job.open .job-title { -webkit-line-clamp: unset; }
+    .job-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
+    .sched { color: var(--cyan); font-weight: 600; }
+    .badge { font-size: 10.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); white-space: nowrap; }
+    .mode-script { color: var(--muted); background: rgba(148,163,184,0.1); }
+    .mode-ai { color: var(--purple); background: rgba(192,132,252,0.12); border-color: rgba(192,132,252,0.3); }
+    .mode-script_ai { color: var(--green); background: rgba(52,211,153,0.12); border-color: rgba(52,211,153,0.3); }
+    .badge-sys { color: var(--amber); background: rgba(251,191,36,.08); border-color: rgba(251,191,36,.28); }
+    .job-next { text-align: right; min-width: 92px; }
+    .next-rel { font-size: 12.5px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .next-abs { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .job.is-disabled .next-rel { color: var(--amber); }
+
+    .switch { position: relative; width: 42px; height: 24px; flex: none; }
+    .switch input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; cursor: pointer; z-index: 1; }
+    .switch i { position: absolute; inset: 0; border-radius: 999px; background: #334155; transition: background .15s; }
+    .switch i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #e2e8f0; transition: transform .15s; }
+    .switch input:checked + i { background: #10b981; }
+    .switch input:checked + i::after { transform: translateX(18px); }
+    .switch input:focus-visible + i { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+    .job-body { display: none; padding: 0 14px 14px; border-top: 1px dashed var(--line); margin-top: -1px; }
+    .job.open .job-body { display: block; }
+    .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 16px; padding: 12px 0 4px; }
+    .kv div { min-width: 0; }
+    .kv span { display: block; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; margin-bottom: 2px; }
+    .kv b { font-size: 12.5px; font-weight: 600; word-break: break-word; }
+    .kv code { font-family: var(--mono); color: var(--cyan); background: rgba(56,189,248,.1); padding: 1px 7px; border-radius: 6px; font-size: 12px; }
+    .job-cmd { font-family: var(--mono); font-size: 11.5px; color: #b6c2d3; word-break: break-all; white-space: pre-wrap; margin: 10px 0; background: rgba(0,0,0,0.35); padding: 9px 10px; border-radius: 8px; max-height: 180px; overflow-y: auto; }
+    .job-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    .job-log {
+      display: none; margin-top: 10px; padding: 9px 10px; border-radius: 8px; background: #04070c;
+      border: 1px solid var(--line); font-family: var(--mono); font-size: 11px;
+      color: #cbd5e1; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow-y: auto;
+    }
+    .job-log.open { display: block; }
+    mark { background: rgba(251,191,36,.3); color: #fde68a; border-radius: 3px; padding: 0 1px; }
+
+    .empty { text-align: center; padding: 42px 16px; color: var(--muted); font-size: 13.5px; border: 1px dashed var(--line); border-radius: 12px; }
+    .empty b { display: block; font-size: 30px; margin-bottom: 8px; }
+    .skel { height: 62px; border-radius: 12px; background: linear-gradient(90deg, rgba(255,255,255,.03), rgba(255,255,255,.08), rgba(255,255,255,.03)); background-size: 200% 100%; animation: sk 1.2s linear infinite; margin-bottom: 8px; }
+    @keyframes sk { to { background-position: -200% 0; } }
+
+    /* ── Drawer (form) ───────────────────────────────── */
+    .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 2147482000; opacity: 0; pointer-events: none; transition: opacity .2s; }
+    .backdrop.on { opacity: 1; pointer-events: auto; }
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100%); z-index: 2147482001; background: #0b1220;
+      border-left: 1px solid var(--border); transform: translateX(102%); transition: transform .22s ease;
+      display: flex; flex-direction: column;
+    }
+    .drawer.on { transform: none; }
+    .drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+    .drawer-head h2 { font-size: 15px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 6px 18px 18px; -webkit-overflow-scrolling: touch; }
+    .drawer-foot { padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: #0b1220; }
+    .drawer label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; margin-top: 14px; }
+    .drawer input:not([type=checkbox]), .drawer select, .drawer textarea {
       width: 100%; background: rgba(7, 11, 18, 0.9); border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 8px; padding: 9px 12px; color: var(--ink); font-size: 13px; outline: none;
-      font-family: inherit;
+      border-radius: 8px; padding: 10px 12px; color: var(--ink); font-size: 14px; outline: none; font-family: inherit;
     }
-    input:focus, select:focus, textarea:focus { border-color: var(--cyan); }
-    textarea { font-family: var(--mono); font-size: 12px; min-height: 76px; resize: vertical; }
-
+    .drawer input:focus, .drawer select:focus, .drawer textarea:focus { border-color: var(--cyan); }
+    .drawer textarea { font-family: var(--mono); font-size: 12px; min-height: 84px; resize: vertical; }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .tpl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .tpl-hint { font-size: 11.5px; color: var(--muted); margin: 14px 0 8px; }
+    .tpl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .tpl-chip {
-      font-size: 11px; padding: 5px 10px; border-radius: 999px;
+      font-size: 11.5px; padding: 6px 11px; border-radius: 999px; font-family: inherit;
       background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3);
       color: var(--cyan); cursor: pointer;
     }
     .tpl-chip:hover { background: rgba(56, 189, 248, 0.22); }
-
     .cron-preview {
       margin-top: 10px; padding: 9px 12px; border-radius: 8px;
       background: rgba(52, 211, 153, 0.08); border: 1px solid rgba(52, 211, 153, 0.28);
       font-family: var(--mono); font-size: 12px; color: var(--green);
     }
-
-    .job-list { display: flex; flex-direction: column; gap: 10px; }
-    .job-item {
-      background: rgba(7, 11, 18, 0.75); border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 10px; padding: 12px 14px;
-    }
-    .job-item.is-disabled { opacity: 0.55; }
-    .job-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
-    .job-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; }
-    .job-cron { font-family: var(--mono); font-size: 11.5px; color: var(--cyan); background: rgba(56, 189, 248, 0.12); padding: 2px 8px; border-radius: 6px; }
-    .job-cmd { font-family: var(--mono); font-size: 11.5px; color: var(--muted); word-break: break-all; margin-bottom: 10px; background: rgba(0,0,0,0.35); padding: 6px 8px; border-radius: 6px; }
-    .job-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
-    .job-log {
-      margin-top: 8px; padding: 8px; border-radius: 6px; background: #04070c;
-      border: 1px solid rgba(255,255,255,0.08); font-family: var(--mono); font-size: 11px;
-      color: #cbd5e1; white-space: pre-wrap; max-height: 150px; overflow-y: auto; display: none;
-    }
-    .job-log.open { display: block; }
-    .mode-badge {
-      font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
-      border: 1px solid rgba(255,255,255,0.12);
-    }
-    .mode-script { color: var(--muted); background: rgba(148,163,184,0.1); }
-    .mode-ai { color: #c084fc; background: rgba(192,132,252,0.12); border-color: rgba(192,132,252,0.3); }
-    .mode-script_ai { color: var(--green); background: rgba(52,211,153,0.12); border-color: rgba(52,211,153,0.3); }
-    .check-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12.5px; color: var(--text); }
-    .check-row label { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--text); cursor: pointer; }
+    .check-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12.5px; color: var(--ink); }
+    .check-row label { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--ink); cursor: pointer; }
     .check-row input[type="checkbox"] { width: auto; accent-color: var(--cyan); }
+
+    @media (max-width: 720px) {
+      body { padding: 14px 14px calc(96px + env(safe-area-inset-bottom, 0px)); }
+      h1 { font-size: 18px; }
+      .stats { grid-template-columns: repeat(3, 1fr); }
+      .stat-next { grid-column: 1 / -1; order: -1; }
+      .stat-val { font-size: 20px; }
+      .toolbar { position: static; margin: 0 -6px 10px; }
+      .search { flex: 1 1 0; }
+      .search .kbd { display: none; }
+      .sel.filters-toggle { display: inline-flex; align-items: center; }
+      .tb-filters { display: none; flex: 1 1 100%; flex-wrap: wrap; gap: 8px; }
+      .toolbar.show-filters .tb-filters { display: flex; }
+      .tb-filters .seg { flex: 1 1 100%; }
+      .tb-filters .sel { flex: 1 1 calc(50% - 4px); min-width: 0; }
+      .seg button { flex: 1; padding: 0 6px; }
+      .job-head { grid-template-columns: 34px minmax(0,1fr) auto; row-gap: 6px; padding: 10px 12px; }
+      .job-next { grid-column: 2 / 4; grid-row: 2; text-align: left; display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+      .job-body { padding: 0 12px 12px; }
+      .drawer { width: 100%; border-left: 0; }
+      .row-2 { grid-template-columns: 1fr; }
+      .job-actions .btn { flex: 1 1 calc(50% - 7px); justify-content: center; }
+    }
   </style>
 </head>
 <body>
@@ -118,145 +256,657 @@
         <div class="sub">จัดการตั้งเวลาทำงานอัตโนมัติบนเซิร์ฟเวอร์ (Crontab ของระบบจริง)</div>
       </div>
       <div class="actions">
+        <button type="button" class="btn btn-primary" id="btn-new">＋ เพิ่มงานใหม่</button>
         <button type="button" class="btn" id="btn-refresh">↻ รีเฟรช</button>
         <a href="/gemini.html" class="btn">← กลับหน้า AI</a>
       </div>
     </header>
 
-    <div class="grid-2">
-      <!-- Left: Add / Edit Cron Form -->
-      <div class="card">
-        <div class="card-title">
-          <span id="form-title">➕ เพิ่มงานตั้งเวลาใหม่</span>
-          <button type="button" class="btn btn-sm" id="btn-reset-form" style="display:none;">ยกเลิกแก้ไข</button>
+    <section class="stats" id="stats" aria-label="สรุปภาพรวม"></section>
+
+    <section class="toolbar" aria-label="ค้นหาและกรองงาน">
+      <div class="tb-row">
+        <div class="search" id="search-wrap">
+          <span class="ico">🔎</span>
+          <input type="text" id="q" placeholder="ค้นหางาน / คำสั่ง / หมวดหมู่…" autocomplete="off" enterkeyhint="search" aria-label="ค้นหางาน" data-lux-novalidate data-lux-nocount />
+          <span class="kbd">/</span>
+          <button type="button" class="clear" id="q-clear" aria-label="ล้างคำค้นหา">✕</button>
         </div>
-
-        <div style="font-size:11.5px; color:var(--muted); margin-bottom:8px;">เทมเพลตแนะนำ (คลิกเพื่อกรอกอัตโนมัติ):</div>
-        <div class="tpl-chips">
-          <button type="button" class="tpl-chip" data-tpl="health-ai">🩺 เช็คสุขภาพ Server (AI กรอง)</button>
-          <button type="button" class="tpl-chip" data-tpl="energy-tg">⚡ ส่งค่าไฟเข้า Telegram</button>
-          <button type="button" class="tpl-chip" data-tpl="mail-tg">📬 เช็คเมล์เข้า Telegram</button>
-          <button type="button" class="tpl-chip" data-tpl="zigbee-chk">📡 กู้คืน Zigbee2MQTT</button>
-          <button type="button" class="tpl-chip" data-tpl="bot-log">🧹 ล้าง Log บอทเทรด</button>
+        <button type="button" class="sel filters-toggle" id="btn-filters" aria-expanded="false">⚙ ตัวกรอง<i class="dot"></i></button>
+        <div class="tb-filters">
+        <div class="seg" id="seg-status" role="group" aria-label="สถานะ">
+          <button type="button" data-v="all" class="on">ทั้งหมด</button>
+          <button type="button" data-v="on">🟢 เปิดอยู่</button>
+          <button type="button" data-v="off">⏸ พัก</button>
         </div>
-
-        <input type="hidden" id="edit-id" value="" />
-        <label>ชื่องาน (Job Name)</label>
-        <input type="text" id="job-name" placeholder="เช่น ส่งสรุปค่าไฟประจำวัน" />
-
-        <label>รูปแบบความถี่ (Schedule Type)</label>
-        <select id="freq-type">
-          <option value="daily">รายวัน (Daily — ทุกวันตามเวลา)</option>
-          <option value="interval_min">ทุกๆ กี่นาที (Every N Minutes)</option>
-          <option value="interval_hr">ทุกๆ กี่ชั่วโมง (Every N Hours)</option>
-          <option value="weekly">รายสัปดาห์ (Weekly — เลือกวัน)</option>
-          <option value="monthly">รายเดือน (Monthly — วันที่ 17 / อื่นๆ)</option>
-          <option value="custom">กำหนด Cron 5 ช่องเอง (Custom)</option>
+        <select class="sel" id="f-source" aria-label="แหล่งที่มา">
+          <option value="all">ทุกแหล่ง</option>
+          <option value="managed">สร้างจากหน้านี้</option>
+          <option value="system">Crontab ระบบเดิม</option>
         </select>
-
-        <div id="freq-inputs" class="row-2" style="margin-top:10px;">
-          <div id="wrap-time">
-            <label style="margin-top:0;">เวลา (ชั่วโมง:นาที)</label>
-            <input type="time" id="inp-time" value="22:00" />
-          </div>
-          <div id="wrap-interval" style="display:none;">
-            <label style="margin-top:0;" id="lbl-interval">ทุกๆ (นาที/ชั่วโมง)</label>
-            <input type="number" id="inp-interval" min="1" max="59" value="15" />
-          </div>
-          <div id="wrap-dow" style="display:none;">
-            <label style="margin-top:0;">วันในสัปดาห์</label>
-            <select id="inp-dow">
-              <option value="1">วันจันทร์</option>
-              <option value="2">วันอังคาร</option>
-              <option value="3">วันพุธ</option>
-              <option value="4">วันพฤหัสบดี</option>
-              <option value="5">วันศุกร์</option>
-              <option value="6">วันเสาร์</option>
-              <option value="0">วันอาทิตย์</option>
-            </select>
-          </div>
-          <div id="wrap-dom" style="display:none;">
-            <label style="margin-top:0;">วันที่ของเดือน (1-31)</label>
-            <input type="number" id="inp-dom" min="1" max="31" value="17" />
-          </div>
-        </div>
-
-        <label>Cron Expression (5 ช่อง)</label>
-        <input type="text" id="cron-expr" value="0 22 * * *" style="font-family:var(--mono);" />
-        <div class="cron-preview" id="cron-preview">⏱️ ทำงานทุกวัน เวลา 22:00 น.</div>
-
-        <label>โหมดการทำงาน (Execution Mode)</label>
-        <select id="exec-mode">
-          <option value="script">🖥️ รันสคริปต์ / คำสั่ง Linux อย่างเดียว</option>
-          <option value="ai">🤖 ให้ AI อ่าน Prompt แล้วทำงาน</option>
-          <option value="script_ai">⚡ รันสคริปต์ + ให้ AI ช่วยกรองก่อนแจ้งเตือน</option>
+        <select class="sel" id="f-sort" aria-label="เรียงลำดับ">
+          <option value="next">เรียง: รันถัดไปเร็วสุด</option>
+          <option value="name">เรียง: ชื่อ ก–ฮ / A–Z</option>
+          <option value="last">เรียง: รันล่าสุด</option>
         </select>
-
-        <div id="wrap-cmd">
-          <label>คำสั่ง Linux Command</label>
-          <textarea id="job-cmd" placeholder="เช่น python3 /home/dev/projects/get-energy.py"></textarea>
+        <div class="seg" id="seg-group" role="group" aria-label="มุมมอง">
+          <button type="button" data-v="group" class="on">▤ จัดกลุ่ม</button>
+          <button type="button" data-v="flat">☰ รายการ</button>
         </div>
-
-        <div id="wrap-ai" style="display:none;">
-          <label id="lbl-ai-prompt">AI Prompt / คำสั่งกรองข้อมูล</label>
-          <textarea id="ai-prompt" placeholder="เช่น วิเคราะห์ผลลัพธ์ ถ้าเป็นแค่ CPU spike ชั่วคราวให้ตอบ SKIP ไม่ต้องแจ้งเตือน"></textarea>
-
-          <div class="row-2" style="margin-top:8px;">
-            <div>
-              <label style="margin-top:0;">โมเดล AI</label>
-              <select id="ai-model">
-                <option value="auto">🧠 Auto (สมองกลางเลือกให้)</option>
-                <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low - เร็ว/ประหยัด)</option>
-                <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
-                <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
-                <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low)</option>
-                <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium - ฉลาด/เจาะลึก)</option>
-              </select>
-            </div>
-            <div class="check-row" style="align-items:flex-end; padding-bottom:6px;">
-              <label><input type="checkbox" id="notify-telegram" checked /> ส่งเข้า Telegram</label>
-              <label id="wrap-skip-ok"><input type="checkbox" id="skip-ok" checked /> ข้าม AI ถ้าขึ้นต้น [OK]</label>
-            </div>
-          </div>
         </div>
+      </div>
+      <div class="cats" id="cats" role="tablist" aria-label="หมวดหมู่"></div>
+    </section>
 
-        <button type="button" class="btn btn-primary" id="btn-save-job" style="width:100%; justify-content:center; margin-top:14px; padding:11px;">💾 บันทึกลง Linux Crontab</button>
+    <div class="result-line">
+      <span id="result-count"></span>
+      <span>
+        <button type="button" class="link-btn" id="btn-expand-all">ขยายทั้งหมด</button>
+        <button type="button" class="link-btn" id="btn-collapse-all">ย่อทั้งหมด</button>
+      </span>
+    </div>
+    <div id="job-list"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+  </div>
+
+  <!-- Drawer: Add / Edit Cron Form -->
+  <div class="backdrop" id="backdrop"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="form-title">
+    <div class="drawer-head">
+      <h2 id="form-title">➕ เพิ่มงานตั้งเวลาใหม่</h2>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn btn-sm" id="btn-reset-form" style="display:none;">ยกเลิกแก้ไข</button>
+        <button type="button" class="btn btn-sm" id="btn-close-drawer" aria-label="ปิด">✕</button>
+      </div>
+    </div>
+    <div class="drawer-body">
+      <div class="tpl-hint">เทมเพลตแนะนำ (คลิกเพื่อกรอกอัตโนมัติ):</div>
+      <div class="tpl-chips">
+        <button type="button" class="tpl-chip" data-tpl="health-ai">🩺 เช็คสุขภาพ Server (AI กรอง)</button>
+        <button type="button" class="tpl-chip" data-tpl="energy-tg">⚡ ส่งค่าไฟเข้า Telegram</button>
+        <button type="button" class="tpl-chip" data-tpl="mail-tg">📬 เช็คเมล์เข้า Telegram</button>
+        <button type="button" class="tpl-chip" data-tpl="zigbee-chk">📡 กู้คืน Zigbee2MQTT</button>
+        <button type="button" class="tpl-chip" data-tpl="bot-log">🧹 ล้าง Log บอทเทรด</button>
       </div>
 
-      <!-- Right: Active Crontab List -->
-      <div class="card">
-        <div class="card-title">
-          <span>📋 รายการงานใน Crontab (<span id="jobs-count">0</span>)</span>
+      <input type="hidden" id="edit-id" value="" />
+      <label>ชื่องาน (Job Name)</label>
+      <input type="text" id="job-name" placeholder="เช่น ส่งสรุปค่าไฟประจำวัน" />
+
+      <label>รูปแบบความถี่ (Schedule Type)</label>
+      <select id="freq-type">
+        <option value="daily">รายวัน (Daily — ทุกวันตามเวลา)</option>
+        <option value="interval_min">ทุกๆ กี่นาที (Every N Minutes)</option>
+        <option value="interval_hr">ทุกๆ กี่ชั่วโมง (Every N Hours)</option>
+        <option value="weekly">รายสัปดาห์ (Weekly — เลือกวัน)</option>
+        <option value="monthly">รายเดือน (Monthly — วันที่ 17 / อื่นๆ)</option>
+        <option value="custom">กำหนด Cron 5 ช่องเอง (Custom)</option>
+      </select>
+
+      <div id="freq-inputs" class="row-2" style="margin-top:10px;">
+        <div id="wrap-time">
+          <label style="margin-top:0;">เวลา (ชั่วโมง:นาที)</label>
+          <input type="time" id="inp-time" value="22:00" />
         </div>
-        <div class="job-list" id="job-list">
-          <div class="sub">กำลังโหลดรายการ Crontab...</div>
+        <div id="wrap-interval" style="display:none;">
+          <label style="margin-top:0;" id="lbl-interval">ทุกๆ (นาที/ชั่วโมง)</label>
+          <input type="number" id="inp-interval" min="1" max="59" value="15" />
+        </div>
+        <div id="wrap-dow" style="display:none;">
+          <label style="margin-top:0;">วันในสัปดาห์</label>
+          <select id="inp-dow">
+            <option value="1">วันจันทร์</option>
+            <option value="2">วันอังคาร</option>
+            <option value="3">วันพุธ</option>
+            <option value="4">วันพฤหัสบดี</option>
+            <option value="5">วันศุกร์</option>
+            <option value="6">วันเสาร์</option>
+            <option value="0">วันอาทิตย์</option>
+          </select>
+        </div>
+        <div id="wrap-dom" style="display:none;">
+          <label style="margin-top:0;">วันที่ของเดือน (1-31)</label>
+          <input type="number" id="inp-dom" min="1" max="31" value="17" />
+        </div>
+      </div>
+
+      <label>Cron Expression (5 ช่อง)</label>
+      <input type="text" id="cron-expr" value="0 22 * * *" style="font-family:var(--mono);" />
+      <div class="cron-preview" id="cron-preview">⏱️ ทำงานทุกวัน เวลา 22:00 น.</div>
+
+      <label>โหมดการทำงาน (Execution Mode)</label>
+      <select id="exec-mode">
+        <option value="script">🖥️ รันสคริปต์ / คำสั่ง Linux อย่างเดียว</option>
+        <option value="ai">🤖 ให้ AI อ่าน Prompt แล้วทำงาน</option>
+        <option value="script_ai">⚡ รันสคริปต์ + ให้ AI ช่วยกรองก่อนแจ้งเตือน</option>
+      </select>
+
+      <div id="wrap-cmd">
+        <label>คำสั่ง Linux Command</label>
+        <textarea id="job-cmd" placeholder="เช่น python3 /home/dev/projects/get-energy.py"></textarea>
+      </div>
+
+      <div id="wrap-ai" style="display:none;">
+        <label id="lbl-ai-prompt">AI Prompt / คำสั่งกรองข้อมูล</label>
+        <textarea id="ai-prompt" placeholder="เช่น วิเคราะห์ผลลัพธ์ ถ้าเป็นแค่ CPU spike ชั่วคราวให้ตอบ SKIP ไม่ต้องแจ้งเตือน"></textarea>
+
+        <div class="row-2" style="margin-top:8px;">
+          <div>
+            <label style="margin-top:0;">โมเดล AI</label>
+            <select id="ai-model">
+              <option value="auto">🧠 Auto (สมองกลางเลือกให้)</option>
+              <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low - เร็ว/ประหยัด)</option>
+              <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium - ฉลาด/เจาะลึก)</option>
+              <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
+            </select>
+          </div>
+          <div class="check-row" style="align-items:flex-end; padding-bottom:6px;">
+            <label><input type="checkbox" id="notify-telegram" checked /> ส่งเข้า Telegram</label>
+            <label id="wrap-skip-ok"><input type="checkbox" id="skip-ok" checked /> ข้าม AI ถ้าขึ้นต้น [OK]</label>
+          </div>
         </div>
       </div>
     </div>
-  </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-primary" id="btn-save-job" style="width:100%; justify-content:center; padding:12px;">💾 บันทึกลง Linux Crontab</button>
+    </div>
+  </aside>
 
   <script>
-    const freqType = document.getElementById('freq-type');
-    const inpTime = document.getElementById('inp-time');
-    const inpInterval = document.getElementById('inp-interval');
-    const inpDow = document.getElementById('inp-dow');
-    const inpDom = document.getElementById('inp-dom');
-    const cronExpr = document.getElementById('cron-expr');
-    const cronPreview = document.getElementById('cron-preview');
+    /* ══ helpers ═════════════════════════════════════════════════════════ */
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const toast = (msg, type) => (window.LabUX && LabUX.toast) ? LabUX.toast(msg, { type: type || 'ok' }) : console.log(msg);
+    const DAY_TH = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+
+    /* ══ categories (auto-detected from id + name + command) ═════════════ */
+    const CATS = [
+      { id: 'content', icon: '🎬', label: 'คลิป & คอนเทนต์',  re: /clip|youtube|news/i },
+      { id: 'life',    icon: '🧠', label: 'Life OS',            re: /lifeos|life-os/i },
+      { id: 'ai',      icon: '🤖', label: 'AI & โควตา',         re: /gemini|quota/i },
+      { id: 'system',  icon: '🛡️', label: 'ระบบ & เซิร์ฟเวอร์', re: /health|doctor|watchdog|cleanup|janitor|logrotate|cert|recovery|tailscale|docker|zigbee/i },
+      { id: 'backup',  icon: '💾', label: 'สำรองข้อมูล',        re: /backup/i },
+      { id: 'notes',   icon: '📝', label: 'โน้ต & Obsidian',    re: /obsidian/i },
+      { id: 'biz',     icon: '🏪', label: 'ธุรกิจ / POS',       re: /khaidee/i },
+      { id: 'other',   icon: '📦', label: 'อื่นๆ' }
+    ];
+    // ลำดับสำคัญ: lifeos มาก่อน (บางคำสั่ง lifeos ใช้ lock ชื่อ homelab-backup) · backup ก่อน ai (log ไป ~/.gemini/backups) · system ท้ายสุด
+    const CAT_ORDER = ['life', 'biz', 'notes', 'content', 'backup', 'ai', 'system'];
+    const CAT_BY_ID = Object.fromEntries(CATS.map((c) => [c.id, c]));
+
+    function classify(text) {
+      for (const id of CAT_ORDER) if (CAT_BY_ID[id].re.test(text)) return id;
+      return 'other';
+    }
+
+    // ชื่อที่อ่านรู้เรื่องสำหรับงาน crontab เดิมที่ชื่อออกมาเป็น flock / cd / python3
+    function prettyName(j) {
+      if (j.managed) return j.name;
+      let c = String(j.rawCommand || j.command || '').split(/\s+\d?>{1,2}/)[0];
+      c = c.replace(/^\s*cd\s+\S+\s*&&\s*/, '');
+      const toks = c.split(/\s+/).filter(Boolean);
+      const base = (t) => t.split('/').pop();
+      const script = toks.find((t) => /\.(py|sh|ts|js)$/.test(t));
+      if (script) return base(script).replace(/\.(py|sh|ts|js)$/, '');
+      const skip = new Set(['flock', 'nice', 'ionice', 'timeout', 'env', 'bash', 'sh', 'python3', 'node']);
+      const i = toks.findIndex((t) => !skip.has(base(t)) && !t.startsWith('-') && !/^\d+$/.test(t) && !t.endsWith('.lock'));
+      if (i < 0) return j.name;
+      const prog = base(toks[i]);
+      if (prog === 'lifeos') {
+        const subs = [];
+        for (let k = i + 1; k < toks.length && subs.length < 2 && !toks[k].startsWith('-'); k++) subs.push(toks[k]);
+        return ['lifeos', ...subs].join(' ');
+      }
+      return prog;
+    }
+
+    /* ══ cron parsing: คำอธิบายภาษาไทย + คำนวณรันถัดไป ═══════════════════ */
+    function parseField(f, min, max) {
+      const out = new Set();
+      for (const part of f.split(',')) {
+        const m = part.match(/^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/);
+        if (!m) return null;
+        const step = m[2] ? +m[2] : 1;
+        if (step < 1) return null;
+        let lo, hi;
+        if (m[1] === '*') { lo = min; hi = max; }
+        else if (m[1].includes('-')) { [lo, hi] = m[1].split('-').map(Number); }
+        else { lo = +m[1]; hi = m[2] ? max : lo; }
+        if (lo < min || hi > max || lo > hi) return null;
+        for (let v = lo; v <= hi; v += step) out.add(v);
+      }
+      return out.size ? out : null;
+    }
+    const compiled = new Map();
+    function compileCron(expr) {
+      if (compiled.has(expr)) return compiled.get(expr);
+      let r = null;
+      const p = String(expr || '').trim().split(/\s+/);
+      if (p.length === 5) {
+        const mins = parseField(p[0], 0, 59), hours = parseField(p[1], 0, 23), dom = parseField(p[2], 1, 31),
+          mon = parseField(p[3], 1, 12);
+        let dow = parseField(p[4], 0, 7);
+        if (mins && hours && dom && mon && dow) {
+          if (dow.has(7)) { dow.delete(7); dow.add(0); }
+          r = {
+            p, mins: [...mins].sort((a, b) => a - b), hours: [...hours].sort((a, b) => a - b), dom, mon, dow,
+            domR: !p[2].startsWith('*'), dowR: !p[4].startsWith('*')
+          };
+        }
+      }
+      compiled.set(expr, r);
+      return r;
+    }
+    function nextRun(expr, from) {
+      const f = compileCron(expr);
+      if (!f) return null;
+      const start = new Date((from || new Date()).getTime());
+      start.setSeconds(0, 0);
+      start.setMinutes(start.getMinutes() + 1);
+      for (let d = 0; d < 800; d++) {
+        const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + d);
+        if (!f.mon.has(day.getMonth() + 1)) continue;
+        const domOk = f.dom.has(day.getDate()), dowOk = f.dow.has(day.getDay());
+        if (!((f.domR && f.dowR) ? (domOk || dowOk) : (domOk && dowOk))) continue;
+        for (const h of f.hours) for (const m of f.mins) {
+          const t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+          if (t >= start) return t;
+        }
+      }
+      return null;
+    }
+    function humanCron(expr) {
+      const f = compileCron(expr);
+      if (!f) return String(expr || '');
+      const [mi, h, dom, mon, dow] = f.p;
+      const num = (s) => /^\d+$/.test(s);
+      const step = (s) => (s.match(/^\*\/(\d+)$/) || [])[1];
+      const restStar = (...xs) => xs.every((x) => x === '*');
+      if (restStar(mi, h, dom, mon, dow)) return 'ทุกนาที';
+      if (step(mi) && restStar(h, dom, mon, dow)) return `ทุก ${step(mi)} นาที`;
+      if (step(h) && num(mi) && restStar(dom, mon, dow)) return `ทุก ${step(h)} ชม. (นาทีที่ ${mi})`;
+      if (h === '*' && restStar(dom, mon, dow)) return num(mi) ? `ทุกชั่วโมง (นาทีที่ ${mi})` : `ทุกชั่วโมง นาทีที่ ${f.mins.join(', ')}`;
+      const times = f.hours.flatMap((hh) => f.mins.map((mm) => `${pad2(hh)}:${pad2(mm)}`));
+      const at = times.length > 4 ? `${times.slice(0, 4).join(', ')} …` : times.join(', ');
+      if (restStar(dom, mon) && dow === '*') return `ทุกวัน ${at} น.`;
+      if (restStar(dom, mon)) {
+        const ds = [...f.dow].sort((a, b) => a - b);
+        const name = (ds.join() === '1,2,3,4,5') ? 'จันทร์–ศุกร์' : ds.map((d) => DAY_TH[d]).join(', ');
+        return `ทุกวัน${name} ${at} น.`;
+      }
+      if (restStar(mon, dow) && f.dom.size === 1) return `ทุกวันที่ ${[...f.dom][0]} ของเดือน ${at} น.`;
+      return String(expr);
+    }
+    function fmtRel(ms) {
+      const m = Math.round(ms / 60000);
+      if (m < 1) return 'ภายใน 1 นาที';
+      if (m < 60) return `อีก ${m} นาที`;
+      const h = Math.floor(m / 60);
+      if (h < 24) return `อีก ${h} ชม.${m % 60 ? ` ${m % 60} นาที` : ''}`;
+      const d = Math.floor(h / 24);
+      return `อีก ${d} วัน${h % 24 ? ` ${h % 24} ชม.` : ''}`;
+    }
+    function fmtAgo(ts) {
+      const m = Math.round((Date.now() - ts) / 60000);
+      if (m < 1) return 'เมื่อสักครู่';
+      if (m < 60) return `${m} นาทีที่แล้ว`;
+      const h = Math.floor(m / 60);
+      if (h < 24) return `${h} ชม.ที่แล้ว`;
+      return `${Math.floor(h / 24)} วันที่แล้ว`;
+    }
+    function fmtAbs(t) {
+      const now = new Date();
+      const sameDay = t.toDateString() === now.toDateString();
+      const tm = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toDateString() === t.toDateString();
+      const hhmm = `${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
+      if (sameDay) return `วันนี้ ${hhmm}`;
+      if (tm) return `พรุ่งนี้ ${hhmm}`;
+      return `${t.getDate()}/${t.getMonth() + 1} ${hhmm}`;
+    }
+    const MODE_LABEL = { script: '🖥️ Script', ai: '🤖 AI', script_ai: '⚡ Script + AI' };
+
+    /* ══ state ═══════════════════════════════════════════════════════════ */
+    const store = (() => { try { return JSON.parse(localStorage.getItem('cronui.v1') || '{}'); } catch (_) { return {}; } })();
+    const state = {
+      jobs: [], view: [], sig: '',
+      q: '', cat: 'all', status: 'all', source: 'all',
+      sort: store.sort || 'next', group: store.group !== false,
+      collapsed: new Set(store.collapsed || []),
+      open: new Set(), logOpen: new Set(), runOut: {}
+    };
+    function persist() {
+      try { localStorage.setItem('cronui.v1', JSON.stringify({ sort: state.sort, group: state.group, collapsed: [...state.collapsed] })); } catch (_) {}
+    }
+
+    function buildView(jobs) {
+      return jobs.map((j) => {
+        const cmd = j.rawCommand || j.command || '';
+        const cat = classify(`${j.id} ${j.name} ${cmd}`);
+        const title = prettyName(j);
+        const human = humanCron(j.schedule);
+        const mode = j.mode || 'script';
+        return {
+          j, id: j.id, title, cat, human, mode, cmd,
+          next: j.enabled ? nextRun(j.schedule) : null,
+          hay: [title, j.name, j.id, j.schedule, human, cmd, j.aiPrompt || '', CAT_BY_ID[cat].label, MODE_LABEL[mode], j.managed ? '' : 'ระบบ crontab']
+            .join(' \n ').toLowerCase()
+        };
+      });
+    }
+
+    /* ══ render ══════════════════════════════════════════════════════════ */
+    function terms() { return state.q.trim().toLowerCase().split(/\s+/).filter(Boolean); }
+    function hl(text) {
+      const ts = terms();
+      const s = String(text ?? '');
+      if (!ts.length) return esc(s);
+      const re = new RegExp(`(${ts.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'ig');
+      return s.split(re).map((p, i) => (i % 2 ? `<mark>${esc(p)}</mark>` : esc(p))).join('');
+    }
+
+    function filterBase() {
+      const ts = terms();
+      return state.view.filter((m) => {
+        if (state.status === 'on' && !m.j.enabled) return false;
+        if (state.status === 'off' && m.j.enabled) return false;
+        if (state.source === 'managed' && !m.j.managed) return false;
+        if (state.source === 'system' && m.j.managed) return false;
+        return ts.every((t) => m.hay.includes(t));
+      });
+    }
+    function sortList(list) {
+      const by = {
+        next: (a, b) => (a.next ? a.next.getTime() : Infinity) - (b.next ? b.next.getTime() : Infinity) || a.title.localeCompare(b.title, 'th'),
+        name: (a, b) => a.title.localeCompare(b.title, 'th'),
+        last: (a, b) => (b.j.lastRunAt || 0) - (a.j.lastRunAt || 0) || a.title.localeCompare(b.title, 'th')
+      };
+      return list.slice().sort(by[state.sort] || by.next);
+    }
+
+    function renderStats() {
+      const all = state.view, on = all.filter((m) => m.j.enabled).length;
+      const nxt = all.filter((m) => m.next).sort((a, b) => a.next - b.next)[0];
+      $('stats').innerHTML = `
+        <button type="button" class="stat ${state.status === 'all' ? 'is-on' : ''}" data-st="all"><div class="stat-label">งานทั้งหมด</div><div class="stat-val">${all.length}</div></button>
+        <button type="button" class="stat ${state.status === 'on' ? 'is-on' : ''}" data-st="on"><div class="stat-label">เปิดใช้งาน</div><div class="stat-val g">${on}</div></button>
+        <button type="button" class="stat ${state.status === 'off' ? 'is-on' : ''}" data-st="off"><div class="stat-label">พักงาน</div><div class="stat-val a">${all.length - on}</div></button>
+        <div class="stat stat-next"><div class="stat-label">รันถัดไป</div>
+          ${nxt ? `<div class="stat-val" title="${esc(nxt.title)}">${esc(nxt.title)}</div><div class="stat-sub js-next" data-id="${esc(nxt.id)}">${fmtRel(nxt.next - Date.now())} · ${fmtAbs(nxt.next)}</div>` : '<div class="stat-val">—</div>'}
+        </div>`;
+    }
+
+    function renderCats(base) {
+      const counts = {};
+      base.forEach((m) => { counts[m.cat] = (counts[m.cat] || 0) + 1; });
+      const present = new Set(state.view.map((m) => m.cat));
+      const chip = (id, icon, label, n) =>
+        `<button type="button" role="tab" aria-selected="${state.cat === id}" class="cat ${state.cat === id ? 'on' : ''} ${n ? '' : 'zero'}" data-cat="${id}">${icon ? icon + ' ' : ''}${esc(label)} <span class="n">${n}</span></button>`;
+      $('cats').innerHTML = chip('all', '', 'ทั้งหมด', base.length) +
+        CATS.filter((c) => present.has(c.id)).map((c) => chip(c.id, c.icon, c.label, counts[c.id] || 0)).join('');
+    }
+
+    function jobHtml(m) {
+      const j = m.j, open = state.open.has(m.id);
+      const last = j.lastRunAt ? `${fmtAgo(j.lastRunAt)} · ${new Date(j.lastRunAt).toLocaleString('th-TH')}` : 'ยังไม่เคยรันผ่านระบบ';
+      const body = m.mode === 'ai' ? `Prompt: ${j.aiPrompt || ''}`
+        : m.mode === 'script_ai' ? `Cmd: ${j.rawCommand || ''}\nAI Filter: ${j.aiPrompt || '(ค่าเริ่มต้น)'}`
+        : (j.rawCommand || j.command || '');
+      const logTxt = state.runOut[m.id] != null ? state.runOut[m.id] : (j.lastLog || '(ยังไม่มี log)');
+      const nextRel = j.enabled ? (m.next ? fmtRel(m.next - Date.now()) : '—') : '⏸ พักงานอยู่';
+      const nextAbs = j.enabled && m.next ? fmtAbs(m.next) : '';
+      return `
+      <article class="job ${j.enabled ? '' : 'is-disabled'} ${open ? 'open' : ''}" data-id="${esc(m.id)}">
+        <div class="job-head" role="button" tabindex="0" aria-expanded="${open}">
+          <div class="cat-ico" title="${esc(CAT_BY_ID[m.cat].label)}">${CAT_BY_ID[m.cat].icon}</div>
+          <div>
+            <div class="job-title">${hl(m.title)}</div>
+            <div class="job-meta">
+              <span class="sched">${hl(m.human)}</span>
+              <span class="badge mode-${esc(m.mode)}">${MODE_LABEL[m.mode] || esc(m.mode)}</span>
+              ${j.managed ? '' : '<span class="badge badge-sys" title="งานเดิมใน crontab ของระบบ (แก้ไขจากหน้านี้ไม่ได้)">ระบบ</span>'}
+            </div>
+          </div>
+          <div class="job-next" title="เวลาตามเครื่องของคุณ">
+            <div class="next-rel js-next" data-id="${esc(m.id)}">${nextRel}</div>
+            <div class="next-abs js-abs" data-id="${esc(m.id)}">${nextAbs}</div>
+          </div>
+          <span class="switch" title="${j.enabled ? 'พักงานนี้' : 'เปิดใช้งานงานนี้'}"><input type="checkbox" data-act="switch" aria-label="เปิด/ปิดงาน" ${j.enabled ? 'checked' : ''} /><i></i></span>
+        </div>
+        <div class="job-body">
+          <div class="kv">
+            <div><span>Cron</span><b><code>${esc(j.schedule)}</code></b></div>
+            <div><span>หมวดหมู่</span><b>${CAT_BY_ID[m.cat].icon} ${esc(CAT_BY_ID[m.cat].label)}</b></div>
+            <div><span>รันล่าสุด</span><b>${esc(last)}</b></div>
+            <div><span>ID</span><b style="font-family:var(--mono);font-size:11.5px">${esc(m.id)}</b></div>
+          </div>
+          <div class="job-cmd">${hl(body)}</div>
+          <div class="job-actions">
+            <button type="button" class="btn btn-sm" data-act="run">▶ ทดสอบรัน</button>
+            <button type="button" class="btn btn-sm" data-act="log">📄 Log</button>
+            <button type="button" class="btn btn-sm" data-act="copy">📋 คัดลอกคำสั่ง</button>
+            ${j.managed ? '<button type="button" class="btn btn-sm" data-act="edit">✏️ แก้ไข</button>' : ''}
+            ${j.managed ? '<button type="button" class="btn btn-sm btn-danger" data-act="delete">✕ ลบ</button>' : ''}
+          </div>
+          <div class="job-log ${state.logOpen.has(m.id) ? 'open' : ''}">${esc(logTxt)}</div>
+        </div>
+      </article>`;
+    }
+
+    function render() {
+      const base = filterBase();
+      renderStats();
+      renderCats(base);
+      const list = sortList(state.cat === 'all' ? base : base.filter((m) => m.cat === state.cat));
+      state.shown = list;
+      $('result-count').textContent = state.view.length ? `แสดง ${list.length} จาก ${state.view.length} งาน` : '';
+      $('search-wrap').classList.toggle('has-q', Boolean(state.q));
+      $('btn-filters').classList.toggle('active', state.status !== 'all' || state.source !== 'all');
+      const host = $('job-list');
+      if (!state.view.length) { host.innerHTML = '<div class="empty"><b>🗓️</b>ยังไม่มีงานตั้งเวลาใน Crontab</div>'; return; }
+      if (!list.length) {
+        host.innerHTML = `<div class="empty"><b>🔍</b>ไม่พบงานที่ตรงกับเงื่อนไข${state.q ? ` “${esc(state.q)}”` : ''}<br /><button type="button" class="btn btn-sm" style="margin-top:14px" data-act="clear-filters">ล้างตัวกรองทั้งหมด</button></div>`;
+        return;
+      }
+      if (!state.group) {
+        host.innerHTML = `<div class="flat-items">${list.map(jobHtml).join('')}</div>`;
+        return;
+      }
+      const searching = Boolean(state.q.trim());
+      host.innerHTML = CATS.map((c) => {
+        const items = list.filter((m) => m.cat === c.id);
+        if (!items.length) return '';
+        const collapsed = !searching && state.cat === 'all' && state.collapsed.has(c.id);
+        const off = items.filter((m) => !m.j.enabled).length;
+        return `<section class="group ${collapsed ? 'collapsed' : ''}" data-group="${c.id}">
+          <button type="button" class="group-head" data-act="group" aria-expanded="${!collapsed}"><span class="chev">▼</span><span>${c.icon} ${esc(c.label)}</span><span class="gcount">${items.length}</span>${off ? `<span class="goff">พัก ${off}</span>` : ''}</button>
+          <div class="group-items">${items.map(jobHtml).join('')}</div>
+        </section>`;
+      }).join('');
+    }
+
+    // อัปเดตเฉพาะข้อความ "อีก X นาที" ทุกครึ่งนาที — ไม่ render ใหม่ (ไม่ทำให้ที่ขยายค้างไว้หาย)
+    function tick() {
+      const now = Date.now();
+      state.view.forEach((m) => {
+        if (m.j.enabled && (!m.next || m.next.getTime() <= now)) m.next = nextRun(m.j.schedule);
+      });
+      document.querySelectorAll('.js-next').forEach((el) => {
+        const m = state.view.find((x) => x.id === el.dataset.id);
+        if (!m || !m.j.enabled) return;
+        const isStat = el.classList.contains('stat-sub');
+        el.textContent = m.next ? (isStat ? `${fmtRel(m.next - now)} · ${fmtAbs(m.next)}` : fmtRel(m.next - now)) : '—';
+      });
+      document.querySelectorAll('.js-abs').forEach((el) => {
+        const m = state.view.find((x) => x.id === el.dataset.id);
+        if (m && m.j.enabled && m.next) el.textContent = fmtAbs(m.next);
+      });
+    }
+
+    /* ══ data ════════════════════════════════════════════════════════════ */
+    async function loadJobs(silent) {
+      const btn = $('btn-refresh');
+      if (!silent) btn.textContent = '⏳ กำลังโหลด…';
+      try {
+        const res = await fetch('/api/cron');
+        const data = await res.json();
+        if (data.ok === false) throw new Error(data.error || 'โหลดไม่สำเร็จ');
+        const jobs = data.jobs || [];
+        const sig = JSON.stringify(jobs);
+        if (sig !== state.sig) {
+          state.sig = sig; state.jobs = jobs; state.view = buildView(jobs);
+          render();
+        }
+      } catch (err) {
+        if (!state.view.length) $('job-list').innerHTML = `<div class="empty"><b>⚠️</b>โหลดไม่สำเร็จ: ${esc(err.message)}<br /><button type="button" class="btn btn-sm" style="margin-top:14px" id="btn-retry">ลองใหม่</button></div>`;
+        else if (!silent) toast('โหลดรายการไม่สำเร็จ: ' + err.message, 'err');
+      }
+      btn.textContent = '↻ รีเฟรช';
+    }
+    async function post(url, body) {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return r.json();
+    }
+
+    /* ══ list interactions (event delegation) ════════════════════════════ */
+    const listEl = $('job-list');
+    function toggleOpen(id) {
+      state.open.has(id) ? state.open.delete(id) : state.open.add(id);
+      const card = listEl.querySelector(`.job[data-id="${CSS.escape(id)}"]`);
+      if (card) { card.classList.toggle('open', state.open.has(id)); card.querySelector('.job-head').setAttribute('aria-expanded', state.open.has(id)); }
+    }
+    listEl.addEventListener('change', async (e) => {
+      if (e.target.dataset.act !== 'switch') return;
+      const id = e.target.closest('.job').dataset.id;
+      e.target.disabled = true;
+      try {
+        const r = await post('/api/cron/toggle', { id });
+        if (r && r.ok === false) throw new Error(r.error || 'สลับสถานะไม่สำเร็จ');
+      } catch (err) { toast(err.message, 'err'); }
+      await loadJobs(true);
+    });
+    listEl.addEventListener('click', async (e) => {
+      if (e.target.closest('.switch')) return;
+      const actEl = e.target.closest('[data-act]');
+      const card = e.target.closest('.job');
+      if (actEl && actEl.dataset.act === 'group') {
+        const id = actEl.closest('.group').dataset.group;
+        state.collapsed.has(id) ? state.collapsed.delete(id) : state.collapsed.add(id);
+        persist(); render(); return;
+      }
+      if (actEl && actEl.dataset.act === 'clear-filters') { clearFilters(); return; }
+      if (!card) return;
+      const id = card.dataset.id;
+      const m = state.view.find((x) => x.id === id);
+      if (!m) return;
+      if (!actEl) { if (e.target.closest('.job-head')) toggleOpen(id); return; }
+      const act = actEl.dataset.act, j = m.j;
+      if (act === 'log') {
+        state.logOpen.has(id) ? state.logOpen.delete(id) : state.logOpen.add(id);
+        card.querySelector('.job-log').classList.toggle('open', state.logOpen.has(id));
+      } else if (act === 'copy') {
+        const txt = j.rawCommand || j.command || '';
+        try { await navigator.clipboard.writeText(txt); toast('✓ คัดลอกคำสั่งแล้ว'); }
+        catch (_) { toast('คัดลอกไม่สำเร็จ (เบราว์เซอร์ไม่อนุญาต)', 'err'); }
+      } else if (act === 'edit') {
+        editJob(j, m.mode);
+      } else if (act === 'run') {
+        if (!confirm(`รันงาน "${m.title}" เดี๋ยวนี้บนเซิร์ฟเวอร์จริงใช่หรือไม่?\n(งานบางตัว เช่น คลิปวิดีโอ อาจใช้เวลานานและกินทรัพยากร)`)) return;
+        actEl.textContent = '⏳ กำลังรัน…'; actEl.disabled = true;
+        try {
+          const r = await post('/api/cron/run', { id });
+          state.runOut[id] = r.output || '';
+          state.logOpen.add(id);
+          toast(r.ok ? `✅ ${m.title} — รันสำเร็จ` : `❌ ${m.title} — ผิดพลาด`, r.ok ? 'ok' : 'err');
+        } catch (err) { toast('รันไม่สำเร็จ: ' + err.message, 'err'); }
+        state.sig = ''; await loadJobs(true);
+      } else if (act === 'delete') {
+        if (!confirm(`ต้องการลบงาน "${m.title}" ออกจาก Crontab ใช่หรือไม่?`)) return;
+        try {
+          const r = await post('/api/cron/delete', { id });
+          if (r && r.ok === false) throw new Error(r.error || 'ลบไม่สำเร็จ');
+          state.open.delete(id); toast('ลบงานแล้ว');
+        } catch (err) { toast(err.message, 'err'); }
+        await loadJobs(true);
+      }
+    });
+    listEl.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('job-head')) {
+        e.preventDefault(); toggleOpen(e.target.closest('.job').dataset.id);
+      }
+    });
+    listEl.addEventListener('click', (e) => { if (e.target.id === 'btn-retry') loadJobs(); });
+
+    /* ══ toolbar interactions ════════════════════════════════════════════ */
+    const qInput = $('q');
+    let qTimer;
+    qInput.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = qInput.value; render(); }, 120); });
+    $('q-clear').addEventListener('click', () => { qInput.value = ''; state.q = ''; render(); qInput.focus(); });
+    function setSeg(id, val) { document.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === val)); }
+    $('seg-status').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; state.status = b.dataset.v; setSeg('seg-status', state.status); render(); });
+    $('seg-group').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; state.group = b.dataset.v === 'group'; setSeg('seg-group', b.dataset.v); persist(); render(); });
+    $('f-source').addEventListener('change', (e) => { state.source = e.target.value; render(); });
+    $('f-sort').addEventListener('change', (e) => { state.sort = e.target.value; persist(); render(); });
+    $('cats').addEventListener('click', (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; state.cat = b.dataset.cat; render(); });
+    $('stats').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (!b) return; state.status = b.dataset.st; setSeg('seg-status', state.status); render(); });
+    $('btn-expand-all').addEventListener('click', () => { (state.shown || []).forEach((m) => state.open.add(m.id)); state.collapsed.clear(); persist(); render(); });
+    $('btn-collapse-all').addEventListener('click', () => { state.open.clear(); render(); });
+    $('btn-refresh').addEventListener('click', () => { state.sig = ''; loadJobs(); });
+    $('btn-filters').addEventListener('click', () => {
+      const on = document.querySelector('.toolbar').classList.toggle('show-filters');
+      $('btn-filters').setAttribute('aria-expanded', on);
+    });
+    function clearFilters() {
+      state.q = ''; state.cat = 'all'; state.status = 'all'; state.source = 'all';
+      qInput.value = ''; $('f-source').value = 'all'; setSeg('seg-status', 'all'); render();
+    }
+    document.addEventListener('keydown', (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+      if (e.key === 'Escape') {
+        if ($('drawer').classList.contains('on')) closeDrawer();
+        else if (document.activeElement === qInput && qInput.value) { qInput.value = ''; state.q = ''; render(); }
+        return;
+      }
+      if (((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) && !$('drawer').classList.contains('on')) {
+        e.preventDefault(); qInput.focus(); qInput.select();
+      }
+    });
+    setSeg('seg-group', state.group ? 'group' : 'flat');
+    $('f-sort').value = state.sort;
+
+    /* ══ drawer + form (ตรรกะเดิมของฟอร์ม) ═══════════════════════════════ */
+    function openDrawer() {
+      $('drawer').classList.add('on'); $('backdrop').classList.add('on');
+      $('drawer').setAttribute('aria-hidden', 'false'); document.body.classList.add('no-scroll');
+    }
+    function closeDrawer() {
+      $('drawer').classList.remove('on'); $('backdrop').classList.remove('on');
+      $('drawer').setAttribute('aria-hidden', 'true'); document.body.classList.remove('no-scroll');
+    }
+    $('btn-new').addEventListener('click', () => { if ($('edit-id').value) resetForm(); openDrawer(); });
+    $('btn-close-drawer').addEventListener('click', closeDrawer);
+    $('backdrop').addEventListener('click', closeDrawer);
+
+    const freqType = $('freq-type');
+    const inpTime = $('inp-time');
+    const inpInterval = $('inp-interval');
+    const inpDow = $('inp-dow');
+    const inpDom = $('inp-dom');
+    const cronExpr = $('cron-expr');
+    const cronPreview = $('cron-preview');
 
     function updateScheduleBuilder() {
       const mode = freqType.value;
-      document.getElementById('wrap-time').style.display = (mode === 'daily' || mode === 'weekly' || mode === 'monthly') ? 'block' : 'none';
-      document.getElementById('wrap-interval').style.display = (mode === 'interval_min' || mode === 'interval_hr') ? 'block' : 'none';
-      document.getElementById('wrap-dow').style.display = (mode === 'weekly') ? 'block' : 'none';
-      document.getElementById('wrap-dom').style.display = (mode === 'monthly') ? 'block' : 'none';
+      $('wrap-time').style.display = (mode === 'daily' || mode === 'weekly' || mode === 'monthly') ? 'block' : 'none';
+      $('wrap-interval').style.display = (mode === 'interval_min' || mode === 'interval_hr') ? 'block' : 'none';
+      $('wrap-dow').style.display = (mode === 'weekly') ? 'block' : 'none';
+      $('wrap-dom').style.display = (mode === 'monthly') ? 'block' : 'none';
 
       const [hh, mm] = (inpTime.value || '22:00').split(':').map(n => parseInt(n, 10) || 0);
       const iv = Math.max(1, parseInt(inpInterval.value, 10) || 1);
 
       if (mode === 'daily') {
         cronExpr.value = `${mm} ${hh} * * *`;
-        cronPreview.textContent = `⏱️ ทำงานทุกวัน เวลา ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')} น.`;
+        cronPreview.textContent = `⏱️ ทำงานทุกวัน เวลา ${pad2(hh)}:${pad2(mm)} น.`;
       } else if (mode === 'interval_min') {
         cronExpr.value = `*/${Math.min(59, iv)} * * * *`;
         cronPreview.textContent = `⏱️ ทำงานทุกๆ ${Math.min(59, iv)} นาที`;
@@ -265,14 +915,14 @@
         cronPreview.textContent = `⏱️ ทำงานทุกๆ ${Math.min(23, iv)} ชั่วโมง`;
       } else if (mode === 'weekly') {
         cronExpr.value = `${mm} ${hh} * * ${inpDow.value}`;
-        const dayNames = {'0':'อาทิตย์','1':'จันทร์','2':'อังคาร','3':'พุธ','4':'พฤหัสบดี','5':'ศุกร์','6':'เสาร์'};
-        cronPreview.textContent = `⏱️ ทำงานทุกวัน${dayNames[inpDow.value]} เวลา ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')} น.`;
+        cronPreview.textContent = `⏱️ ทำงานทุกวัน${DAY_TH[+inpDow.value]} เวลา ${pad2(hh)}:${pad2(mm)} น.`;
       } else if (mode === 'monthly') {
         const d = Math.min(31, Math.max(1, parseInt(inpDom.value, 10) || 17));
         cronExpr.value = `${mm} ${hh} ${d} * *`;
-        cronPreview.textContent = `⏱️ ทำงานทุกวันที่ ${d} ของเดือน เวลา ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')} น.`;
+        cronPreview.textContent = `⏱️ ทำงานทุกวันที่ ${d} ของเดือน เวลา ${pad2(hh)}:${pad2(mm)} น.`;
       } else {
-        cronPreview.textContent = `⏱️ กำหนดเอง: ${cronExpr.value}`;
+        const nx = nextRun(cronExpr.value);
+        cronPreview.textContent = `⏱️ กำหนดเอง: ${humanCron(cronExpr.value)}${nx ? ` · รันถัดไป ${fmtAbs(nx)}` : (compileCron(cronExpr.value) ? '' : ' · (รูปแบบไม่ถูกต้อง)')}`;
       }
     }
 
@@ -282,11 +932,11 @@
       updateScheduleBuilder();
     });
 
-    const execMode = document.getElementById('exec-mode');
-    const wrapCmd = document.getElementById('wrap-cmd');
-    const wrapAi = document.getElementById('wrap-ai');
-    const wrapSkipOk = document.getElementById('wrap-skip-ok');
-    const lblAiPrompt = document.getElementById('lbl-ai-prompt');
+    const execMode = $('exec-mode');
+    const wrapCmd = $('wrap-cmd');
+    const wrapAi = $('wrap-ai');
+    const wrapSkipOk = $('wrap-skip-ok');
+    const lblAiPrompt = $('lbl-ai-prompt');
 
     function updateExecModeUI() {
       const m = execMode.value;
@@ -340,13 +990,13 @@
       btn.addEventListener('click', () => {
         const t = TEMPLATES[btn.dataset.tpl];
         if (!t) return;
-        document.getElementById('job-name').value = t.name;
+        $('job-name').value = t.name;
         execMode.value = t.execMode || 'script';
-        document.getElementById('job-cmd').value = t.cmd || '';
-        document.getElementById('ai-prompt').value = t.aiPrompt || '';
-        document.getElementById('ai-model').value = t.aiModel || 'auto';
-        document.getElementById('notify-telegram').checked = t.notifyTelegram !== false;
-        document.getElementById('skip-ok').checked = Boolean(t.skipOk);
+        $('job-cmd').value = t.cmd || '';
+        $('ai-prompt').value = t.aiPrompt || '';
+        $('ai-model').value = t.aiModel || 'auto';
+        $('notify-telegram').checked = t.notifyTelegram !== false;
+        $('skip-ok').checked = Boolean(t.skipOk);
         freqType.value = t.mode;
         if (t.time) inpTime.value = t.time;
         if (t.interval) inpInterval.value = t.interval;
@@ -356,151 +1006,67 @@
     });
 
     function resetForm() {
-      document.getElementById('edit-id').value = '';
-      document.getElementById('job-name').value = '';
+      $('edit-id').value = '';
+      $('job-name').value = '';
       execMode.value = 'script';
-      document.getElementById('job-cmd').value = '';
-      document.getElementById('ai-prompt').value = '';
-      document.getElementById('ai-model').value = 'auto';
-      document.getElementById('notify-telegram').checked = true;
-      document.getElementById('skip-ok').checked = true;
-      document.getElementById('form-title').textContent = '➕ เพิ่มงานตั้งเวลาใหม่';
-      document.getElementById('btn-reset-form').style.display = 'none';
+      $('job-cmd').value = '';
+      $('ai-prompt').value = '';
+      $('ai-model').value = 'auto';
+      $('notify-telegram').checked = true;
+      $('skip-ok').checked = true;
+      $('form-title').textContent = '➕ เพิ่มงานตั้งเวลาใหม่';
+      $('btn-reset-form').style.display = 'none';
       updateExecModeUI();
     }
-    document.getElementById('btn-reset-form').addEventListener('click', resetForm);
+    $('btn-reset-form').addEventListener('click', resetForm);
 
-    async function loadJobs() {
-      const listEl = document.getElementById('job-list');
-      try {
-        const res = await fetch('/api/cron');
-        const data = await res.json();
-        const jobs = data.jobs || [];
-        document.getElementById('jobs-count').textContent = jobs.length;
-        listEl.innerHTML = '';
-
-        if (jobs.length === 0) {
-          listEl.innerHTML = '<div class="sub">ยังไม่มีงานตั้งเวลาใน Crontab</div>';
-          return;
-        }
-
-        jobs.forEach(j => {
-          const item = document.createElement('div');
-          item.className = `job-item ${j.enabled ? '' : 'is-disabled'}`;
-          const lastRunTxt = j.lastRunAt ? `รันล่าสุด: ${new Date(j.lastRunAt).toLocaleString('th-TH')}` : 'ยังไม่เคยรันผ่านระบบ';
-          const jMode = j.mode || 'script';
-          const modeLabel = jMode === 'ai' ? '🤖 AI Prompt' : (jMode === 'script_ai' ? '⚡ Script + AI กรอง' : '🖥️ Script');
-          const displayBody = jMode === 'ai'
-            ? `Prompt: ${j.aiPrompt || ''}`
-            : (jMode === 'script_ai'
-              ? `Cmd: ${j.rawCommand || ''}\nAI Filter: ${j.aiPrompt || '(ค่าเริ่มต้น)'}`
-              : (j.rawCommand || j.command));
-          item.innerHTML = `
-            <div class="job-top">
-              <div class="job-name">
-                <span>${j.enabled ? '🟢' : '⏸️'} ${j.name}</span>
-                <span class="mode-badge mode-${jMode}">${modeLabel}</span>
-              </div>
-              <span class="job-cron">${j.schedule}</span>
-            </div>
-            <div class="job-cmd" style="white-space:pre-wrap;">${displayBody.replace(/</g, '&lt;')}</div>
-            <div class="job-actions">
-              <span class="sub">${lastRunTxt}</span>
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="btn btn-sm" data-act="run">▶ ทดสอบรัน</button>
-                <button type="button" class="btn btn-sm" data-act="log">📄 Log</button>
-                ${j.managed ? '<button type="button" class="btn btn-sm" data-act="edit">✏️ แก้ไข</button>' : ''}
-                <button type="button" class="btn btn-sm" data-act="toggle">${j.enabled ? '⏸ พักงาน' : '▶ เปิดใช้'}</button>
-                ${j.managed ? '<button type="button" class="btn btn-sm btn-danger" data-act="delete">✕ ลบ</button>' : ''}
-              </div>
-            </div>
-            <div class="job-log">${(j.lastLog || '(ยังไม่มี log)').replace(/</g, '&lt;')}</div>
-          `;
-
-          const editBtn = item.querySelector('[data-act="edit"]');
-          if (editBtn) {
-            editBtn.addEventListener('click', () => {
-              document.getElementById('edit-id').value = j.id;
-              document.getElementById('job-name').value = j.name;
-              freqType.value = 'custom';
-              cronExpr.value = j.schedule;
-              execMode.value = jMode;
-              document.getElementById('job-cmd').value = j.rawCommand || '';
-              document.getElementById('ai-prompt').value = j.aiPrompt || '';
-              document.getElementById('ai-model').value = j.aiModel || 'auto';
-              document.getElementById('notify-telegram').checked = j.notifyTelegram !== false;
-              document.getElementById('skip-ok').checked = Boolean(j.skipOk);
-              document.getElementById('form-title').textContent = `✏️ แก้ไขงาน: ${j.name}`;
-              document.getElementById('btn-reset-form').style.display = 'inline-flex';
-              updateExecModeUI();
-              updateScheduleBuilder();
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            });
-          }
-
-          item.querySelector('[data-act="log"]').addEventListener('click', () => {
-            item.querySelector('.job-log').classList.toggle('open');
-          });
-          item.querySelector('[data-act="run"]').addEventListener('click', async (e) => {
-            e.target.textContent = '⏳ กำลังรัน...';
-            const r = await fetch('/api/cron/run', {
-              method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: j.id })
-            }).then(x => x.json());
-            alert((r.ok ? '✅ สำเร็จ\n\n' : '❌ ผิดพลาด\n\n') + (r.output || ''));
-            loadJobs();
-          });
-          item.querySelector('[data-act="toggle"]').addEventListener('click', async () => {
-            await fetch('/api/cron/toggle', {
-              method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: j.id })
-            });
-            loadJobs();
-          });
-          const delBtn = item.querySelector('[data-act="delete"]');
-          if (delBtn) {
-            delBtn.addEventListener('click', async () => {
-              if (!confirm(`ต้องการลบงาน "${j.name}" ออกจาก Crontab ใช่หรือไม่?`)) return;
-              await fetch('/api/cron/delete', {
-                method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: j.id })
-              });
-              loadJobs();
-            });
-          }
-          listEl.appendChild(item);
-        });
-      } catch (err) {
-        listEl.innerHTML = `<div class="sub" style="color:var(--red);">โหลดไม่สำเร็จ: ${err.message}</div>`;
-      }
+    function editJob(j, jMode) {
+      $('edit-id').value = j.id;
+      $('job-name').value = j.name;
+      freqType.value = 'custom';
+      cronExpr.value = j.schedule;
+      execMode.value = jMode;
+      $('job-cmd').value = j.rawCommand || '';
+      $('ai-prompt').value = j.aiPrompt || '';
+      $('ai-model').value = j.aiModel || 'auto';
+      $('notify-telegram').checked = j.notifyTelegram !== false;
+      $('skip-ok').checked = Boolean(j.skipOk);
+      $('form-title').textContent = `✏️ แก้ไขงาน: ${j.name}`;
+      $('btn-reset-form').style.display = 'inline-flex';
+      updateExecModeUI();
+      updateScheduleBuilder();
+      openDrawer();
     }
 
-    document.getElementById('btn-save-job').addEventListener('click', async () => {
+    $('btn-save-job').addEventListener('click', async () => {
       const payload = {
-        id: document.getElementById('edit-id').value || undefined,
-        name: document.getElementById('job-name').value.trim(),
+        id: $('edit-id').value || undefined,
+        name: $('job-name').value.trim(),
         schedule: cronExpr.value.trim(),
         mode: execMode.value,
-        command: document.getElementById('job-cmd').value.trim(),
-        aiPrompt: document.getElementById('ai-prompt').value.trim(),
-        aiModel: document.getElementById('ai-model').value,
-        notifyTelegram: document.getElementById('notify-telegram').checked,
-        skipOk: document.getElementById('skip-ok').checked,
+        command: $('job-cmd').value.trim(),
+        aiPrompt: $('ai-prompt').value.trim(),
+        aiModel: $('ai-model').value,
+        notifyTelegram: $('notify-telegram').checked,
+        skipOk: $('skip-ok').checked,
         enabled: true
       };
-      const res = await fetch('/api/cron', {
-        method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        alert('❌ ' + (data.error || 'บันทึกไม่สำเร็จ'));
-        return;
-      }
+      let data;
+      try { data = await post('/api/cron', payload); } catch (err) { data = { ok: false, error: err.message }; }
+      if (!data.ok) { toast('❌ ' + (data.error || 'บันทึกไม่สำเร็จ'), 'err'); return; }
+      toast('💾 บันทึกลง Crontab แล้ว');
       resetForm();
-      loadJobs();
+      closeDrawer();
+      await loadJobs(true);
     });
 
-    document.getElementById('btn-refresh').addEventListener('click', loadJobs);
+    /* ══ boot ════════════════════════════════════════════════════════════ */
     updateExecModeUI();
     updateScheduleBuilder();
     loadJobs();
+    setInterval(tick, 30000);
+    setInterval(() => { if (!document.hidden) loadJobs(true); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); loadJobs(true); } });
   </script>
   <script src="/global-bv-alerts.js?v=2" defer></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>

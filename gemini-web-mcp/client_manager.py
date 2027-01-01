@@ -182,10 +182,25 @@ _ELICITATIONS_UNCLOSED_RE = re.compile(r"<ElicitationsGroup\b[^>]*>[\s\S]*$", re
 _ELICITATION_ITEM_RE = re.compile(r"<Elicitation\b[^>]*?(?:/>|>[\s\S]*?</Elicitation>)", re.IGNORECASE)
 
 
+_AGENT_IMAGE_TAG_RE = re.compile(
+    r"<Image\b(?=[^>]*\bsrc\s*=\s*[\"']image_agent_tag_)[^>]*?(?:/>|>(?:\s*</Image>)?)",
+    re.IGNORECASE,
+)
+_AGENT_IMAGE_ALT_RE = re.compile(r"\balt\s*=\s*\"([^\"]*)\"|\balt\s*=\s*'([^']*)'", re.IGNORECASE)
+
+
+def _agent_image_tag_to_caption(match: re.Match[str]) -> str:
+    """Turn Gemini's internal <Image alt=... src="image_agent_tag_..."/> into a caption line."""
+    alt_match = _AGENT_IMAGE_ALT_RE.search(match.group(0))
+    alt = ((alt_match.group(1) or alt_match.group(2)) if alt_match else "").strip()
+    return f"\n\n🖼️ {alt}\n\n" if alt else ""
+
+
 def _clean_web_response_text(text: str | None) -> str:
-    """Strip Gemini Web internal UI markup (e.g. <ElicitationsGroup>) outside code blocks."""
+    """Strip Gemini Web internal UI markup (<ElicitationsGroup>, <Image src="image_agent_tag_...">) outside code blocks."""
     raw = text or ""
-    if "<elicitation" not in raw.lower():
+    lowered = raw.lower()
+    if "<elicitation" not in lowered and "image_agent_tag_" not in lowered:
         return raw
 
     fences: list[str] = []
@@ -196,6 +211,7 @@ def _clean_web_response_text(text: str | None) -> str:
         return f"\x00FENCE_{idx}\x00"
 
     cleaned = _FENCE_BLOCK_RE.sub(_stash_fence, raw)
+    cleaned = _AGENT_IMAGE_TAG_RE.sub(_agent_image_tag_to_caption, cleaned)
     cleaned = _ELICITATIONS_GROUP_RE.sub("", cleaned)
     cleaned = _ELICITATIONS_UNCLOSED_RE.sub("", cleaned)
     cleaned = _ELICITATION_ITEM_RE.sub("", cleaned)
@@ -728,6 +744,16 @@ class _AccountSlot:
                         self._last_status_ts = self._last_used_ts
                     except Exception:
                         pass
+                    if "image_agent_tag_" in (resp.text or ""):
+                        # Evidence for mapping agent-tag images to real files (see _clean_web_response_text)
+                        try:
+                            logger.info(
+                                f"Gemini Web [{self.account_id}] agent-tag <Image> in reply; "
+                                f"web_images={len(getattr(resp, 'web_images', None) or [])} "
+                                f"images={[getattr(i, 'url', '')[:80] for i in (getattr(resp, 'images', None) or [])][:5]}"
+                            )
+                        except Exception:
+                            pass
                     return {
                         "ok": True,
                         "account": self.account_id,

@@ -1,0 +1,829 @@
+'use strict';
+/**
+ * family-vpn — self-hosted "Tailscale-lite" control plane on top of wg-easy.
+ *
+ *  - Sign-in: email one-time code (any email) + Google OIDC (when a client id is configured)
+ *  - Users need admin approval (or an invite link); admins are config.adminEmails
+ *  - Self-service devices: QR / .conf, device expiry + renew, per-device live stats
+ *  - ACL profiles (apps / iot / full) enforced in lab-wireguard via iptables (lib/acl.js)
+ *  - "Exit node" = internet grant, requested per device and approved separately (time-boxed)
+ *  - Extra services (e.g. Home Assistant) requested per user and approved separately
+ *  - Split DNS for VPN clients (lib/dns.js), audit log, Telegram + email notifications
+ *
+ * Public entry: Tailscale Funnel https://<host>:10000/vpn/  (Caddy /vpn/ inside the LAN/VPN)
+ */
+
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const QRCode = require('qrcode');
+
+const { Store } = require('./lib/store');
+const { WgEasy, buildClientConfig, readEnvFile } = require('./lib/wg');
+const { PROFILES, effectiveAccess, internetActive, buildRules, buildApplyScript } = require('./lib/acl');
+const { SplitDns } = require('./lib/dns');
+const { sendMail, telegram, esc } = require('./lib/notify');
+
+const CONF_DIR = process.env.FV_CONF_DIR || path.join(os.homedir(), '.config', 'family-vpn');
+const CONFIG_FILE = path.join(CONF_DIR, 'config.json');
+const DAY = 86400000;
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+// ── config ───────────────────────────────────────────────────────────────────
+function loadConfig() {
+    const defaults = {
+        port: 8112,
+        listen: '127.0.0.1',
+        publicUrl: 'https://homelab.tail285279.ts.net:10000/vpn',
+        basePath: '/vpn',
+        adminEmails: [],
+        secret: '',
+        google: { clientId: '', clientSecret: '' },
+        labEnvFile: path.join(os.homedir(), 'projects', 'lab-stack', '.env'),
+        vip: '10.10.10.1',
+        hostIp: '192.168.1.123',
+        familyCidr: '10.10.10.128/25',
+        familyFirst: 129,
+        familyLast: 254,
+        dnsBind: '172.19.0.1',
+        dnsPort: 5454,
+        dnsZone: 'fam',
+        upstreamDns: ['1.1.1.1', '8.8.8.8'],
+        clientDns: ['10.10.10.1', '1.1.1.1'],
+        dnsOverrides: { 'homelab.tail285279.ts.net': '10.10.10.1', 'homelab.fam': '10.10.10.1', 'home.fam': '10.10.10.1' },
+        deviceLimit: 5,
+        deviceTtlDays: 180,
+        iotTtlDays: 3650,
+        sessionDays: 30,
+        apps: [],
+        services: [],
+    };
+    let cfg = {};
+    try { cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const merged = { ...defaults, ...cfg, google: { ...defaults.google, ...(cfg.google || {}) } };
+    if (!merged.secret) {
+        merged.secret = crypto.randomBytes(32).toString('hex');
+        fs.mkdirSync(CONF_DIR, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(CONFIG_FILE, JSON.stringify({ ...cfg, secret: merged.secret }, null, 2), { mode: 0o600 });
+    }
+    merged.adminEmails = merged.adminEmails.map((e) => e.toLowerCase());
+    return merged;
+}
+
+const cfg = loadConfig();
+const store = new Store(path.join(CONF_DIR, 'state.json'));
+const wg = new WgEasy({ envFile: cfg.labEnvFile });
+const S = store.data;
+const INDEX_HTML = path.join(__dirname, 'public', 'index.html');
+
+let fwStatus = { ok: null, at: 0, error: '' };
+let lastStats = {};
+
+// ── small helpers ────────────────────────────────────────────────────────────
+const hmac = (s) => crypto.createHmac('sha256', cfg.secret).update(s).digest('hex');
+const isEmail = (e) => typeof e === 'string' && e.length <= 254 && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[a-z]{2,}$/i.test(e);
+const slug = (s, n = 12, fb = 'x') => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, n) || fb;
+const isAdmin = (u) => !!u && u.role === 'admin' && u.status === 'active';
+const link = (hash = '') => `${cfg.publicUrl}/${hash}`;
+
+function send(res, code, obj, headers = {}) {
+    const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
+    res.writeHead(code, {
+        'Content-Type': typeof obj === 'string' ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        ...headers,
+    });
+    res.end(body);
+}
+
+function readBody(req) {
+    return new Promise((resolve, reject) => {
+        let size = 0;
+        const chunks = [];
+        req.on('data', (c) => {
+            size += c.length;
+            if (size > 64 * 1024) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); return; }
+            chunks.push(c);
+        });
+        req.on('end', () => {
+            if (!chunks.length) return resolve({});
+            try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (_) { reject(Object.assign(new Error('invalid JSON'), { status: 400 })); }
+        });
+        req.on('error', reject);
+    });
+}
+
+function cookies(req) {
+    const out = {};
+    for (const part of (req.headers.cookie || '').split(';')) {
+        const i = part.indexOf('=');
+        if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    }
+    return out;
+}
+
+function cookie(name, value, maxAgeSec) {
+    return `${name}=${encodeURIComponent(value)}; Path=${cfg.basePath}; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
+}
+
+function clientIp(req) {
+    return String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+}
+
+// Sliding-window rate limiter.
+const hits = new Map();
+function limited(key, max, windowMs) {
+    const now = Date.now();
+    const arr = (hits.get(key) || []).filter((t) => now - t < windowMs);
+    if (arr.length >= max) { hits.set(key, arr); return true; }
+    arr.push(now);
+    hits.set(key, arr);
+    return false;
+}
+setInterval(() => {
+    const now = Date.now();
+    for (const [k, arr] of hits) if (!arr.some((t) => now - t < 3600000)) hits.delete(k);
+}, 600000).unref();
+
+class HttpError extends Error {
+    constructor(status, message) { super(message); this.status = status; }
+}
+
+// ── sessions & users ─────────────────────────────────────────────────────────
+function currentUser(req) {
+    const tok = cookies(req).fv_sess;
+    if (!tok) return null;
+    const sess = S.sessions[hmac(tok)];
+    if (!sess || sess.expiresAt < Date.now()) return null;
+    const u = S.users[sess.email];
+    return u || null;
+}
+
+function startSession(res, email, extraHeaders = []) {
+    const tok = crypto.randomBytes(32).toString('base64url');
+    S.sessions[hmac(tok)] = { email, createdAt: Date.now(), expiresAt: Date.now() + cfg.sessionDays * DAY };
+    const now = Date.now();
+    for (const [k, v] of Object.entries(S.sessions)) if (v.expiresAt < now) delete S.sessions[k];
+    store.save();
+    return [...extraHeaders, cookie('fv_sess', tok, cfg.sessionDays * 86400)];
+}
+
+function findInvite(code) {
+    if (!code || typeof code !== 'string') return null;
+    const inv = S.invites[code];
+    if (!inv || inv.revoked || inv.expiresAt < Date.now() || inv.used >= inv.maxUses) return null;
+    return inv;
+}
+
+// Called after an email address is proven (OTP or Google). Creates/updates the user.
+async function signIn(email, name, via, inviteCode, ip) {
+    email = email.toLowerCase();
+    let u = S.users[email];
+    const inv = findInvite(inviteCode);
+    const invOk = inv && (!inv.email || inv.email === email);
+    if (!u) {
+        const admin = cfg.adminEmails.includes(email);
+        u = {
+            email,
+            name: (name || email.split('@')[0]).slice(0, 60),
+            role: admin ? 'admin' : 'member',
+            status: admin || invOk ? 'active' : 'pending',
+            createdAt: Date.now(),
+            approvedAt: admin || invOk ? Date.now() : null,
+            extraPorts: [],
+            deviceLimit: cfg.deviceLimit,
+            via,
+        };
+        S.users[email] = u;
+        store.audit(email, 'user.signup', { via, invite: invOk ? inviteCode : null, ip });
+        if (u.status === 'pending') {
+            const id = store.newId('req');
+            S.requests[id] = { id, type: 'user', email, status: 'pending', createdAt: Date.now(), reason: '' };
+            if (!limited('tg:signup', 20, 3600000)) {
+                telegram(`🔐 <b>Family VPN</b> มีคนขอเข้าวง\n👤 ${esc(u.name)} &lt;${esc(email)}&gt;\nผ่าน: ${esc(via)} · IP ${esc(ip)}\n👉 อนุมัติ: ${esc(link('#admin'))}`);
+            }
+        }
+    }
+    if (invOk && u.status === 'pending') {
+        u.status = 'active';
+        u.approvedAt = Date.now();
+        for (const r of Object.values(S.requests)) if (r.type === 'user' && r.email === email && r.status === 'pending') Object.assign(r, { status: 'approved', decidedAt: Date.now(), decidedBy: 'invite' });
+    }
+    if (invOk) {
+        inv.used += 1;
+        inv.usedBy = [...(inv.usedBy || []), email];
+        if (inv.extraPorts && inv.extraPorts.length) u.extraPorts = [...new Set([...(u.extraPorts || []), ...inv.extraPorts])];
+        store.audit(email, 'invite.used', { code: inviteCode });
+    }
+    u.lastLoginAt = Date.now();
+    store.audit(email, 'login', { via, ip });
+    store.save();
+    return u;
+}
+
+// ── devices ──────────────────────────────────────────────────────────────────
+function userDevices(email) {
+    return Object.values(S.devices).filter((d) => d.owner === email && d.status !== 'removed');
+}
+
+function deviceView(d, withAdmin = false) {
+    const st = lastStats[d.publicKey] || {};
+    const acc = effectiveAccess(d, S.users[d.owner]);
+    const v = {
+        id: d.id, name: d.name, kind: d.kind, owner: d.owner, address: d.address, dnsName: `${slug(d.name, 20, d.kind)}-${d.id.slice(-4)}.${cfg.dnsZone}`,
+        profile: d.profile, status: d.status, createdAt: d.createdAt, expiresAt: d.expiresAt,
+        internetUntil: d.internetUntil || null, internet: acc.internet, allowed: acc.allowed, blocked: acc.blocked, ports: acc.ports,
+        online: !!st.online, latestHandshake: st.latestHandshake || 0, rx: st.rx || 0, tx: st.tx || 0,
+    };
+    if (withAdmin) v.endpoint = st.endpoint || '';
+    return v;
+}
+
+async function allocateAddress() {
+    const used = new Set((await wg.listClients()).map((c) => c.address));
+    const base = cfg.vip.split('.').slice(0, 3).join('.');
+    for (let i = cfg.familyFirst; i <= cfg.familyLast; i++) {
+        const ip = `${base}.${i}`;
+        if (!used.has(ip)) return ip;
+    }
+    throw new HttpError(507, 'ที่อยู่ในวง family เต็มแล้ว');
+}
+
+let createChain = Promise.resolve();
+function createDevice(owner, name, kind) {
+    // serialise: address allocation + wg-easy create must not race
+    const job = createChain.then(async () => {
+        const u = S.users[owner];
+        const address = await allocateAddress();
+        const wgName = `fv-${slug(owner.split('@')[0], 10)}-${slug(name, 10)}-${crypto.randomBytes(2).toString('hex')}`;
+        const c = await wg.createClient(wgName);
+        try {
+            await wg.setAddress(c.id, address);
+        } catch (e) {
+            await wg.remove(c.id).catch(() => {});
+            throw e;
+        }
+        const id = store.newId('dev');
+        const d = {
+            id, owner, name: name.slice(0, 40), kind, wgClientId: c.id, wgName, publicKey: c.publicKey, address,
+            profile: kind === 'iot' ? 'iot' : 'apps', status: 'active', createdAt: Date.now(),
+            expiresAt: Date.now() + (kind === 'iot' ? cfg.iotTtlDays : cfg.deviceTtlDays) * DAY,
+            internetUntil: null, extraPorts: [],
+        };
+        S.devices[id] = d;
+        store.audit(owner, 'device.create', { id, name: d.name, kind, address });
+        store.save();
+        await reconcile('device.create');
+        if (!fwStatus.ok) {
+            await wg.disable(c.id).catch(() => {});
+            throw new HttpError(500, `สร้างเครื่องได้แต่ตั้งไฟร์วอลล์ไม่สำเร็จ เลยปิดไว้ก่อน: ${fwStatus.error}`);
+        }
+        if (!isAdmin(u)) telegram(`📱 <b>Family VPN</b> ${esc(u.name)} เพิ่มเครื่อง <b>${esc(d.name)}</b> (${esc(kind)}) → ${esc(address)}`);
+        return d;
+    });
+    createChain = job.catch(() => {});
+    return job;
+}
+
+async function removeDevice(d, who) {
+    await wg.remove(d.wgClientId).catch((e) => log('wg remove failed (continuing):', e.message));
+    d.status = 'removed';
+    d.removedAt = Date.now();
+    store.audit(who, 'device.remove', { id: d.id, name: d.name, owner: d.owner });
+    store.save();
+    await reconcile('device.remove');
+}
+
+async function deviceConfig(d, variant) {
+    const raw = await wg.rawConfig(d.wgClientId);
+    return buildClientConfig(raw, { variant, vip: cfg.vip, dns: cfg.clientDns });
+}
+
+// ── reconcile: wg-easy state + expiry + firewall ─────────────────────────────
+let reconciling = null;
+let reconcileAgain = false;
+let lastFwAlert = 0;
+
+function reconcile(reason) {
+    if (reconciling) { reconcileAgain = true; return reconciling; }
+    reconciling = (async () => {
+        try {
+            await reconcileOnce(reason);
+        } catch (e) {
+            fwStatus = { ok: false, at: Date.now(), error: e.message };
+            log('reconcile failed:', e.message);
+        }
+    })().finally(() => {
+        reconciling = null;
+        if (reconcileAgain) { reconcileAgain = false; reconcile('again'); }
+    });
+    return reconciling;
+}
+
+async function reconcileOnce(reason) {
+    const now = Date.now();
+    const clients = await wg.listClients();
+    const byId = new Map(clients.map((c) => [c.id, c]));
+    lastStats = await wg.dump();
+
+    for (const d of Object.values(S.devices)) {
+        if (d.status === 'removed') continue;
+        const c = byId.get(d.wgClientId);
+        if (!c) {
+            d.status = 'removed';
+            d.removedAt = now;
+            store.audit('system', 'device.vanished', { id: d.id, name: d.name, owner: d.owner });
+            continue;
+        }
+        d.publicKey = c.publicKey;
+        const owner = S.users[d.owner];
+        if (d.status === 'active' && d.expiresAt && d.expiresAt <= now) {
+            d.status = 'expired';
+            store.audit('system', 'device.expired', { id: d.id, name: d.name, owner: d.owner });
+            if (owner) sendMail(owner.email, 'เครื่องของคุณหมดอายุใน Family VPN', `<p>เครื่อง <b>${esc(d.name)}</b> หมดอายุแล้ว เข้า <a href="${esc(link())}">${esc(link())}</a> แล้วกด "ต่ออายุ" เพื่อใช้ต่อ</p>`);
+        }
+        if (typeof d.internetUntil === 'number' && d.internetUntil <= now) {
+            d.internetUntil = null;
+            store.audit('system', 'internet.expired', { id: d.id, name: d.name, owner: d.owner });
+            if (owner) sendMail(owner.email, 'สิทธิ์ออกเน็ตผ่านบ้านหมดแล้ว', `<p>สิทธิ์ออกเน็ตของเครื่อง <b>${esc(d.name)}</b> หมดแล้ว ในแอป WireGuard ให้สลับกลับไปใช้ tunnel <b>บ้าน-แอป</b> (ถ้ายังเปิด tunnel ออกเน็ตไว้ เน็ตจะใช้ไม่ได้)</p>`);
+        }
+        if (c.address !== d.address) {
+            log(`device ${d.id} address drifted ${c.address} -> restoring ${d.address}`);
+            await wg.setAddress(c.id, d.address);
+        }
+        const want = effectiveAccess(d, owner, now).allowed;
+        if (c.enabled !== want) await (want ? wg.enable(c.id) : wg.disable(c.id));
+    }
+    store.save();
+
+    const script = buildApplyScript(buildRules({ devices: S.devices, users: S.users, cfg, now }));
+    const r = await wg.execScript(script);
+    if (r.code === 0 && r.out.includes('FV_OK')) {
+        if (fwStatus.ok === false) log('firewall recovered');
+        fwStatus = { ok: true, at: now, error: '', reason };
+    } else {
+        fwStatus = { ok: false, at: now, error: (r.err || r.out || `exit ${r.code}`).slice(-300), reason };
+        log('firewall apply failed:', fwStatus.error);
+        if (now - lastFwAlert > 3600000) {
+            lastFwAlert = now;
+            telegram(`⚠️ <b>Family VPN</b> ตั้ง iptables ใน lab-wireguard ไม่สำเร็จ: <code>${esc(fwStatus.error)}</code>`);
+        }
+    }
+}
+
+// Re-apply immediately when lab-wireguard (re)starts — its iptables live in the container netns.
+function watchDockerEvents() {
+    const p = spawn('docker', ['events', '--filter', 'container=lab-wireguard', '--filter', 'event=start', '--format', '{{.Action}}'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    p.stdout.on('data', () => { log('lab-wireguard started -> reconcile'); setTimeout(() => reconcile('container.start'), 4000); });
+    p.on('close', () => setTimeout(watchDockerEvents, 10000));
+    p.on('error', () => {});
+}
+
+// ── DNS ──────────────────────────────────────────────────────────────────────
+function dnsOverrides() {
+    const m = new Map(Object.entries(cfg.dnsOverrides).map(([k, v]) => [k.toLowerCase(), v]));
+    for (const d of Object.values(S.devices)) {
+        if (d.status === 'active' && d.address) m.set(deviceView(d).dnsName, d.address);
+    }
+    return m;
+}
+const dns = new SplitDns({ bind: cfg.dnsBind, port: cfg.dnsPort, upstream: cfg.upstreamDns, zone: cfg.dnsZone, overrides: dnsOverrides, log });
+
+// ── Google OIDC ──────────────────────────────────────────────────────────────
+const googleEnabled = () => !!(cfg.google.clientId && cfg.google.clientSecret);
+const googleRedirect = () => `${cfg.publicUrl}/auth/google/callback`;
+
+function postForm(url, form) {
+    return new Promise((resolve, reject) => {
+        const body = new URLSearchParams(form).toString();
+        const req = https.request(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) }, timeout: 15000 }, (res) => {
+            let data = '';
+            res.on('data', (c) => { data += c; });
+            res.on('end', () => { try { resolve({ status: res.statusCode, json: JSON.parse(data) }); } catch (e) { reject(e); } });
+        });
+        req.on('timeout', () => req.destroy(new Error('google token timeout')));
+        req.on('error', reject);
+        req.end(body);
+    });
+}
+
+// ── API ──────────────────────────────────────────────────────────────────────
+function publicInfo() {
+    return {
+        googleEnabled: googleEnabled(),
+        apps: cfg.apps,
+        services: cfg.services.map(({ id, name, desc, port, url }) => ({ id, name, desc, port, url })),
+        profiles: Object.fromEntries(Object.entries(PROFILES).map(([k, v]) => [k, { label: v.label, desc: v.desc }])),
+        vip: cfg.vip,
+        dnsZone: cfg.dnsZone,
+    };
+}
+
+function meView(u) {
+    return {
+        user: { email: u.email, name: u.name, role: u.role, status: u.status, extraPorts: u.extraPorts || [], deviceLimit: u.deviceLimit, createdAt: u.createdAt },
+        devices: userDevices(u.email).map((d) => deviceView(d)),
+        requests: Object.values(S.requests).filter((r) => r.email === u.email).sort((a, b) => b.createdAt - a.createdAt).slice(0, 30),
+    };
+}
+
+function getDeviceFor(u, id) {
+    const d = S.devices[id];
+    if (!d || d.status === 'removed') throw new HttpError(404, 'ไม่พบเครื่องนี้');
+    if (d.owner !== u.email && !isAdmin(u)) throw new HttpError(403, 'ไม่ใช่เครื่องของคุณ');
+    return d;
+}
+
+function notifyUser(email, subject, html) {
+    if (S.users[email]) sendMail(email, subject, `${html}<p><a href="${esc(link())}">${esc(link())}</a></p>`);
+}
+
+function decideRequest(r, approve, admin, body) {
+    if (r.status !== 'pending') throw new HttpError(409, 'คำขอนี้ถูกตัดสินไปแล้ว');
+    r.status = approve ? 'approved' : 'denied';
+    r.decidedAt = Date.now();
+    r.decidedBy = admin.email;
+    r.note = String(body.note || '').slice(0, 300);
+    const u = S.users[r.email];
+    if (r.type === 'user' && u) {
+        if (approve) {
+            u.status = 'active';
+            u.approvedAt = Date.now();
+            notifyUser(u.email, 'อนุมัติเข้าวง Family VPN แล้ว', '<p>แอดมินอนุมัติแล้ว เข้าไปเพิ่มเครื่องและสแกน QR ได้เลย</p>');
+        } else {
+            u.status = 'suspended';
+            notifyUser(u.email, 'คำขอเข้าวง Family VPN ไม่ได้รับอนุมัติ', `<p>${esc(r.note)}</p>`);
+        }
+    } else if (r.type === 'internet') {
+        const d = S.devices[r.deviceId];
+        if (approve && d && d.status !== 'removed') {
+            const days = body.days !== undefined ? Number(body.days) : r.days;
+            d.internetUntil = days > 0 ? Date.now() + days * DAY : 'forever';
+            r.grantedDays = days;
+            notifyUser(r.email, 'อนุมัติออกเน็ตผ่านบ้านแล้ว', `<p>เครื่อง <b>${esc(d.name)}</b> ออกเน็ตผ่านบ้านได้${days > 0 ? ` ${days} วัน` : 'แบบไม่หมดอายุ'} เข้าพอร์ทัลแล้วสแกน QR <b>"บ้าน-ออกเน็ต"</b> เพิ่มอีก tunnel</p>`);
+        } else if (!approve) {
+            notifyUser(r.email, 'คำขอออกเน็ตผ่านบ้านไม่ได้รับอนุมัติ', `<p>${esc(r.note)}</p>`);
+        }
+    } else if (r.type === 'service' && u) {
+        const svc = cfg.services.find((s) => s.id === r.serviceId);
+        if (approve && svc) {
+            u.extraPorts = [...new Set([...(u.extraPorts || []), svc.port])];
+            notifyUser(u.email, `อนุมัติสิทธิ์ ${svc.name} แล้ว`, `<p>ใช้งานได้ที่ ${esc(svc.url || '')}</p>`);
+        } else if (!approve) {
+            notifyUser(r.email, 'คำขอสิทธิ์เพิ่มไม่ได้รับอนุมัติ', `<p>${esc(r.note)}</p>`);
+        }
+    }
+    store.audit(admin.email, `request.${r.status}`, { id: r.id, type: r.type, email: r.email, deviceId: r.deviceId, serviceId: r.serviceId });
+    store.save();
+}
+
+async function handleApi(req, res, p, u, ip) {
+    const method = req.method;
+    const body = method === 'GET' ? {} : await readBody(req);
+
+    // --- auth ---
+    if (method === 'POST' && p === '/api/auth/email/start') {
+        const email = String(body.email || '').trim().toLowerCase();
+        if (!isEmail(email)) throw new HttpError(400, 'อีเมลไม่ถูกต้อง');
+        if (limited(`otp-ip:${ip}`, 10, 3600000) || limited(`otp-email:${email}`, 5, 3600000) || limited(`otp-1m:${email}`, 1, 60000)) {
+            throw new HttpError(429, 'ขอรหัสถี่เกินไป รอสักครู่แล้วลองใหม่');
+        }
+        const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+        S.otps = S.otps || {};
+        S.otps[email] = { hash: hmac(`${email}:${code}`), expiresAt: Date.now() + 10 * 60000, attempts: 0 };
+        store.save();
+        const r = await sendMail(email, `รหัสเข้าสู่ระบบ Family VPN: ${code}`,
+            `<p>รหัสเข้าสู่ระบบ Family VPN ของบ้าน:</p><h1 style="letter-spacing:6px">${code}</h1><p>หมดอายุใน 10 นาที ถ้าไม่ได้ขอเอง ไม่ต้องทำอะไร</p>`);
+        if (!r.ok) { log('otp mail failed:', r.out); throw new HttpError(502, 'ส่งอีเมลไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+        store.audit(email, 'otp.sent', { ip });
+        return send(res, 200, { ok: true });
+    }
+    if (method === 'POST' && p === '/api/auth/email/verify') {
+        const email = String(body.email || '').trim().toLowerCase();
+        const code = String(body.code || '').replace(/\D/g, '');
+        const rec = (S.otps || {})[email];
+        if (limited(`verify-ip:${ip}`, 30, 3600000)) throw new HttpError(429, 'ลองผิดบ่อยเกินไป');
+        if (!rec || rec.expiresAt < Date.now() || rec.attempts >= 5) throw new HttpError(400, 'รหัสหมดอายุ ขอรหัสใหม่');
+        rec.attempts += 1;
+        const ok = crypto.timingSafeEqual(Buffer.from(rec.hash), Buffer.from(hmac(`${email}:${code}`)));
+        if (!ok) { store.save(); throw new HttpError(400, `รหัสไม่ถูกต้อง (เหลือ ${5 - rec.attempts} ครั้ง)`); }
+        delete S.otps[email];
+        const user = await signIn(email, body.name, 'email', body.invite, ip);
+        return send(res, 200, { ok: true, status: user.status }, { 'Set-Cookie': startSession(res, email) });
+    }
+    if (method === 'POST' && p === '/api/auth/logout') {
+        const tok = cookies(req).fv_sess;
+        if (tok) { delete S.sessions[hmac(tok)]; store.save(); }
+        return send(res, 200, { ok: true }, { 'Set-Cookie': cookie('fv_sess', '', 0) });
+    }
+    if (method === 'GET' && p === '/api/info') return send(res, 200, publicInfo());
+
+    if (!u) throw new HttpError(401, 'ต้องเข้าสู่ระบบก่อน');
+
+    // --- member ---
+    if (method === 'GET' && p === '/api/me') return send(res, 200, { ...publicInfo(), ...meView(u), isAdmin: isAdmin(u) });
+
+    if (method === 'POST' && p === '/api/me') {
+        if (body.name) u.name = String(body.name).trim().slice(0, 60) || u.name;
+        store.save();
+        return send(res, 200, { ok: true });
+    }
+
+    if (u.status !== 'active') throw new HttpError(403, 'บัญชีรออนุมัติจากแอดมิน');
+
+    if (method === 'POST' && p === '/api/devices') {
+        const name = String(body.name || '').trim();
+        const kind = ['phone', 'pc', 'tablet', 'iot', 'other'].includes(body.kind) ? body.kind : 'phone';
+        if (!name) throw new HttpError(400, 'ตั้งชื่อเครื่องก่อน');
+        if (kind === 'iot' && !isAdmin(u)) throw new HttpError(403, 'อุปกรณ์ IoT ให้แอดมินเพิ่ม');
+        const limit = isAdmin(u) ? 100 : (u.deviceLimit || cfg.deviceLimit);
+        if (userDevices(u.email).length >= limit) throw new HttpError(409, `เพิ่มได้สูงสุด ${limit} เครื่อง ลบเครื่องเก่าก่อน`);
+        if (limited(`dev-create:${u.email}`, 10, 3600000)) throw new HttpError(429, 'เพิ่มเครื่องถี่เกินไป');
+        const d = await createDevice(u.email, name, kind);
+        return send(res, 200, { ok: true, device: deviceView(d) });
+    }
+
+    let m = p.match(/^\/api\/devices\/([\w]+)\/(config|qr)$/);
+    if (method === 'GET' && m) {
+        const d = getDeviceFor(u, m[1]);
+        const variant = new URL(req.url, 'http://x').searchParams.get('variant') === 'internet' ? 'internet' : 'apps';
+        const acc = effectiveAccess(d, S.users[d.owner]);
+        if (!acc.allowed) throw new HttpError(403, 'เครื่องนี้ถูกปิด/หมดอายุ');
+        if (variant === 'internet' && !acc.internet) throw new HttpError(403, 'ยังไม่ได้รับอนุมัติออกเน็ต');
+        const conf = await deviceConfig(d, variant);
+        store.audit(u.email, 'device.config', { id: d.id, variant, format: m[2] });
+        const tunnel = variant === 'internet' ? 'home-internet' : 'home-apps';
+        if (m[2] === 'qr') {
+            const svg = await QRCode.toString(conf, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 360 });
+            return send(res, 200, svg, { 'Content-Type': 'image/svg+xml' });
+        }
+        return send(res, 200, conf, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${tunnel}.conf"` });
+    }
+
+    m = p.match(/^\/api\/devices\/([\w]+)\/renew$/);
+    if (method === 'POST' && m) {
+        const d = getDeviceFor(u, m[1]);
+        if (!['active', 'expired'].includes(d.status)) throw new HttpError(409, 'เครื่องนี้ถูกแอดมินปิดไว้');
+        d.status = 'active';
+        d.expiresAt = Date.now() + (d.kind === 'iot' ? cfg.iotTtlDays : cfg.deviceTtlDays) * DAY;
+        store.audit(u.email, 'device.renew', { id: d.id });
+        await reconcile('device.renew');
+        return send(res, 200, { ok: true, device: deviceView(d) });
+    }
+
+    m = p.match(/^\/api\/devices\/([\w]+)$/);
+    if (method === 'DELETE' && m) {
+        const d = getDeviceFor(u, m[1]);
+        await removeDevice(d, u.email);
+        return send(res, 200, { ok: true });
+    }
+    if (method === 'POST' && m) {
+        const d = getDeviceFor(u, m[1]);
+        if (body.name) d.name = String(body.name).trim().slice(0, 40) || d.name;
+        store.save();
+        return send(res, 200, { ok: true, device: deviceView(d) });
+    }
+
+    if (method === 'POST' && p === '/api/requests') {
+        if (limited(`req:${u.email}`, 10, DAY)) throw new HttpError(429, 'ส่งคำขอถี่เกินไป');
+        const reason = String(body.reason || '').trim().slice(0, 300);
+        const pend = Object.values(S.requests).filter((r) => r.email === u.email && r.status === 'pending');
+        const id = store.newId('req');
+        let r;
+        if (body.type === 'internet') {
+            const d = getDeviceFor(u, body.deviceId);
+            if (pend.some((x) => x.type === 'internet' && x.deviceId === d.id)) throw new HttpError(409, 'มีคำขอค้างอยู่แล้ว');
+            if (internetActive(d)) throw new HttpError(409, 'เครื่องนี้ออกเน็ตได้อยู่แล้ว');
+            const days = [1, 3, 7, 30, 0].includes(Number(body.days)) ? Number(body.days) : 7;
+            r = { id, type: 'internet', email: u.email, deviceId: d.id, deviceName: d.name, days, reason, status: 'pending', createdAt: Date.now() };
+        } else if (body.type === 'service') {
+            const svc = cfg.services.find((s) => s.id === body.serviceId);
+            if (!svc) throw new HttpError(400, 'ไม่รู้จักบริการนี้');
+            if ((u.extraPorts || []).includes(svc.port)) throw new HttpError(409, 'มีสิทธิ์อยู่แล้ว');
+            if (pend.some((x) => x.type === 'service' && x.serviceId === svc.id)) throw new HttpError(409, 'มีคำขอค้างอยู่แล้ว');
+            r = { id, type: 'service', email: u.email, serviceId: svc.id, serviceName: svc.name, reason, status: 'pending', createdAt: Date.now() };
+        } else {
+            throw new HttpError(400, 'ชนิดคำขอไม่ถูกต้อง');
+        }
+        S.requests[id] = r;
+        store.audit(u.email, 'request.create', { id, type: r.type, deviceId: r.deviceId, serviceId: r.serviceId });
+        const what = r.type === 'internet' ? `🌐 ขอออกเน็ตผ่านบ้าน เครื่อง <b>${esc(r.deviceName)}</b> (${r.days ? `${r.days} วัน` : 'ถาวร'})` : `🧩 ขอสิทธิ์ <b>${esc(r.serviceName)}</b>`;
+        telegram(`🔔 <b>Family VPN</b> ${esc(u.name)} &lt;${esc(u.email)}&gt;\n${what}\nเหตุผล: ${esc(reason || '-')}\n👉 ${esc(link('#admin'))}`);
+        return send(res, 200, { ok: true, request: r });
+    }
+
+    m = p.match(/^\/api\/requests\/([\w]+)\/cancel$/);
+    if (method === 'POST' && m) {
+        const r = S.requests[m[1]];
+        if (!r || r.email !== u.email) throw new HttpError(404, 'ไม่พบคำขอ');
+        if (r.status !== 'pending') throw new HttpError(409, 'คำขอนี้ตัดสินไปแล้ว');
+        r.status = 'cancelled';
+        store.save();
+        return send(res, 200, { ok: true });
+    }
+
+    // --- admin ---
+    if (!p.startsWith('/api/admin/')) throw new HttpError(404, 'not found');
+    if (!isAdmin(u)) throw new HttpError(403, 'เฉพาะแอดมิน');
+
+    if (method === 'GET' && p === '/api/admin/overview') {
+        const clients = await wg.listClients().catch(() => []);
+        const familyIds = new Set(Object.values(S.devices).filter((d) => d.status !== 'removed').map((d) => d.wgClientId));
+        const legacy = clients.filter((c) => !familyIds.has(c.id)).map((c) => {
+            const st = lastStats[c.publicKey] || {};
+            return { name: c.name, address: c.address, enabled: c.enabled, online: !!st.online, latestHandshake: st.latestHandshake || 0, rx: st.rx || 0, tx: st.tx || 0, endpoint: st.endpoint || '' };
+        });
+        return send(res, 200, {
+            users: Object.values(S.users).sort((a, b) => a.createdAt - b.createdAt).map((x) => ({ ...x, devices: userDevices(x.email).length })),
+            devices: Object.values(S.devices).filter((d) => d.status !== 'removed').map((d) => deviceView(d, true)),
+            requests: Object.values(S.requests).sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+            invites: Object.entries(S.invites).map(([code, v]) => ({ code, link: link(`?invite=${code}`), ...v })).sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
+            audit: S.audit.slice(-200).reverse(),
+            legacy,
+            firewall: fwStatus,
+            dns: { listening: !!dns.listening, ...dns.stats, bind: `${cfg.dnsBind}:${cfg.dnsPort}` },
+            server: { endpoint: readEnvFile(cfg.labEnvFile).WG_HOST || '', familyCidr: cfg.familyCidr, vip: cfg.vip, googleEnabled: googleEnabled(), googleRedirect: googleRedirect() },
+        });
+    }
+
+    m = p.match(/^\/api\/admin\/requests\/([\w]+)\/decide$/);
+    if (method === 'POST' && m) {
+        const r = S.requests[m[1]];
+        if (!r) throw new HttpError(404, 'ไม่พบคำขอ');
+        decideRequest(r, !!body.approve, u, body);
+        await reconcile('request.decide');
+        return send(res, 200, { ok: true, request: r });
+    }
+
+    m = p.match(/^\/api\/admin\/users\/(.+)$/);
+    if (m) {
+        const email = decodeURIComponent(m[1]).toLowerCase();
+        const x = S.users[email];
+        if (!x) throw new HttpError(404, 'ไม่พบผู้ใช้');
+        if (method === 'DELETE') {
+            if (email === u.email) throw new HttpError(400, 'ลบตัวเองไม่ได้');
+            for (const d of userDevices(email)) await removeDevice(d, u.email);
+            delete S.users[email];
+            for (const [k, v] of Object.entries(S.sessions)) if (v.email === email) delete S.sessions[k];
+            store.audit(u.email, 'user.delete', { email });
+            return send(res, 200, { ok: true });
+        }
+        if (method === 'POST') {
+            if (body.status && ['active', 'suspended'].includes(body.status)) {
+                if (email === u.email && body.status !== 'active') throw new HttpError(400, 'ระงับตัวเองไม่ได้');
+                if (body.status === 'active' && !x.approvedAt) x.approvedAt = Date.now();
+                x.status = body.status;
+                for (const r of Object.values(S.requests)) if (r.type === 'user' && r.email === email && r.status === 'pending') Object.assign(r, { status: body.status === 'active' ? 'approved' : 'denied', decidedAt: Date.now(), decidedBy: u.email });
+                if (body.status === 'suspended') for (const [k, v] of Object.entries(S.sessions)) if (v.email === email) delete S.sessions[k];
+            }
+            if (body.role && ['admin', 'member'].includes(body.role) && email !== u.email) x.role = body.role;
+            if (Array.isArray(body.extraPorts)) x.extraPorts = body.extraPorts.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 65536);
+            if (body.deviceLimit !== undefined) x.deviceLimit = Math.max(0, Math.min(50, Number(body.deviceLimit) || 0));
+            if (body.name) x.name = String(body.name).slice(0, 60);
+            store.audit(u.email, 'user.update', { email, status: body.status, role: body.role, extraPorts: body.extraPorts, deviceLimit: body.deviceLimit });
+            await reconcile('user.update');
+            return send(res, 200, { ok: true });
+        }
+    }
+
+    m = p.match(/^\/api\/admin\/devices\/([\w]+)$/);
+    if (method === 'POST' && m) {
+        const d = S.devices[m[1]];
+        if (!d || d.status === 'removed') throw new HttpError(404, 'ไม่พบเครื่อง');
+        if (body.profile && PROFILES[body.profile]) d.profile = body.profile;
+        if (body.internetDays !== undefined) {
+            const n = Number(body.internetDays);
+            d.internetUntil = body.internetDays === null || n < 0 ? null : n === 0 ? 'forever' : Date.now() + n * DAY;
+        }
+        if (body.status && ['active', 'disabled'].includes(body.status)) d.status = body.status;
+        if (body.extendDays) {
+            d.expiresAt = Math.max(Date.now(), d.expiresAt || 0) + Number(body.extendDays) * DAY;
+            if (d.status === 'expired') d.status = 'active';
+        }
+        if (Array.isArray(body.extraPorts)) d.extraPorts = body.extraPorts.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 65536);
+        store.audit(u.email, 'device.update', { id: d.id, name: d.name, ...body });
+        await reconcile('device.update');
+        return send(res, 200, { ok: true, device: deviceView(d, true) });
+    }
+
+    if (method === 'POST' && p === '/api/admin/invites') {
+        const code = crypto.randomBytes(9).toString('base64url');
+        const email = body.email ? String(body.email).trim().toLowerCase() : '';
+        if (email && !isEmail(email)) throw new HttpError(400, 'อีเมลไม่ถูกต้อง');
+        const svcPorts = (Array.isArray(body.services) ? body.services : []).map((id) => (cfg.services.find((s) => s.id === id) || {}).port).filter(Boolean);
+        S.invites[code] = {
+            email, note: String(body.note || '').slice(0, 100), createdAt: Date.now(), createdBy: u.email,
+            expiresAt: Date.now() + Math.max(1, Math.min(30, Number(body.days) || 7)) * DAY,
+            maxUses: Math.max(1, Math.min(20, Number(body.maxUses) || 1)), used: 0, extraPorts: svcPorts,
+        };
+        store.audit(u.email, 'invite.create', { code, email });
+        if (email && body.sendEmail) {
+            sendMail(email, 'คำเชิญเข้าวง Family VPN ของบ้าน', `<p>${esc(u.name)} เชิญคุณเข้าวง VPN ของบ้าน</p><p><a href="${esc(link(`?invite=${code}`))}">กดที่นี่เพื่อเข้าร่วม</a></p><p>ลิงก์หมดอายุใน ${Math.round((S.invites[code].expiresAt - Date.now()) / DAY)} วัน</p>`);
+        }
+        return send(res, 200, { ok: true, code, link: link(`?invite=${code}`) });
+    }
+    m = p.match(/^\/api\/admin\/invites\/([\w-]+)$/);
+    if (method === 'DELETE' && m) {
+        if (S.invites[m[1]]) { S.invites[m[1]].revoked = true; store.audit(u.email, 'invite.revoke', { code: m[1] }); }
+        return send(res, 200, { ok: true });
+    }
+
+    if (method === 'POST' && p === '/api/admin/reconcile') {
+        await reconcile('manual');
+        return send(res, 200, { ok: true, firewall: fwStatus });
+    }
+
+    throw new HttpError(404, 'not found');
+}
+
+async function handle(req, res) {
+    const url = new URL(req.url, 'http://local');
+    let p = url.pathname;
+    if (p === cfg.basePath) { res.writeHead(302, { Location: `${cfg.basePath}/${url.search}` }); return res.end(); }
+    if (p.startsWith(`${cfg.basePath}/`)) p = p.slice(cfg.basePath.length);
+    const ip = clientIp(req);
+    const u = currentUser(req);
+
+    try {
+        if (p === '/healthz') return send(res, 200, { ok: true, firewall: fwStatus.ok, dns: !!dns.listening });
+
+        if (p === '/' || p === '/index.html') {
+            res.writeHead(200, {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'no-store',
+                'X-Frame-Options': 'DENY',
+                'Referrer-Policy': 'same-origin',
+                'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
+            });
+            return fs.createReadStream(INDEX_HTML).pipe(res);
+        }
+
+        if (p === '/auth/google/start') {
+            if (!googleEnabled()) throw new HttpError(404, 'ยังไม่ได้เปิด Google login');
+            const state = crypto.randomBytes(16).toString('hex');
+            const invite = (url.searchParams.get('invite') || '').slice(0, 40);
+            const blob = `${state}.${invite}`;
+            const q = new URLSearchParams({
+                client_id: cfg.google.clientId, redirect_uri: googleRedirect(), response_type: 'code',
+                scope: 'openid email profile', state, prompt: 'select_account',
+            });
+            res.writeHead(302, { Location: `https://accounts.google.com/o/oauth2/v2/auth?${q}`, 'Set-Cookie': cookie('fv_oauth', `${blob}.${hmac(blob)}`, 600) });
+            return res.end();
+        }
+        if (p === '/auth/google/callback') {
+            const raw = cookies(req).fv_oauth || '';
+            const parts = raw.split('.');
+            const sig = parts.pop();
+            const blob = parts.join('.');
+            const [state, invite] = [parts[0], parts.slice(1).join('.')];
+            if (!sig || hmac(blob) !== sig || url.searchParams.get('state') !== state) throw new HttpError(400, 'state ไม่ตรง ลองเข้าสู่ระบบใหม่');
+            const tok = await postForm('https://oauth2.googleapis.com/token', {
+                code: url.searchParams.get('code') || '', client_id: cfg.google.clientId, client_secret: cfg.google.clientSecret,
+                redirect_uri: googleRedirect(), grant_type: 'authorization_code',
+            });
+            if (tok.status !== 200 || !tok.json.id_token) throw new HttpError(400, 'Google ปฏิเสธการเข้าสู่ระบบ');
+            // id_token came straight from Google's token endpoint over TLS, so claims are trusted (OIDC core 3.1.3.7)
+            const claims = JSON.parse(Buffer.from(tok.json.id_token.split('.')[1], 'base64url').toString('utf8'));
+            const issOk = ['https://accounts.google.com', 'accounts.google.com'].includes(claims.iss);
+            if (!issOk || claims.aud !== cfg.google.clientId || !claims.email || claims.email_verified !== true || claims.exp * 1000 < Date.now()) {
+                throw new HttpError(400, 'ยืนยันอีเมลกับ Google ไม่ผ่าน');
+            }
+            await signIn(claims.email, claims.name, 'google', invite, ip);
+            res.writeHead(302, { Location: `${cfg.basePath}/`, 'Set-Cookie': [...startSession(res, claims.email.toLowerCase()), cookie('fv_oauth', '', 0)] });
+            return res.end();
+        }
+
+        if (p.startsWith('/api/')) {
+            // CSRF: state-changing calls must carry a header a cross-site form cannot send
+            if (req.method !== 'GET' && req.headers['x-fv'] !== '1') throw new HttpError(403, 'missing X-FV header');
+            return await handleApi(req, res, p, u, ip);
+        }
+        throw new HttpError(404, 'not found');
+    } catch (e) {
+        const status = e.status || 500;
+        if (status >= 500) log('error', req.method, p, e.stack || e.message);
+        if (!res.headersSent) send(res, status, { ok: false, error: e.message });
+        else res.end();
+    }
+}
+
+// ── boot ─────────────────────────────────────────────────────────────────────
+const server = http.createServer(handle);
+server.listen(cfg.port, cfg.listen, () => log(`family-vpn listening on ${cfg.listen}:${cfg.port} (public ${cfg.publicUrl})`));
+dns.start();
+reconcile('boot');
+setInterval(() => reconcile('interval'), 30000).unref();
+watchDockerEvents();
+
+function shutdown() {
+    try { store.flush(); } catch (_) { /* best effort */ }
+    process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

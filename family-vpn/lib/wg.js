@@ -1,0 +1,127 @@
+'use strict';
+// Thin client for the wg-easy v14 HTTP API + `docker exec` helpers for lab-wireguard.
+// wg-easy stays the WireGuard engine (keys, wg0.conf, syncconf); family-vpn only drives it.
+
+const http = require('http');
+const fs = require('fs');
+const { execFile, spawn } = require('child_process');
+
+const CONTAINER = 'lab-wireguard';
+
+function readEnvFile(file) {
+    const out = {};
+    try {
+        for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+            const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+            if (m) out[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+        }
+    } catch (_) { /* missing env file */ }
+    return out;
+}
+
+class WgEasy {
+    constructor({ envFile, apiPort = 51821 }) {
+        this.envFile = envFile;
+        this.apiPort = apiPort;
+    }
+
+    get password() { return readEnvFile(this.envFile).DASH_AUTH_PASS || ''; }
+
+    request(method, apiPath, body = null) {
+        return new Promise((resolve, reject) => {
+            const payload = body ? JSON.stringify(body) : null;
+            const headers = { Authorization: this.password };
+            if (payload) {
+                headers['Content-Type'] = 'application/json';
+                headers['Content-Length'] = Buffer.byteLength(payload);
+            }
+            const req = http.request({ host: '127.0.0.1', port: this.apiPort, path: apiPath, method, headers, timeout: 10000 }, (res) => {
+                let data = '';
+                res.on('data', (c) => { data += c; });
+                res.on('end', () => {
+                    if (res.statusCode >= 400) return reject(new Error(`wg-easy ${method} ${apiPath} -> ${res.statusCode} ${data.slice(0, 200)}`));
+                    resolve(data);
+                });
+            });
+            req.on('timeout', () => req.destroy(new Error('wg-easy request timed out')));
+            req.on('error', reject);
+            if (payload) req.write(payload);
+            req.end();
+        });
+    }
+
+    async listClients() { return JSON.parse(await this.request('GET', '/api/wireguard/client')); }
+
+    async createClient(name) {
+        await this.request('POST', '/api/wireguard/client', { name });
+        const created = (await this.listClients()).find((c) => c.name === name);
+        if (!created) throw new Error('wg-easy created the client but it was not found by name');
+        return created;
+    }
+
+    setAddress(id, address) { return this.request('PUT', `/api/wireguard/client/${encodeURIComponent(id)}/address`, { address }); }
+    enable(id) { return this.request('POST', `/api/wireguard/client/${encodeURIComponent(id)}/enable`); }
+    disable(id) { return this.request('POST', `/api/wireguard/client/${encodeURIComponent(id)}/disable`); }
+    remove(id) { return this.request('DELETE', `/api/wireguard/client/${encodeURIComponent(id)}`); }
+    rawConfig(id) { return this.request('GET', `/api/wireguard/client/${encodeURIComponent(id)}/configuration`); }
+
+    // Per-peer live stats keyed by public key, from `wg show all dump`.
+    dump() {
+        return new Promise((resolve) => {
+            execFile('docker', ['exec', CONTAINER, 'wg', 'show', 'all', 'dump'], { timeout: 8000 }, (err, stdout) => {
+                const stats = {};
+                if (err) return resolve(stats);
+                const now = Math.floor(Date.now() / 1000);
+                for (const line of stdout.trim().split('\n')) {
+                    const p = line.split('\t');
+                    if (p.length < 9) continue; // interface line has fewer fields
+                    const hs = parseInt(p[5], 10) || 0;
+                    stats[p[1]] = {
+                        endpoint: p[3] === '(none)' ? '' : p[3],
+                        latestHandshake: hs * 1000,
+                        online: hs > 0 && now - hs <= 180,
+                        rx: parseInt(p[6], 10) || 0,
+                        tx: parseInt(p[7], 10) || 0,
+                    };
+                }
+                resolve(stats);
+            });
+        });
+    }
+
+    // Runs a shell script inside the container via stdin (keeps rules out of argv/ps).
+    execScript(script) {
+        return new Promise((resolve) => {
+            const child = spawn('docker', ['exec', '-i', CONTAINER, 'sh', '-s'], { stdio: ['pipe', 'pipe', 'pipe'] });
+            let out = '';
+            let err = '';
+            const timer = setTimeout(() => child.kill('SIGKILL'), 15000);
+            child.stdout.on('data', (c) => { out += c; });
+            child.stderr.on('data', (c) => { err += c; });
+            child.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out, err: e.message }); });
+            child.on('close', (code) => { clearTimeout(timer); resolve({ code, out, err }); });
+            child.stdin.end(script);
+        });
+    }
+}
+
+// Rewrites wg-easy's client config for a given tunnel variant.
+//   apps     -> only the homelab VIP (10.10.10.1) goes through the tunnel (split tunnel)
+//   internet -> everything goes through home (full tunnel / exit node)
+function buildClientConfig(raw, { variant, vip, dns }) {
+    const allowed = variant === 'internet' ? '0.0.0.0/0, ::/0' : `${vip}/32`;
+    const out = [];
+    for (const line of raw.trim().split('\n')) {
+        if (/^DNS\s*=/.test(line)) continue;
+        if (/^Address\s*=/.test(line)) {
+            out.push(line.replace(/\/\d+\s*$/, '/32'), `DNS = ${dns.join(', ')}`);
+        } else if (/^AllowedIPs\s*=/.test(line)) {
+            out.push(`AllowedIPs = ${allowed}`);
+        } else {
+            out.push(line);
+        }
+    }
+    return out.join('\n') + '\n';
+}
+
+module.exports = { WgEasy, buildClientConfig, readEnvFile };

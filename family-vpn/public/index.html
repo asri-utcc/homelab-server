@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Family VPN · บ้านเรา</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#2f81f7;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--r:14px}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.92);backdrop-filter:blur(8px);z-index:5}
+header h1{font-size:17px;margin:0;flex:1}
+main{max-width:980px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 12px}
+h3{font-size:14px;margin:14px 0 8px;color:var(--mut)}
+input,select,textarea{background:#0d1117;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;width:100%}
+button,.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+button.sec,.btn.sec{background:#21262d;border:1px solid var(--line);color:var(--fg)}
+button.bad{background:#da3633}
+button.ok{background:#238636}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:0 0 auto}
+.grow{flex:1 1 180px!important}
+.mut{color:var(--mut);font-size:13px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--mut)}
+.b-ok{color:var(--ok);border-color:#238636}.b-warn{color:var(--warn);border-color:#9e6a03}.b-bad{color:var(--bad);border-color:#da3633}.b-acc{color:#79c0ff;border-color:#1f6feb}
+.dev{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.dev .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.dev .name{font-weight:700;font-size:16px}
+.tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.tabs button{background:#21262d;border:1px solid var(--line);color:var(--fg)}
+.tabs button.on{background:var(--acc);border-color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600}
+.scroll{overflow-x:auto}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.app{display:block;padding:14px;border:1px solid var(--line);border-radius:12px;color:var(--fg);text-decoration:none;background:#0d1117}
+.app b{display:block;font-size:22px;margin-bottom:4px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+.modal.on{display:flex}
+.modal .box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;max-width:440px;width:100%;max-height:92vh;overflow:auto;text-align:center}
+.qr{background:#fff;border-radius:12px;padding:8px;display:inline-block}
+.qr svg{width:300px;height:300px;max-width:72vw;max-height:72vw;display:block}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#21262d;border:1px solid var(--line);padding:10px 16px;border-radius:12px;display:none;z-index:30;max-width:90vw}
+ol{padding-left:20px;margin:6px 0}
+a{color:#79c0ff}
+.btn{color:#fff}
+code{background:#21262d;padding:1px 6px;border-radius:6px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>🛡️ Family VPN · บ้านเรา</h1><span id="who" class="mut"></span><button id="logout" class="sec hide">ออก</button></header>
+<main id="app"><div class="card">กำลังโหลด…</div></main>
+
+<div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const BASE = location.pathname.startsWith('/vpn') ? '/vpn/' : '/';
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KIND = { phone: '📱 มือถือ', pc: '💻 คอม', tablet: '📟 แท็บเล็ต', iot: '📡 IoT', other: '🔌 อื่นๆ' };
+const bytes = (n) => { if (!n) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return (n / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]; };
+const ago = (t) => { if (!t) return 'ยังไม่เคยต่อ'; const s = Math.round((Date.now() - t) / 1000); if (s < 60) return s + ' วิที่แล้ว'; if (s < 3600) return Math.round(s / 60) + ' นาทีที่แล้ว'; if (s < 86400) return Math.round(s / 3600) + ' ชม.ที่แล้ว'; return Math.round(s / 86400) + ' วันที่แล้ว'; };
+const date = (t) => t ? new Date(t).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
+const until = (v) => v === 'forever' ? 'ถาวร' : v ? 'ถึง ' + date(v) : '';
+
+const params = new URLSearchParams(location.search);
+if (params.get('invite')) sessionStorage.setItem('fv_invite', params.get('invite'));
+const invite = () => sessionStorage.getItem('fv_invite') || '';
+
+let ME = null;
+let ADMIN = null;
+let tab = location.hash === '#admin' ? 'admin' : 'me';
+
+function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.display = 'none'; }, ms); }
+
+async function api(path, opts = {}) {
+  const init = { method: opts.method || 'GET', headers: { 'X-FV': '1' }, credentials: 'same-origin' };
+  if (opts.body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+  const r = await fetch(BASE + path.replace(/^\//, ''), init);
+  const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+  if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+  return j;
+}
+
+async function act(btn, fn, okMsg) {
+  if (btn) btn.disabled = true;
+  try { await fn(); if (okMsg) toast(okMsg); await load(); } catch (e) { toast('❌ ' + e.message, 5000); } finally { if (btn) btn.disabled = false; }
+}
+
+function modal(html) { $('#modalBox').innerHTML = html + '<div style="margin-top:14px"><button class="sec" data-close>ปิด</button></div>'; $('#modal').classList.add('on'); }
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' || e.target.hasAttribute('data-close')) $('#modal').classList.remove('on'); });
+
+// ── login ─────────────────────────────────────────────────────────────────
+async function renderLogin() {
+  const info = await api('api/info').catch(() => ({}));
+  $('#who').textContent = ''; $('#logout').classList.add('hide');
+  $('#app').innerHTML = `
+  <div class="card" style="max-width:460px;margin:30px auto">
+    <h2>เข้าสู่ระบบ VPN ของบ้าน</h2>
+    ${invite() ? '<p class="badge b-ok">🎟️ มีคำเชิญ — เข้าระบบแล้วได้สิทธิ์ทันที ไม่ต้องรออนุมัติ</p>' : '<p class="mut">ครั้งแรกต้องรอแอดมินอนุมัติก่อนนะ</p>'}
+    ${info.googleEnabled ? `<a class="btn" style="width:100%;justify-content:center;margin-bottom:14px" href="${BASE}auth/google/start?invite=${encodeURIComponent(invite())}">🔵 เข้าด้วยบัญชี Google</a><div class="mut" style="text-align:center;margin-bottom:10px">หรือใช้อีเมลอะไรก็ได้</div>` : ''}
+    <div id="step1">
+      <input id="email" type="email" placeholder="อีเมลของคุณ" autocomplete="email" inputmode="email">
+      <button id="send" style="width:100%;justify-content:center;margin-top:10px">ส่งรหัสไปที่อีเมล</button>
+    </div>
+    <div id="step2" class="hide">
+      <p class="mut">ส่งรหัส 6 หลักไปที่ <b id="sentTo"></b> แล้ว (ดูในกล่องจดหมายขยะด้วย)</p>
+      <input id="code" inputmode="numeric" maxlength="6" placeholder="รหัส 6 หลัก" autocomplete="one-time-code" style="font-size:22px;letter-spacing:6px;text-align:center">
+      <input id="name" placeholder="ชื่อที่ให้คนในบ้านเห็น (เช่น ป้าแดง)" style="margin-top:8px">
+      <button id="verify" style="width:100%;justify-content:center;margin-top:10px">เข้าสู่ระบบ</button>
+      <button id="back" class="sec" style="width:100%;justify-content:center;margin-top:8px">เปลี่ยนอีเมล</button>
+    </div>
+  </div>`;
+  $('#send').onclick = async () => {
+    const email = $('#email').value.trim();
+    $('#send').disabled = true;
+    try { await api('api/auth/email/start', { method: 'POST', body: { email } }); $('#sentTo').textContent = email; $('#step1').classList.add('hide'); $('#step2').classList.remove('hide'); $('#code').focus(); }
+    catch (e) { toast('❌ ' + e.message, 5000); } finally { $('#send').disabled = false; }
+  };
+  $('#email').onkeydown = (e) => { if (e.key === 'Enter') $('#send').click(); };
+  $('#code').onkeydown = (e) => { if (e.key === 'Enter') $('#verify').click(); };
+  $('#back').onclick = () => { $('#step2').classList.add('hide'); $('#step1').classList.remove('hide'); };
+  $('#verify').onclick = async () => {
+    const vb = $('#verify');
+    vb.disabled = true;
+    try { await api('api/auth/email/verify', { method: 'POST', body: { email: $('#sentTo').textContent, code: $('#code').value, name: $('#name').value, invite: invite() } }); sessionStorage.removeItem('fv_invite'); await load(); }
+    catch (e) { toast('❌ ' + e.message, 5000); } finally { vb.disabled = false; }
+  };
+}
+
+// ── member view ───────────────────────────────────────────────────────────
+function devCard(d) {
+  const st = !d.allowed ? `<span class="badge b-bad">⛔ ${esc({ 'device-expired': 'หมดอายุ', 'device-disabled': 'ถูกปิด', 'user-not-active': 'บัญชีถูกระงับ' }[d.blocked] || d.blocked)}</span>`
+    : d.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">○ ${esc(ago(d.latestHandshake))}</span>`;
+  const prof = ME.profiles[d.profile] ? ME.profiles[d.profile].label : d.profile;
+  const net = d.internet ? `<span class="badge b-acc">🌐 ออกเน็ตผ่านบ้าน ${esc(until(d.internetUntil))}</span>` : '';
+  const pend = ME.requests.find((r) => r.type === 'internet' && r.deviceId === d.id && r.status === 'pending');
+  return `<div class="dev">
+    <div class="top"><div><div class="name">${esc(KIND[d.kind] || '')} ${esc(d.name)}</div>
+      <div class="mut">${esc(d.address)} · ${esc(d.dnsName)} · ใช้ไป ↓${bytes(d.tx)} ↑${bytes(d.rx)} · หมดอายุ ${esc(date(d.expiresAt))}</div></div>
+      <div class="row">${st} <span class="badge">${esc(prof)}</span> ${net}</div></div>
+    <div class="row" style="margin-top:10px">
+      ${d.allowed ? `<button data-qr="${d.id}" data-v="apps">📷 QR บ้าน-แอป</button><a class="btn sec" href="${BASE}api/devices/${d.id}/config?variant=apps">⬇️ .conf</a>` : ''}
+      ${d.allowed && d.internet ? `<button data-qr="${d.id}" data-v="internet">📷 QR บ้าน-ออกเน็ต</button><a class="btn sec" href="${BASE}api/devices/${d.id}/config?variant=internet">⬇️ .conf ออกเน็ต</a>` : ''}
+      ${d.allowed && !d.internet && d.profile !== 'iot' ? (pend ? '<span class="badge b-warn">⏳ รออนุมัติออกเน็ต</span>' : `<button class="sec" data-net="${d.id}">🌐 ขอออกเน็ตผ่านบ้าน</button>`) : ''}
+      ${d.blocked === 'device-expired' || (d.expiresAt - Date.now() < 14 * 864e5) ? `<button class="sec" data-renew="${d.id}">🔄 ต่ออายุ</button>` : ''}
+      <button class="sec" data-del="${d.id}">🗑️ ลบ</button>
+    </div></div>`;
+}
+
+function renderMember() {
+  const u = ME.user;
+  if (u.status !== 'active') {
+    return `<div class="card"><h2>${u.status === 'pending' ? '⏳ รอแอดมินอนุมัติ' : '⛔ บัญชีถูกระงับ'}</h2>
+      <p>${u.status === 'pending' ? 'ส่งคำขอให้แอดมินแล้ว พออนุมัติจะมีอีเมลแจ้ง แล้วกลับมาหน้านี้เพื่อเพิ่มเครื่อง' : 'ติดต่อแอดมินของบ้าน'}</p>
+      <button class="sec" onclick="load()">🔄 เช็กอีกครั้ง</button></div>`;
+  }
+  const svcs = ME.services.map((s) => {
+    const has = (u.extraPorts || []).includes(s.port);
+    const pend = ME.requests.find((r) => r.type === 'service' && r.serviceId === s.id && r.status === 'pending');
+    return `<div class="row" style="margin-bottom:8px"><div class="grow"><b>${esc(s.name)}</b><div class="mut">${esc(s.desc || '')}</div></div>
+      ${has ? `<a class="btn sec" href="${esc(s.url)}" target="_blank" rel="noopener">เปิด</a>` : pend ? '<span class="badge b-warn">⏳ รออนุมัติ</span>' : `<button class="sec" data-svc="${esc(s.id)}">ขอสิทธิ์</button>`}</div>`;
+  }).join('');
+  return `
+  <div class="card"><h2>📱 เครื่องของฉัน (${ME.devices.length}/${u.deviceLimit || '-'})</h2>
+    ${ME.devices.map(devCard).join('') || '<p class="mut">ยังไม่มีเครื่อง เพิ่มด้านล่างได้เลย</p>'}
+    <h3>➕ เพิ่มเครื่อง</h3>
+    <div class="row"><input id="dname" class="grow" placeholder="ชื่อเครื่อง เช่น มือถือป้าแดง"><select id="dkind" style="width:auto">
+      ${Object.entries(KIND).filter(([k]) => k !== 'iot' || ME.isAdmin).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <button id="addDev">เพิ่ม</button></div>
+  </div>
+  <div class="card"><h2>🏠 แอปในบ้าน</h2>
+    <p class="mut">ต้องเปิด VPN (tunnel บ้าน-แอป) ก่อนถึงจะกดเข้าได้</p>
+    <div class="apps">${ME.apps.map((a) => `<a class="app" href="${esc(a.url)}" target="_blank" rel="noopener"><b>${esc(a.icon || '🔗')}</b>${esc(a.name)}<div class="mut">${esc(a.desc || '')}</div></a>`).join('') || '<span class="mut">ยังไม่มีแอป</span>'}</div>
+    <p class="mut">ถ้าเปิดไม่ขึ้น ลองพิมพ์ <code>http://${esc(ME.vip)}/</code> ตามด้วยชื่อแอปแทน</p>
+  </div>
+  ${svcs ? `<div class="card"><h2>🧩 ขอสิทธิ์เพิ่ม</h2>${svcs}</div>` : ''}
+  <div class="card"><h2>📖 วิธีติดตั้ง</h2><ol>
+    <li>ลงแอป <b>WireGuard</b>: <a href="https://play.google.com/store/apps/details?id=com.wireguard.android" target="_blank" rel="noopener">Android</a> · <a href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">iPhone/iPad</a> · <a href="https://www.wireguard.com/install/" target="_blank" rel="noopener">Windows/Mac</a></li>
+    <li>กด <b>📷 QR บ้าน-แอป</b> แล้วในแอป WireGuard กด <b>+</b> → <b>สแกนจาก QR code</b> ตั้งชื่อว่า <code>บ้าน-แอป</code> (คอมให้ดาวน์โหลด .conf แล้ว Import)</li>
+    <li>เปิดสวิตช์ tunnel แล้วกดแอปในบ้านด้านบนได้เลย เน็ตอื่นยังออกทางเน็ตของตัวเองตามปกติ</li>
+    <li>ถ้าได้รับอนุมัติออกเน็ตผ่านบ้าน จะมี QR <b>บ้าน-ออกเน็ต</b> เพิ่ม ให้สแกนเป็นอีก tunnel แล้วเปิดตัวนั้นแทนเวลาต้องการ</li>
+  </ol></div>
+  <div class="card"><h2>🧾 คำขอของฉัน</h2>${ME.requests.length ? `<div class="scroll"><table><tr><th>เมื่อ</th><th>เรื่อง</th><th>สถานะ</th><th></th></tr>${ME.requests.map((r) => `<tr><td>${esc(date(r.createdAt))}</td><td>${esc(reqLabel(r))}</td><td>${statusBadge(r.status)}</td><td>${r.status === 'pending' && r.type !== 'user' ? `<button class="sec" data-cancel="${r.id}">ยกเลิก</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="mut">ยังไม่มีคำขอ</p>'}</div>`;
+}
+
+function reqLabel(r) {
+  if (r.type === 'user') return '👤 ขอเข้าวง';
+  if (r.type === 'internet') return `🌐 ออกเน็ต · ${r.deviceName || ''} (${r.days ? r.days + ' วัน' : 'ถาวร'})`;
+  return `🧩 ${r.serviceName || r.serviceId}`;
+}
+function statusBadge(s) { return `<span class="badge ${{ approved: 'b-ok', pending: 'b-warn', denied: 'b-bad', active: 'b-ok', suspended: 'b-bad' }[s] || ''}">${esc({ approved: 'อนุมัติ', pending: 'รอ', denied: 'ไม่อนุมัติ', cancelled: 'ยกเลิก', active: 'ใช้งาน', suspended: 'ระงับ', expired: 'หมดอายุ', disabled: 'ปิด' }[s] || s)}</span>`; }
+
+function bindMember() {
+  const add = $('#addDev');
+  if (add) add.onclick = () => act(add, () => api('api/devices', { method: 'POST', body: { name: $('#dname').value, kind: $('#dkind').value } }), '✅ เพิ่มเครื่องแล้ว กด QR เพื่อสแกน');
+  document.querySelectorAll('[data-qr]').forEach((b) => b.onclick = async () => {
+    const v = b.dataset.v;
+    try {
+      const r = await fetch(`${BASE}api/devices/${b.dataset.qr}/qr?variant=${v}`, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error((await r.json()).error);
+      modal(`<h2>${v === 'internet' ? '🌐 บ้าน-ออกเน็ต' : '🏠 บ้าน-แอป'}</h2><div class="qr">${await r.text()}</div><p class="mut">สแกนด้วยแอป WireGuard · อย่าแชร์ QR นี้ให้คนอื่น (เป็นกุญแจของเครื่องนี้)</p>`);
+    } catch (e) { toast('❌ ' + e.message, 5000); }
+  });
+  document.querySelectorAll('[data-net]').forEach((b) => b.onclick = () => {
+    modal(`<h2>🌐 ขอออกเน็ตผ่านบ้าน</h2><p class="mut">เช่น ไปต่างประเทศ/ใช้ WiFi สาธารณะ อยากให้เน็ตวิ่งผ่านบ้าน</p>
+      <select id="ndays"><option value="1">1 วัน</option><option value="3">3 วัน</option><option value="7" selected>7 วัน</option><option value="30">30 วัน</option><option value="0">ถาวร</option></select>
+      <textarea id="nreason" rows="3" placeholder="เหตุผล" style="margin-top:8px"></textarea>
+      <button id="nsend" style="margin-top:10px">ส่งคำขอ</button>`);
+    $('#nsend').onclick = () => act($('#nsend'), () => api('api/requests', { method: 'POST', body: { type: 'internet', deviceId: b.dataset.net, days: Number($('#ndays').value), reason: $('#nreason').value } }).then(() => $('#modal').classList.remove('on')), '✅ ส่งคำขอแล้ว รอแอดมินอนุมัติ');
+  });
+  document.querySelectorAll('[data-svc]').forEach((b) => b.onclick = () => act(b, () => api('api/requests', { method: 'POST', body: { type: 'service', serviceId: b.dataset.svc } }), '✅ ส่งคำขอแล้ว'));
+  document.querySelectorAll('[data-renew]').forEach((b) => b.onclick = () => act(b, () => api(`api/devices/${b.dataset.renew}/renew`, { method: 'POST', body: {} }), '✅ ต่ออายุแล้ว'));
+  document.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { if (confirm('ลบเครื่องนี้? QR เดิมจะใช้ไม่ได้อีก')) act(b, () => api(`api/devices/${b.dataset.del}`, { method: 'DELETE' }), '🗑️ ลบแล้ว'); });
+  document.querySelectorAll('[data-cancel]').forEach((b) => b.onclick = () => act(b, () => api(`api/requests/${b.dataset.cancel}/cancel`, { method: 'POST', body: {} }), 'ยกเลิกแล้ว'));
+}
+
+// ── admin view ────────────────────────────────────────────────────────────
+function renderAdmin() {
+  const A = ADMIN;
+  const pending = A.requests.filter((r) => r.status === 'pending');
+  const userName = (e) => (A.users.find((x) => x.email === e) || {}).name || e;
+  const profOpts = (cur) => Object.entries(ME.profiles).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
+  return `
+  <div class="card"><h2>🩺 สถานะระบบ</h2><div class="row">
+    <span class="badge ${A.firewall.ok ? 'b-ok' : 'b-bad'}">🧱 Firewall ${A.firewall.ok ? 'OK' : 'FAIL'} · ${esc(ago(A.firewall.at))}</span>
+    <span class="badge ${A.dns.listening ? 'b-ok' : 'b-bad'}">🧭 DNS ${A.dns.listening ? 'OK' : 'DOWN'} · local ${A.dns.local} / fwd ${A.dns.forwarded} / fail ${A.dns.failed}</span>
+    <span class="badge">Endpoint ${esc(A.server.endpoint)}:51820/udp</span>
+    <span class="badge">วง family ${esc(A.server.familyCidr)}</span>
+    <span class="badge ${A.server.googleEnabled ? 'b-ok' : ''}">Google login ${A.server.googleEnabled ? 'เปิด' : 'ปิด'}</span>
+    <button class="sec" id="recon">🔁 Sync ตอนนี้</button></div>
+    ${A.firewall.error ? `<p class="b-bad">${esc(A.firewall.error)}</p>` : ''}
+    ${A.server.googleEnabled ? '' : `<p class="mut">เปิด Google login: สร้าง OAuth Client (Web) แล้วใส่ redirect URI <code>${esc(A.server.googleRedirect)}</code></p>`}
+  </div>
+  <div class="card"><h2>🔔 รออนุมัติ (${pending.length})</h2>
+    ${pending.map((r) => `<div class="dev"><div class="top"><div><b>${esc(reqLabel(r))}</b><div class="mut">${esc(userName(r.email))} &lt;${esc(r.email)}&gt; · ${esc(date(r.createdAt))}</div>${r.reason ? `<div>💬 ${esc(r.reason)}</div>` : ''}</div>
+      <div class="row">${r.type === 'internet' ? `<select data-days="${r.id}" style="width:auto">${[1, 3, 7, 30, 0].map((d) => `<option value="${d}" ${d === r.days ? 'selected' : ''}>${d ? d + ' วัน' : 'ถาวร'}</option>`).join('')}</select>` : ''}
+      <button class="ok" data-approve="${r.id}">✅ อนุมัติ</button><button class="bad" data-deny="${r.id}">✖ ไม่อนุมัติ</button></div></div></div>`).join('') || '<p class="mut">ไม่มีคำขอค้าง</p>'}
+  </div>
+  <div class="card"><h2>👥 สมาชิก (${A.users.length})</h2><div class="scroll"><table>
+    <tr><th>ชื่อ / อีเมล</th><th>สถานะ</th><th>บทบาท</th><th>เครื่อง</th><th>พอร์ตเพิ่ม</th><th></th></tr>
+    ${A.users.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="mut">${esc(x.email)} · ${esc(x.via || '')} · ล่าสุด ${esc(ago(x.lastLoginAt))}</div></td>
+      <td>${statusBadge(x.status)}</td><td>${esc(x.role)}</td><td>${x.devices}/${x.deviceLimit}</td><td>${esc((x.extraPorts || []).join(', ') || '-')}</td>
+      <td class="row">${x.status !== 'active' ? `<button class="ok" data-ustat="${esc(x.email)}" data-v="active">เปิด</button>` : `<button class="sec" data-ustat="${esc(x.email)}" data-v="suspended">ระงับ</button>`}
+      <button class="sec" data-uedit="${esc(x.email)}">แก้</button><button class="bad" data-udel="${esc(x.email)}">ลบ</button></td></tr>`).join('')}
+  </table></div></div>
+  <div class="card"><h2>🖥️ เครื่องในวง family (${A.devices.length})</h2><div class="scroll"><table>
+    <tr><th>เครื่อง</th><th>เจ้าของ</th><th>สถานะ</th><th>โปรไฟล์</th><th>ออกเน็ต</th><th>ใช้งาน</th><th></th></tr>
+    ${A.devices.map((d) => `<tr><td><b>${esc(KIND[d.kind] || '')} ${esc(d.name)}</b><div class="mut">${esc(d.address)} · ${esc(d.dnsName)}<br>หมดอายุ ${esc(date(d.expiresAt))}</div></td>
+      <td>${esc(userName(d.owner))}</td>
+      <td>${d.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">${esc(ago(d.latestHandshake))}</span>`}<br>${statusBadge(d.status)}${d.blocked ? `<div class="mut">${esc(d.blocked)}</div>` : ''}</td>
+      <td><select data-prof="${d.id}" style="width:auto">${profOpts(d.profile)}</select></td>
+      <td><select data-inet="${d.id}" style="width:auto"><option value="-1" ${!d.internetUntil ? 'selected' : ''}>ปิด</option><option value="1">1 วัน</option><option value="7">7 วัน</option><option value="30">30 วัน</option><option value="0" ${d.internetUntil === 'forever' ? 'selected' : ''}>ถาวร</option>${typeof d.internetUntil === 'number' ? `<option selected>${esc(until(d.internetUntil))}</option>` : ''}</select></td>
+      <td class="mut">↓${bytes(d.tx)} ↑${bytes(d.rx)}<br>${esc(d.endpoint || '')}</td>
+      <td class="row">${d.status === 'disabled' ? `<button class="ok" data-dstat="${d.id}" data-v="active">เปิด</button>` : `<button class="sec" data-dstat="${d.id}" data-v="disabled">ปิด</button>`}
+      <button class="sec" data-dext="${d.id}">+180 วัน</button>${d.allowed ? `<button class="sec" data-qr="${d.id}" data-v="apps">QR</button>` : ''}<button class="bad" data-ddel="${d.id}">ลบ</button></td></tr>`).join('')}
+  </table></div></div>
+  <div class="card"><h2>🎟️ ลิงก์เชิญ</h2>
+    <div class="row"><input id="iemail" class="grow" placeholder="ล็อกอีเมล (เว้นว่าง = ใครก็ใช้ได้)"><select id="idays" style="width:auto"><option value="1">1 วัน</option><option value="7" selected>7 วัน</option><option value="30">30 วัน</option></select>
+      <select id="iuses" style="width:auto"><option value="1">ใช้ได้ 1 คน</option><option value="5">5 คน</option><option value="20">20 คน</option></select>
+      <label class="row mut"><input type="checkbox" id="isend" style="width:auto"> ส่งอีเมลเชิญ</label><button id="inew">สร้างลิงก์</button></div>
+    <div class="scroll" style="margin-top:10px"><table><tr><th>ลิงก์</th><th>สำหรับ</th><th>ใช้แล้ว</th><th>หมดอายุ</th><th></th></tr>
+      ${A.invites.map((i) => `<tr><td><code style="word-break:break-all">${esc(i.link)}</code></td><td>${esc(i.email || 'ทุกคน')}</td><td>${i.used}/${i.maxUses}</td><td>${i.revoked ? 'ยกเลิกแล้ว' : esc(date(i.expiresAt))}</td><td>${!i.revoked ? `<button class="sec" data-copy="${esc(i.link)}">คัดลอก</button><button class="bad" data-irev="${esc(i.code)}">ยกเลิก</button>` : ''}</td></tr>`).join('')}
+    </table></div></div>
+  <div class="card"><h2>🔑 Peer เดิม (นอกระบบ family — จัดการใน lab-dashboard)</h2><div class="scroll"><table>
+    <tr><th>ชื่อ</th><th>IP</th><th>สถานะ</th><th>ใช้งาน</th></tr>
+    ${A.legacy.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.address)}</td><td>${c.enabled ? (c.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">${esc(ago(c.latestHandshake))}</span>`) : '<span class="badge b-bad">ปิด</span>'}</td><td class="mut">↓${bytes(c.tx)} ↑${bytes(c.rx)} ${esc(c.endpoint)}</td></tr>`).join('')}
+  </table></div></div>
+  <div class="card"><h2>📜 Audit log</h2><div class="scroll" style="max-height:420px;overflow:auto"><table>
+    ${A.audit.map((a) => `<tr><td class="mut" style="white-space:nowrap">${esc(date(a.t))}</td><td>${esc(a.who)}</td><td><b>${esc(a.action)}</b></td><td class="mut">${esc(JSON.stringify(a.detail))}</td></tr>`).join('')}
+  </table></div></div>`;
+}
+
+function bindAdmin() {
+  const post = (path, body, msg, btn) => act(btn, () => api(path, { method: 'POST', body }), msg);
+  $('#recon').onclick = () => post('api/admin/reconcile', {}, '🔁 sync แล้ว', $('#recon'));
+  document.querySelectorAll('[data-approve]').forEach((b) => b.onclick = () => { const s = document.querySelector(`[data-days="${b.dataset.approve}"]`); post(`api/admin/requests/${b.dataset.approve}/decide`, { approve: true, days: s ? Number(s.value) : undefined }, '✅ อนุมัติแล้ว', b); });
+  document.querySelectorAll('[data-deny]').forEach((b) => b.onclick = () => { const note = prompt('เหตุผล (ส่งให้ผู้ขอ)', '') ; if (note !== null) post(`api/admin/requests/${b.dataset.deny}/decide`, { approve: false, note }, 'ปฏิเสธแล้ว', b); });
+  document.querySelectorAll('[data-ustat]').forEach((b) => b.onclick = () => post(`api/admin/users/${encodeURIComponent(b.dataset.ustat)}`, { status: b.dataset.v }, 'อัปเดตแล้ว', b));
+  document.querySelectorAll('[data-udel]').forEach((b) => b.onclick = () => { if (confirm(`ลบ ${b.dataset.udel} และทุกเครื่องของเขา?`)) act(b, () => api(`api/admin/users/${encodeURIComponent(b.dataset.udel)}`, { method: 'DELETE' }), 'ลบแล้ว'); });
+  document.querySelectorAll('[data-uedit]').forEach((b) => b.onclick = () => {
+    const x = ADMIN.users.find((y) => y.email === b.dataset.uedit);
+    modal(`<h2>แก้ ${esc(x.name)}</h2><div style="text-align:left">
+      <label class="mut">ชื่อ</label><input id="ename" value="${esc(x.name)}">
+      <label class="mut">บทบาท</label><select id="erole"><option value="member" ${x.role === 'member' ? 'selected' : ''}>member</option><option value="admin" ${x.role === 'admin' ? 'selected' : ''}>admin</option></select>
+      <label class="mut">จำนวนเครื่องสูงสุด</label><input id="elimit" type="number" min="0" max="50" value="${x.deviceLimit}">
+      <label class="mut">พอร์ตบนเครื่อง homelab ที่ให้เพิ่ม (คั่นด้วย ,) เช่น 8123</label><input id="eports" value="${esc((x.extraPorts || []).join(','))}">
+      <button id="esave" style="margin-top:12px">บันทึก</button></div>`);
+    $('#esave').onclick = () => post(`api/admin/users/${encodeURIComponent(x.email)}`, { name: $('#ename').value, role: $('#erole').value, deviceLimit: Number($('#elimit').value), extraPorts: $('#eports').value.split(',').map((s) => s.trim()).filter(Boolean).map(Number) }, 'บันทึกแล้ว', $('#esave')).then(() => $('#modal').classList.remove('on'));
+  });
+  document.querySelectorAll('[data-prof]').forEach((s) => s.onchange = () => post(`api/admin/devices/${s.dataset.prof}`, { profile: s.value }, 'เปลี่ยนโปรไฟล์แล้ว'));
+  document.querySelectorAll('[data-inet]').forEach((s) => s.onchange = () => { if (!/^-?\d+$/.test(s.value)) return; post(`api/admin/devices/${s.dataset.inet}`, { internetDays: Number(s.value) }, 'อัปเดตสิทธิ์ออกเน็ตแล้ว'); });
+  document.querySelectorAll('[data-dstat]').forEach((b) => b.onclick = () => post(`api/admin/devices/${b.dataset.dstat}`, { status: b.dataset.v }, 'อัปเดตแล้ว', b));
+  document.querySelectorAll('[data-dext]').forEach((b) => b.onclick = () => post(`api/admin/devices/${b.dataset.dext}`, { extendDays: 180 }, 'ต่ออายุแล้ว', b));
+  document.querySelectorAll('[data-ddel]').forEach((b) => b.onclick = () => { if (confirm('ลบเครื่องนี้?')) act(b, () => api(`api/devices/${b.dataset.ddel}`, { method: 'DELETE' }), 'ลบแล้ว'); });
+  document.querySelectorAll('[data-irev]').forEach((b) => b.onclick = () => act(b, () => api(`api/admin/invites/${b.dataset.irev}`, { method: 'DELETE' }), 'ยกเลิกลิงก์แล้ว'));
+  document.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('📋 คัดลอกแล้ว')));
+  $('#inew').onclick = () => act($('#inew'), async () => {
+    const r = await api('api/admin/invites', { method: 'POST', body: { email: $('#iemail').value, days: Number($('#idays').value), maxUses: Number($('#iuses').value), sendEmail: $('#isend').checked } });
+    await navigator.clipboard.writeText(r.link).catch(() => {});
+    toast('🎟️ สร้างแล้ว (คัดลอกลิงก์ให้แล้ว)');
+  });
+}
+
+// ── shell ─────────────────────────────────────────────────────────────────
+async function load() {
+  try { ME = await api('api/me'); } catch (e) { if (e.status === 401) return renderLogin(); $('#app').innerHTML = `<div class="card">❌ ${esc(e.message)}</div>`; return; }
+  $('#who').textContent = ME.user.name; $('#logout').classList.remove('hide');
+  if (ME.isAdmin) { try { ADMIN = await api('api/admin/overview'); } catch (e) { ADMIN = null; toast('admin: ' + e.message); } }
+  if (!ME.isAdmin) tab = 'me';
+  const pend = ADMIN ? ADMIN.requests.filter((r) => r.status === 'pending').length : 0;
+  const tabs = ME.isAdmin ? `<div class="tabs"><button data-tab="me" class="${tab === 'me' ? 'on' : ''}">📱 ของฉัน</button><button data-tab="admin" class="${tab === 'admin' ? 'on' : ''}">🛠️ แอดมิน${pend ? ` (${pend})` : ''}</button></div>` : '';
+  $('#app').innerHTML = tabs + (tab === 'admin' && ADMIN ? renderAdmin() : renderMember());
+  document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', tab === 'admin' ? '#admin' : '#'); load(); });
+  bindMember();
+  if (tab === 'admin' && ADMIN) bindAdmin();
+}
+$('#logout').onclick = async () => { await api('api/auth/logout', { method: 'POST', body: {} }).catch(() => {}); ME = null; renderLogin(); };
+load();
+setInterval(() => { if (ME && !$('#modal').classList.contains('on') && document.visibilityState === 'visible' && !document.activeElement.matches('input,select,textarea')) load(); }, 30000);
+</script>
+</body>
+</html>

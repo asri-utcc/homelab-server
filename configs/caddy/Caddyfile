@@ -48,6 +48,11 @@ import /etc/caddy/auth.caddy
 		reverse_proxy host.docker.internal:8098
 	}
 
+	redir /vpn /vpn/
+	handle /vpn/* {
+		reverse_proxy host.docker.internal:8112
+	}
+
 	redir /iot /iot/
 	handle_path /iot/* {
 		reverse_proxy host.docker.internal:8095

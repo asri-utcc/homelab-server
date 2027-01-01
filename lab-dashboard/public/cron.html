@@ -151,6 +151,9 @@
     .mode-ai { color: var(--purple); background: rgba(192,132,252,0.12); border-color: rgba(192,132,252,0.3); }
     .mode-script_ai { color: var(--green); background: rgba(52,211,153,0.12); border-color: rgba(52,211,153,0.3); }
     .badge-sys { color: var(--amber); background: rgba(251,191,36,.08); border-color: rgba(251,191,36,.28); }
+    .job-head.no-switch { grid-template-columns: 34px minmax(0,1fr) auto; }
+    .badge-call { color: var(--green); background: rgba(52,211,153,.1); border-color: rgba(52,211,153,.3); }
+    .job-msg { font-size: 12.5px; color: #cbd5e1; white-space: pre-wrap; word-break: break-word; margin: 10px 0; background: rgba(0,0,0,0.35); padding: 9px 10px; border-radius: 8px; max-height: 180px; overflow-y: auto; }
     .job-next { text-align: right; min-width: 92px; }
     .next-rel { font-size: 12.5px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
     .next-abs { font-size: 11px; color: var(--muted); margin-top: 2px; }
@@ -283,6 +286,7 @@
           <option value="all">ทุกแหล่ง</option>
           <option value="managed">สร้างจากหน้านี้</option>
           <option value="system">Crontab ระบบเดิม</option>
+          <option value="call">นัดโทรปลุก (AI Call)</option>
         </select>
         <select class="sel" id="f-sort" aria-label="เรียงลำดับ">
           <option value="next">เรียง: รันถัดไปเร็วสุด</option>
@@ -421,6 +425,7 @@
 
     /* ══ categories (auto-detected from id + name + command) ═════════════ */
     const CATS = [
+      { id: 'call',    icon: '📞', label: 'นัดโทรปลุก' },
       { id: 'content', icon: '🎬', label: 'คลิป & คอนเทนต์',  re: /clip|youtube|news/i },
       { id: 'life',    icon: '🧠', label: 'Life OS',            re: /lifeos|life-os/i },
       { id: 'ai',      icon: '🤖', label: 'AI & โควตา',         re: /gemini|quota/i },
@@ -565,6 +570,25 @@
     }
     const MODE_LABEL = { script: '🖥️ Script', ai: '🤖 AI', script_ai: '⚡ Script + AI' };
 
+    /* ══ นัดโทรปลุก (AI Call · /api/voice/schedules) — แสดงเป็นหมวดเดียวกับงาน cron ═══ */
+    const REPEAT_LABEL = { once: 'ครั้งเดียว', daily: 'ทุกวัน', weekdays: 'จันทร์–ศุกร์', weekends: 'เสาร์–อาทิตย์' };
+    function callToJob(s) {
+      return {
+        kind: 'call', id: 'call:' + s.id, callId: s.id, name: s.title || 'นัดโทรปลุก',
+        enabled: !!s.enabled, managed: false, schedule: '', message: s.message || '',
+        repeat: s.repeat || 'once', timeHHMM: s.timeHHMM || '', runAt: s.runAt, runAtThai: s.runAtThai || '',
+        lastRunAt: s.lastTriggeredAt || 0, triggerCount: s.triggerCount || 0
+      };
+    }
+    function humanCall(j) {
+      const rep = REPEAT_LABEL[j.repeat] || j.repeat;
+      if (j.repeat === 'once') {
+        const d = j.runAt ? new Date(j.runAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+        return `${rep} · ${d} ${j.timeHHMM} น.`.replace(/\s+/g, ' ').trim();
+      }
+      return `${rep} ${j.timeHHMM} น.`;
+    }
+
     /* ══ state ═══════════════════════════════════════════════════════════ */
     const store = (() => { try { return JSON.parse(localStorage.getItem('cronui.v1') || '{}'); } catch (_) { return {}; } })();
     const state = {
@@ -580,6 +604,15 @@
 
     function buildView(jobs) {
       return jobs.map((j) => {
+        if (j.kind === 'call') {
+          const human = humanCall(j);
+          return {
+            j, id: j.id, title: j.name, cat: 'call', human, mode: 'call', cmd: j.message,
+            next: j.enabled && j.runAt ? new Date(j.runAt) : null,
+            hay: [j.name, j.message, human, REPEAT_LABEL[j.repeat] || '', j.timeHHMM, CAT_BY_ID.call.label, 'โทรปลุก โทรเตือน นัด ปลุก ai call เตือน']
+              .join(' \n ').toLowerCase()
+          };
+        }
         const cmd = j.rawCommand || j.command || '';
         const cat = classify(`${j.id} ${j.name} ${cmd}`);
         const title = prettyName(j);
@@ -609,8 +642,10 @@
       return state.view.filter((m) => {
         if (state.status === 'on' && !m.j.enabled) return false;
         if (state.status === 'off' && m.j.enabled) return false;
+        const isCall = m.j.kind === 'call';
         if (state.source === 'managed' && !m.j.managed) return false;
-        if (state.source === 'system' && m.j.managed) return false;
+        if (state.source === 'system' && (m.j.managed || isCall)) return false;
+        if (state.source === 'call' && !isCall) return false;
         return ts.every((t) => m.hay.includes(t));
       });
     }
@@ -629,7 +664,7 @@
       $('stats').innerHTML = `
         <button type="button" class="stat ${state.status === 'all' ? 'is-on' : ''}" data-st="all"><div class="stat-label">งานทั้งหมด</div><div class="stat-val">${all.length}</div></button>
         <button type="button" class="stat ${state.status === 'on' ? 'is-on' : ''}" data-st="on"><div class="stat-label">เปิดใช้งาน</div><div class="stat-val g">${on}</div></button>
-        <button type="button" class="stat ${state.status === 'off' ? 'is-on' : ''}" data-st="off"><div class="stat-label">พักงาน</div><div class="stat-val a">${all.length - on}</div></button>
+        <button type="button" class="stat ${state.status === 'off' ? 'is-on' : ''}" data-st="off"><div class="stat-label">พัก / จบแล้ว</div><div class="stat-val a">${all.length - on}</div></button>
         <div class="stat stat-next"><div class="stat-label">รันถัดไป</div>
           ${nxt ? `<div class="stat-val" title="${esc(nxt.title)}">${esc(nxt.title)}</div><div class="stat-sub js-next" data-id="${esc(nxt.id)}">${fmtRel(nxt.next - Date.now())} · ${fmtAbs(nxt.next)}</div>` : '<div class="stat-val">—</div>'}
         </div>`;
@@ -692,6 +727,46 @@
       </article>`;
     }
 
+    function callHtml(m) {
+      const j = m.j, open = state.open.has(m.id), ico = CAT_BY_ID.call.icon;
+      const nextRel = j.enabled ? (m.next ? fmtRel(m.next - Date.now()) : '—') : (j.lastRunAt ? '✅ โทรแล้ว' : '⏸ ยกเลิกแล้ว');
+      const nextAbs = j.enabled && m.next ? fmtAbs(m.next) : '';
+      const last = j.lastRunAt ? `${fmtAgo(j.lastRunAt)} · ${new Date(j.lastRunAt).toLocaleString('th-TH')}` : 'ยังไม่เคยโทร';
+      return `
+      <article class="job ${j.enabled ? '' : 'is-disabled'} ${open ? 'open' : ''}" data-id="${esc(m.id)}">
+        <div class="job-head no-switch" role="button" tabindex="0" aria-expanded="${open}">
+          <div class="cat-ico" title="${esc(CAT_BY_ID.call.label)}">${ico}</div>
+          <div>
+            <div class="job-title">${hl(m.title)}</div>
+            <div class="job-meta">
+              <span class="sched">${hl(m.human)}</span>
+              <span class="badge badge-call">📞 โทรปลุก</span>
+            </div>
+          </div>
+          <div class="job-next" title="เวลาตามเครื่องของคุณ">
+            <div class="next-rel js-next" data-id="${esc(m.id)}">${nextRel}</div>
+            <div class="next-abs js-abs" data-id="${esc(m.id)}">${nextAbs}</div>
+          </div>
+        </div>
+        <div class="job-body">
+          <div class="kv">
+            <div><span>ความถี่</span><b>${esc(REPEAT_LABEL[j.repeat] || j.repeat)}</b></div>
+            <div><span>โทรครั้งถัดไป (เวลาไทย)</span><b>${esc(j.enabled ? (j.runAtThai || '—') : '—')}</b></div>
+            <div><span>โทรล่าสุด</span><b>${esc(last)}</b></div>
+            <div><span>โทรไปแล้ว</span><b>${j.triggerCount} ครั้ง</b></div>
+            <div><span>ID</span><b style="font-family:var(--mono);font-size:11.5px">${esc(j.callId)}</b></div>
+          </div>
+          <div class="job-msg">${hl(j.message || '(ไม่มีข้อความ)')}</div>
+          <div class="job-actions">
+            <a class="btn btn-sm" href="/call">📞 เปิดหน้า AI Call</a>
+            <button type="button" class="btn btn-sm" data-act="copy">📋 คัดลอกข้อความ</button>
+            ${j.enabled ? '<button type="button" class="btn btn-sm btn-danger" data-act="call-cancel">✕ ยกเลิกนัด</button>' : ''}
+          </div>
+        </div>
+      </article>`;
+    }
+    const rowHtml = (m) => (m.j.kind === 'call' ? callHtml(m) : jobHtml(m));
+
     function render() {
       const base = filterBase();
       renderStats();
@@ -708,7 +783,7 @@
         return;
       }
       if (!state.group) {
-        host.innerHTML = `<div class="flat-items">${list.map(jobHtml).join('')}</div>`;
+        host.innerHTML = `<div class="flat-items">${list.map(rowHtml).join('')}</div>`;
         return;
       }
       const searching = Boolean(state.q.trim());
@@ -719,7 +794,7 @@
         const off = items.filter((m) => !m.j.enabled).length;
         return `<section class="group ${collapsed ? 'collapsed' : ''}" data-group="${c.id}">
           <button type="button" class="group-head" data-act="group" aria-expanded="${!collapsed}"><span class="chev">▼</span><span>${c.icon} ${esc(c.label)}</span><span class="gcount">${items.length}</span>${off ? `<span class="goff">พัก ${off}</span>` : ''}</button>
-          <div class="group-items">${items.map(jobHtml).join('')}</div>
+          <div class="group-items">${items.map(rowHtml).join('')}</div>
         </section>`;
       }).join('');
     }
@@ -728,7 +803,7 @@
     function tick() {
       const now = Date.now();
       state.view.forEach((m) => {
-        if (m.j.enabled && (!m.next || m.next.getTime() <= now)) m.next = nextRun(m.j.schedule);
+        if (m.j.enabled && m.j.kind !== 'call' && (!m.next || m.next.getTime() <= now)) m.next = nextRun(m.j.schedule);
       });
       document.querySelectorAll('.js-next').forEach((el) => {
         const m = state.view.find((x) => x.id === el.dataset.id);
@@ -747,10 +822,15 @@
       const btn = $('btn-refresh');
       if (!silent) btn.textContent = '⏳ กำลังโหลด…';
       try {
-        const res = await fetch('/api/cron');
+        const [res, calls] = await Promise.all([
+          fetch('/api/cron'),
+          // นัดโทรปลุกเป็นข้อมูลเสริม — โหลดไม่ได้ก็ยังแสดงงาน cron ตามปกติ
+          fetch('/api/voice/schedules').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        ]);
         const data = await res.json();
         if (data.ok === false) throw new Error(data.error || 'โหลดไม่สำเร็จ');
-        const jobs = data.jobs || [];
+        const callList = calls && calls.ok ? [...(calls.active || []), ...(calls.recent || [])].map(callToJob) : [];
+        const jobs = [...callList, ...(data.jobs || [])];
         const sig = JSON.stringify(jobs);
         if (sig !== state.sig) {
           state.sig = sig; state.jobs = jobs; state.view = buildView(jobs);
@@ -804,9 +884,17 @@
         state.logOpen.has(id) ? state.logOpen.delete(id) : state.logOpen.add(id);
         card.querySelector('.job-log').classList.toggle('open', state.logOpen.has(id));
       } else if (act === 'copy') {
-        const txt = j.rawCommand || j.command || '';
-        try { await navigator.clipboard.writeText(txt); toast('✓ คัดลอกคำสั่งแล้ว'); }
+        const txt = j.kind === 'call' ? j.message : (j.rawCommand || j.command || '');
+        try { await navigator.clipboard.writeText(txt); toast(j.kind === 'call' ? '✓ คัดลอกข้อความแล้ว' : '✓ คัดลอกคำสั่งแล้ว'); }
         catch (_) { toast('คัดลอกไม่สำเร็จ (เบราว์เซอร์ไม่อนุญาต)', 'err'); }
+      } else if (act === 'call-cancel') {
+        if (!confirm(`ยกเลิกนัดโทรปลุก "${m.title}" (${m.human}) ใช่หรือไม่?`)) return;
+        try {
+          const r = await post('/api/voice/schedules/cancel', { id: j.callId });
+          if (r && r.ok === false) throw new Error(r.error || 'ยกเลิกไม่สำเร็จ');
+          toast('ยกเลิกนัดโทรปลุกแล้ว');
+        } catch (err) { toast(err.message, 'err'); }
+        state.sig = ''; await loadJobs(true);
       } else if (act === 'edit') {
         editJob(j, m.mode);
       } else if (act === 'run') {

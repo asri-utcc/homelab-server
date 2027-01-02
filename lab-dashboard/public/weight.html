@@ -18,6 +18,9 @@
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/health-wakelock.js?v=20261227-1"></script>
 <script src="/health-animations.js?v=20261227-1"></script>
+<script src="/health-studio-2d.js?v=20270102-1"></script>
+<script src="/health-workout-player.js?v=20270102-1"></script>
+<script src="/health-behavior-pro.js?v=20270102-1"></script>
 <script src="/health-gamify.js?v=20261227-1"></script>
 <script type="module" src="/health-avatar-3d.js?v=20261226-6"></script>
 <script src="/health-guide-modal.js?v=20261227-3" defer></script>
@@ -236,6 +239,35 @@
   .days button { flex: 1; padding: 7px 0; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-weight: 700; cursor: pointer; }
   .days button.on { background: var(--emerald); color: #03140d; border-color: var(--emerald); }
   svg text { font-family: inherit; }
+
+  /* ── Clean Simplified UX Layer (2027 Upgrade) ── */
+  .quick-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .qbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    padding: 11px 4px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface);
+    color: var(--ink); font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: transform 0.12s, border-color 0.18s; }
+  .qbtn b { font-size: 20px; line-height: 1.1; }
+  .qbtn:active { transform: scale(0.95); }
+  .qbtn.pri { background: linear-gradient(135deg, rgba(16,217,152,0.22), rgba(14,165,233,0.16)); border-color: rgba(16,217,152,0.48); color: #A7F3D0; }
+  .qbtn.cy { background: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.36); color: #BAE6FD; }
+  .fold-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; margin-bottom: 10px; overflow: hidden; }
+  .fold-card > summary { list-style: none; cursor: pointer; padding: 12px 14px; font-size: 13.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink); }
+  .fold-card > summary::-webkit-details-marker { display: none; }
+  .fold-card > summary::after { content: "▾"; font-size: 13px; color: var(--muted); transition: transform 0.2s; }
+  .fold-card[open] > summary::after { transform: rotate(180deg); }
+  .fold-card .fold-body { padding: 0 14px 14px; border-top: 1px solid rgba(148,163,184,0.08); padding-top: 10px; }
+  .class-launch-hero { background: linear-gradient(135deg, rgba(0,184,148,0.18), rgba(14,165,233,0.14));
+    border: 1px solid rgba(16,217,152,0.42); border-radius: 20px; padding: 14px; margin-bottom: 12px; }
+  .class-launch-btn { width: 100%; min-height: 52px; border-radius: 15px; border: 0; cursor: pointer;
+    background: linear-gradient(90deg, #00B894, #00CEC9); color: #031510; font-family: inherit;
+    font-size: 16px; font-weight: 900; display: flex; align-items: center; justify-content: center; gap: 8px;
+    box-shadow: 0 8px 22px rgba(0,184,148,0.28); }
+  .class-launch-btn:active { transform: scale(0.98); }
+  .prog-quick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
+  .prog-quick-btn { padding: 9px 10px; border-radius: 13px; border: 1px solid rgba(148,163,184,0.22);
+    background: rgba(12,18,29,0.72); color: var(--ink); font-family: inherit; text-align: left; cursor: pointer; }
+  .prog-quick-btn b { display: block; font-size: 12.5px; }
+  .prog-quick-btn small { display: block; font-size: 10.5px; color: var(--muted); margin-top: 1px; }
 </style>
 </head>
 <body>
@@ -257,12 +289,10 @@
     <button type="button" class="btn sm ghost" onclick="openNativeAppSettings()">⚙️</button>
   </div>
 
-  <!-- ── วันนี้ ── -->
+  <!-- ── วันนี้ (Clean Priority Layout — ใช้งานง่ายใน 1 หน้าจอ) ── -->
   <section class="sec active" id="sec-today">
-    <div class="banner" id="banner"></div>
-    <div id="mobileGamifyHost" style="margin-bottom:10px;"></div>
-    <div class="card" id="aiCoachStrip" style="border-color:rgba(16,185,129,0.38);background:linear-gradient(135deg,rgba(16,185,129,0.10),rgba(13,20,33,0.96));display:none"></div>
-    <div class="card">
+    <!-- 1. Hero Calorie & Macro Card (เห็นงบแคล+โปรตีนทันทีที่เปิดแอป) -->
+    <div class="card" style="margin-bottom:10px;">
       <div class="hero">
         <div class="ring" id="ring"></div>
         <div>
@@ -274,14 +304,24 @@
       </div>
     </div>
 
-    <div class="bigbtns">
-      <button class="bigbtn" onclick="pickPhoto(true)"><b>📸</b>ถ่ายรูปอาหาร</button>
-      <button class="bigbtn alt" onclick="pickPhoto(false)"><b>🖼️</b>จากคลังรูป</button>
-      <button class="bigbtn alt" onclick="openText()"><b>⌨️</b>พิมพ์เมนู</button>
+    <!-- 2. One-Tap Quick Actions (4 ปุ่มหลักที่กดบ่อยสุด) -->
+    <div class="quick-grid-4">
+      <button type="button" class="qbtn pri" onclick="pickPhoto(true)"><b>📸</b>ถ่ายอาหาร</button>
+      <button type="button" class="qbtn" onclick="openText()"><b>⌨️</b>พิมพ์เมนู</button>
+      <button type="button" class="qbtn cy" onclick="startGuidedClassFromMobile()"><b>🏋️</b>เริ่มคลาส</button>
+      <button type="button" class="qbtn" onclick="water(250)"><b>💧</b>+250 มล.</button>
+    </div>
+    <div style="display:flex;gap:6px;margin:-4px 0 10px;">
+      <button type="button" class="btn sm ghost" style="flex:1;font-size:11.5px;" onclick="pickPhoto(false)">🖼️ เลือกจากคลังรูป</button>
+      <button type="button" class="btn sm ghost" style="flex:1;font-size:11.5px;border-color:rgba(244,79,109,0.35);color:#FDA4AF;" onclick="openWeightSos()">🆘 หิวดึก SOS</button>
     </div>
     <input type="file" id="fileCam" accept="image/*" capture="environment" hidden>
     <input type="file" id="fileGal" accept="image/*" hidden>
 
+    <!-- 3. Now Focus (1 ภารกิจสำคัญที่สุด ณ เวลานี้) -->
+    <div id="mobNowFocus" style="margin-bottom:10px;"></div>
+
+    <!-- 4. Frequent Meals + Today's Meals -->
     <div class="card" id="freqCard" style="display:none">
       <h3>⚡ กินบ่อย — แตะเพื่อบันทึกซ้ำ</h3>
       <div class="chips" id="freq"></div>
@@ -292,6 +332,7 @@
       <div id="meals"></div>
     </div>
 
+    <!-- 5. Hydration & Steps (Vital Strip) -->
     <div class="card">
       <h3>💧 น้ำดื่มวันนี้ <small id="water"></small></h3>
       <div class="row" style="align-items:center;gap:14px;flex-wrap:nowrap;">
@@ -321,12 +362,33 @@
       <div class="muted" id="stepsNote"></div>
     </div>
 
-    <div class="card" id="mobFastCard">
-      <h3>⏳ จับเวลาอดอาหาร (IF / ศีลอด) <small id="mobFastPill">—</small></h3>
-      <div id="mobFastBody"></div>
-    </div>
+    <!-- 6. Collapsible Clean Modules (ฟังก์ชันครบ 100% แต่ไม่รกหน้าแรก!) -->
+    <details class="fold-card" open>
+      <summary><span>🏡 จัดสิ่งแวดล้อม &amp; นิสัยอัตโนมัติ 66 วัน</span></summary>
+      <div class="fold-body">
+        <div id="mobEnvCard" style="margin-bottom:14px;"></div>
+        <div style="border-top:1px solid var(--border);padding-top:12px;" id="mobHabit66Card"></div>
+      </div>
+    </details>
 
-    <div class="card"><h3>💡 เคล็ดลับวันนี้</h3><div class="tip" id="tip"></div></div>
+    <details class="fold-card" id="mobFastCard">
+      <summary><span>⏳ จับเวลาอดอาหาร (IF / ศีลอด)</span><small id="mobFastPill" style="color:var(--emerald);margin-left:auto;margin-right:6px;">—</small></summary>
+      <div class="fold-body"><div id="mobFastBody"></div></div>
+    </details>
+
+    <details class="fold-card">
+      <summary><span>🤖 AI โค้ช · สตรีคเลเวล &amp; ภารกิจเกมรายวัน</span></summary>
+      <div class="fold-body">
+        <div class="banner" id="banner" style="margin-bottom:10px;"></div>
+        <div id="mobileGamifyHost" style="margin-bottom:10px;"></div>
+        <div class="card" id="aiCoachStrip" style="margin-bottom:0;border-color:rgba(16,185,129,0.38);background:linear-gradient(135deg,rgba(16,185,129,0.10),rgba(13,20,33,0.96));display:none"></div>
+      </div>
+    </details>
+
+    <details class="fold-card">
+      <summary><span>💡 เคล็ดลับสุขภาพวันนี้</span></summary>
+      <div class="fold-body"><div class="tip" id="tip"></div></div>
+    </details>
   </section>
 
   <!-- ── Bio-OS AI & แอนิเมชัน ── -->
@@ -487,6 +549,26 @@
 
   <!-- ── ออกกำลังกาย ── -->
   <section class="sec" id="sec-move">
+    <div class="class-launch-hero">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <div>
+          <b style="font-size:15.5px;color:#F8FAFC;">🎬 คลาสออกกำลังกายเต็มจอ (2D สตูดิโอ)</b>
+          <div style="font-size:11.5px;color:#CBD5E1;">ภาพชัดสว่าง · จับเวลาอัตโนมัติ · เสียงโค้ชไทย · จอไม่ดับ</div>
+        </div>
+      </div>
+      <button type="button" class="class-launch-btn" onclick="startGuidedClassFromMobile()">▶️ เริ่มคลาสตามแผนวันนี้</button>
+      <div class="prog-quick-row">
+        <button type="button" class="prog-quick-btn" onclick="window.WahidWorkoutPlayer?.launchQuickProgram('fat_burn_7', () => load())">
+          <b>🔥 เผาไขมัน 7 นาที</b>
+          <small>มีท่านักปีนเขา · 7 ท่าต่อเนื่อง</small>
+        </button>
+        <button type="button" class="prog-quick-btn" onclick="window.WahidWorkoutPlayer?.launchQuickProgram('knee_safe_10', () => load())">
+          <b>🦵 ถนอมเข่า 10 นาที</b>
+          <small>แกนกลาง + สะโพก ไร้แรงกระแทก</small>
+        </button>
+      </div>
+    </div>
+
     <div class="card">
       <h3 id="strTitle">🏋️ เวทที่บ้านวันนี้</h3>
       <div class="phase-pills-m" id="mobPhasePills"></div>
@@ -875,7 +957,39 @@ function render() {
   $('tip').textContent = D.tip;
 
   renderMobFasting();
+  if (window.WahidBehaviorPro) {
+    WahidBehaviorPro.renderNowFocus($('mobNowFocus'), D, AI_DASH, {
+      sos: () => openWeightSos(),
+      water500: () => water(500),
+      start_workout: () => startGuidedClassFromMobile(),
+      quick_burn: () => window.WahidWorkoutPlayer?.launchQuickProgram('fat_burn_7', () => load()),
+      log_meal: () => openText(),
+      photo_meal: () => pickPhoto(true),
+    });
+    WahidBehaviorPro.renderEnvironmentCard($('mobEnvCard'));
+    WahidBehaviorPro.renderHabit66Card($('mobHabit66Card'), D.progress);
+  }
   renderBioTab(); renderWeight(); renderMove(); renderPlan();
+}
+
+function startGuidedClassFromMobile(startIdx = 0) {
+  if (!window.WahidWorkoutPlayer) { toast('กำลังโหลดตัวเล่นคลาส…'); return; }
+  const eg = AI_DASH && AI_DASH.exerciseGuides;
+  const phase = activeMovePhase || eg?.currentPhase || D?.strength?.phaseNumber || 1;
+  const guides = (eg && Array.isArray(eg.all) && eg.all.some((x) => x.phase === phase))
+    ? eg.all.filter((x) => x.phase === phase)
+    : ((eg && eg.current) || []);
+  if (!guides.length) {
+    window.WahidWorkoutPlayer.launchQuickProgram('knee_safe_10', () => load());
+    return;
+  }
+  window.WahidWorkoutPlayer.launch({
+    title: `🏋️ เวท Phase ${phase} · สตูดิโอ 2D`,
+    kind: 'strength',
+    exercises: guides,
+    startIdx,
+    onComplete: () => { toast('🏆 บันทึกคลาสออกกำลังกายเรียบร้อย!'); load(); },
+  });
 }
 
 let _mobFastTimer = null;
@@ -1676,21 +1790,37 @@ function renderMove(forceRemount = false) {
   if ($('exAnimHero') && gCur) {
     const av = (AI_DASH && AI_DASH.avatar) || {};
     const prog = D.progress || {};
+    const mode = window._mobMoveMode || '2d_studio';
     const keepMobGame = !forceRemount && window._mobExGame && window._mobExGameKey === gCur.animKey && window._mobExGame.isActive?.();
     if (!keepMobGame && window._mobExGame) { try { window._mobExGame.destroy(); } catch (_) {} window._mobExGame = null; }
-    if (window._mobMoveMode !== '2d' && window.WahidAvatar3D) {
+
+    const modeTabsHtml = `
+      <div class="row" style="justify-content:space-between;margin-bottom:8px;gap:5px;flex-wrap:wrap;">
+        <div class="row" style="gap:4px;">
+          <button type="button" class="btn sm ${mode === '2d_studio' ? 'pri' : 'ghost'}" style="min-height:28px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='2d_studio';if(window._mobEx3d){window._mobEx3d.cleanup();window._mobEx3d=null;}renderMove(true)">🎨 2D สตูดิโอ</button>
+          <button type="button" class="btn sm ${mode === '3d' ? 'pri' : 'ghost'}" style="min-height:28px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';if(window._mobStudio2d){window._mobStudio2d.cleanup();window._mobStudio2d=null;}renderMove(true)">🧬 3D ตัวผม</button>
+          <button type="button" class="btn sm ${mode === '2d' ? 'pri' : 'ghost'}" style="min-height:28px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='2d';if(window._mobEx3d){window._mobEx3d.cleanup();window._mobEx3d=null;}if(window._mobStudio2d){window._mobStudio2d.cleanup();window._mobStudio2d=null;}renderMove(true)">📐 ชีวกลศาสตร์</button>
+        </div>
+        <button type="button" class="btn sm cy" style="min-height:28px;padding:3px 10px;font-size:11px;" onclick="startGuidedClassFromMobile(${activeMoveEx})">▶️ เต็มจอ</button>
+      </div>`;
+
+    if (mode === '2d_studio' && window.WahidStudio2D) {
+      if (!$('exAnimHero').querySelector('#mob-ex-studio2d')) {
+        $('exAnimHero').innerHTML = `${modeTabsHtml}<div id="mob-ex-studio2d"></div><div id="mob-ex-game-bar" style="margin-top:8px;"></div><div class="muted" id="mob-ex-caption" style="margin-top:8px;line-height:1.55"></div>`;
+        window._mobStudio2d = window.WahidStudio2D.mountStage($('mob-ex-studio2d'), gCur.animKey, {
+          height: 235, theme: 'light', badge: `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`,
+        });
+      } else {
+        window._mobStudio2d?.setExercise(gCur.animKey, `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`);
+      }
+      if ($('mob-ex-caption')) $('mob-ex-caption').innerHTML = `🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}`;
+      if (!keepMobGame && window.WahidGamify && $('mob-ex-game-bar')) {
+        window._mobExGameKey = gCur.animKey;
+        window._mobExGame = window.WahidGamify.mountWorkoutGameBar($('mob-ex-game-bar'), { exercise: gCur, onSetCompleted: () => load(), onWaterSip: () => load() });
+      }
+    } else if (mode === '3d' && window.WahidAvatar3D) {
       if (!$('exAnimHero').querySelector('#mob-ex-3d-stage')) {
-        $('exAnimHero').innerHTML = `
-          <div class="row" style="justify-content:space-between;margin-bottom:7px;gap:6px;">
-            <div class="row" style="gap:5px;">
-              <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';renderMove(true)">🧬 3D ตัวผม</button>
-              <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='2d';if(window._mobEx3d){window._mobEx3d.cleanup();window._mobEx3d=null;}renderMove(true)">📐 2D</button>
-            </div>
-            <button type="button" class="btn sm cy" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="openMobileAvatarStudio()">📸 ปรับ 3D</button>
-          </div>
-          <div id="mob-ex-3d-stage"></div>
-          <div id="mob-ex-game-bar"></div>
-          <div class="muted" id="mob-ex-caption" style="margin-top:8px;line-height:1.55"></div>`;
+        $('exAnimHero').innerHTML = `${modeTabsHtml}<div id="mob-ex-3d-stage"></div><div id="mob-ex-game-bar"></div><div class="muted" id="mob-ex-caption" style="margin-top:8px;line-height:1.55"></div>`;
         window._mobEx3d = window.WahidAvatar3D.mountAvatarStage($('mob-ex-3d-stage'), {
           glbUrl: av.glbUrl, dna: av.dna, currentKg: prog.currentKg || 103.2, goalKg: prog.goalKg || 80.0, startKg: prog.startKg || 104.0,
           height: 295, compact: true, animKey: gCur.animKey, badge: `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`,
@@ -1710,12 +1840,7 @@ function renderMove(forceRemount = false) {
       }
     } else if (window.WahidBioAnim) {
       if (!keepMobGame || !$('mobileExCanvasStage')) {
-        $('exAnimHero').innerHTML = `
-          <div class="row" style="gap:5px;margin-bottom:7px;">
-            <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';renderMove(true)">🧬 สลับเป็น 3D ตัวผม</button>
-            <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;">📐 2D</button>
-          </div>
-          <div id="mobileExCanvasStage"></div><div id="mob-ex-game-bar"></div><div class="muted" style="margin-top:8px;line-height:1.55">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
+        $('exAnimHero').innerHTML = `${modeTabsHtml}<div id="mobileExCanvasStage"></div><div id="mob-ex-game-bar"></div><div class="muted" style="margin-top:8px;line-height:1.55">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
         if (WahidBioAnim.mountExerciseStage) {
           WahidBioAnim.mountExerciseStage($('mobileExCanvasStage'), gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`, tempo: gCur.tempo, interactive: true, showBreathHud: true });
         }

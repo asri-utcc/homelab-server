@@ -70,7 +70,8 @@
   let activePhaseView = 0;
   let selectedExIdx = 0;
   let bioTwinMode = '3d'; // '3d' | '2d'
-  let studioMode = '3d';  // '3d' | '2d'
+  let studioMode = '2d_studio';  // '2d_studio' | '3d' | '2d'
+  let studio2dStage = null;
   let bio3dStage = null;
   let studio3dStage = null;
   let workoutGameCtrl = null;
@@ -401,6 +402,20 @@
     // 2b. Borderless Global Science Telemetry Rail
     renderScienceRail();
 
+    // 2c. Behavioral Science Pro (Now Focus + Environment Architect + 66-Day Habit Automaticity)
+    if (window.WahidBehaviorPro) {
+      WahidBehaviorPro.renderNowFocus($('cmd-now-focus'), w, DASH, {
+        sos: () => openSosModal?.(),
+        water500: () => logWaterDelta?.(500),
+        start_workout: () => launchDesktopGuidedClass(0),
+        quick_burn: () => window.WahidWorkoutPlayer?.launchQuickProgram('fat_burn_7', () => loadDashboard()),
+        log_meal: () => $('btn-open-meal-2')?.click(),
+        photo_meal: () => $('btn-open-meal-2')?.click(),
+      });
+      WahidBehaviorPro.renderEnvironmentCard($('cmd-env-architect'));
+      WahidBehaviorPro.renderHabit66Card($('cmd-habit-66'), w.progress);
+    }
+
     // 3. Readiness Score & 5 Sub-Bars
     const subLabels = [
       ['sleep', '🌙 การนอนหลับ', '#7C83FD'],
@@ -642,6 +657,22 @@
   // ═══════════════════════════════════════════════════════════════════════════
   // TAB 2: ANIMATED EXERCISE STUDIO & ACTIVITY
   // ═══════════════════════════════════════════════════════════════════════════
+  function launchDesktopGuidedClass(startIdx = 0) {
+    if (!window.WahidWorkoutPlayer || !DASH) return;
+    const list = (DASH.exerciseGuides?.all || []).filter((x) => x.phase === activePhaseView);
+    if (!list.length) {
+      window.WahidWorkoutPlayer.launchQuickProgram('knee_safe_10', () => loadDashboard());
+      return;
+    }
+    window.WahidWorkoutPlayer.launch({
+      title: `🏋️ เวท Phase ${activePhaseView} · สตูดิโอ 2D`,
+      kind: 'strength',
+      exercises: list,
+      startIdx,
+      onComplete: () => { toast('🏆 บันทึกคลาสออกกำลังกายเรียบร้อย!'); loadDashboard(); },
+    });
+  }
+
   function renderStudioTab(forceGameRemount = false) {
     const { weight: w, exerciseGuides: eg, overview: ov } = DASH;
     const phases = [
@@ -666,29 +697,49 @@
     if (selectedExIdx >= list.length) selectedExIdx = 0;
     const cur = list[selectedExIdx];
 
-    // Hero Animated Exercise Stage: Interactive 3D Personal Avatar (ALL 18 Exercises!) OR 2D Biomechanics
+    // Hero Animated Exercise Stage: 2D Studio Pro (default) OR 3D Avatar OR 2D Biomechanics
     const heroBox = $('studio-hero-anim');
     const av = DASH.avatar || {};
     const prog = w.progress || {};
     if (studio3dStage && studioMode !== '3d') { try { studio3dStage.cleanup(); } catch (_) {} studio3dStage = null; }
+    if (studio2dStage && studioMode !== '2d_studio') { try { studio2dStage.cleanup(); } catch (_) {} studio2dStage = null; }
 
-    if (studioMode === '3d' && window.WahidAvatar3D && heroBox) {
+    const modeBarHtml = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="chip-btn ${studioMode === '2d_studio' ? 'active' : ''}" data-st-mode="2d_studio" style="padding:4px 10px;font-size:11.5px;">🎨 2D สตูดิโอ (แนะนำ)</button>
+          <button type="button" class="chip-btn ${studioMode === '3d' ? 'active' : ''}" data-st-mode="3d" style="padding:4px 10px;font-size:11.5px;">🧬 อวาตาร์ 3D</button>
+          <button type="button" class="chip-btn ${studioMode === '2d' ? 'active' : ''}" data-st-mode="2d" style="padding:4px 10px;font-size:11.5px;">📐 ชีวกลศาสตร์</button>
+        </div>
+        <button type="button" class="chip-btn" id="st-fullscreen-play" style="padding:4px 10px;font-size:11.5px;border-color:rgba(16,217,152,0.5);color:#6EE7B7;">▶️ เล่นเต็มจอ</button>
+      </div>`;
+
+    const bindModeButtons = () => {
+      heroBox.querySelectorAll('[data-st-mode]').forEach((b) => b.addEventListener('click', () => {
+        studioMode = b.dataset.stMode;
+        if (studio3dStage) { try { studio3dStage.cleanup(); } catch (_) {} studio3dStage = null; }
+        if (studio2dStage) { try { studio2dStage.cleanup(); } catch (_) {} studio2dStage = null; }
+        renderStudioTab();
+      }));
+      heroBox.querySelector('#st-fullscreen-play')?.addEventListener('click', () => launchDesktopGuidedClass(selectedExIdx));
+    };
+
+    if (studioMode === '2d_studio' && window.WahidStudio2D && heroBox) {
+      if (!heroBox.querySelector('#studio-2d-pro-host')) {
+        heroBox.innerHTML = `${modeBarHtml}<div id="studio-2d-pro-host"></div>`;
+        bindModeButtons();
+        studio2dStage = window.WahidStudio2D.mountStage($('studio-2d-pro-host'), cur.animKey, {
+          height: 330,
+          theme: 'light',
+          badge: `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets}×${cur.reps}`,
+        });
+      } else {
+        studio2dStage?.setExercise(cur.animKey, `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets}×${cur.reps}`);
+      }
+    } else if (studioMode === '3d' && window.WahidAvatar3D && heroBox) {
       if (!heroBox.querySelector('#studio-3d-host')) {
-        heroBox.innerHTML = `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
-            <div style="display:flex;gap:5px;">
-              <button type="button" class="chip-btn active" data-st-mode="3d" style="padding:4px 10px;font-size:11.5px;">🧬 อวาตาร์ 3D ตัวผม</button>
-              <button type="button" class="chip-btn" data-st-mode="2d" style="padding:4px 10px;font-size:11.5px;">📐 2D ชีวกลศาสตร์</button>
-            </div>
-            <button type="button" class="chip-btn" id="st-customize-3d" style="padding:4px 10px;font-size:11.5px;border-color:rgba(56,189,248,0.45);color:#BAE6FD;">📸 ปรับรูป/ชุด 3D</button>
-          </div>
-          <div id="studio-3d-host"></div>`;
-        heroBox.querySelectorAll('[data-st-mode]').forEach((b) => b.addEventListener('click', () => {
-          studioMode = b.dataset.stMode;
-          if (studio3dStage) { try { studio3dStage.cleanup(); } catch (_) {} studio3dStage = null; }
-          renderStudioTab();
-        }));
-        $('st-customize-3d')?.addEventListener('click', openMyAvatarStudio);
+        heroBox.innerHTML = `${modeBarHtml}<div id="studio-3d-host"></div>`;
+        bindModeButtons();
         studio3dStage = window.WahidAvatar3D.mountAvatarStage($('studio-3d-host'), {
           glbUrl: av.glbUrl,
           dna: av.dna,
@@ -703,20 +754,8 @@
         studio3dStage?.setExercise(cur.animKey, `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets}×${cur.reps}`);
       }
     } else if (heroBox) {
-      heroBox.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
-          <div style="display:flex;gap:5px;">
-            <button type="button" class="chip-btn" data-st-mode="3d" style="padding:4px 10px;font-size:11.5px;">🧬 อวาตาร์ 3D ตัวผม</button>
-            <button type="button" class="chip-btn active" data-st-mode="2d" style="padding:4px 10px;font-size:11.5px;">📐 2D ชีวกลศาสตร์</button>
-          </div>
-          <button type="button" class="chip-btn" id="st-customize-2d" style="padding:4px 10px;font-size:11.5px;border-color:rgba(56,189,248,0.45);color:#BAE6FD;">📸 ปรับรูป/ชุด 3D</button>
-        </div>
-        <div id="studio-2d-inner"></div>`;
-      heroBox.querySelectorAll('[data-st-mode]').forEach((b) => b.addEventListener('click', () => {
-        studioMode = b.dataset.stMode;
-        renderStudioTab();
-      }));
-      $('st-customize-2d')?.addEventListener('click', openMyAvatarStudio);
+      heroBox.innerHTML = `${modeBarHtml}<div id="studio-2d-inner"></div>`;
+      bindModeButtons();
       if (WahidBioAnim.mountExerciseStage) {
         WahidBioAnim.mountExerciseStage($('studio-2d-inner'), cur.animKey, {
           badge: `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets} เซ็ต × ${cur.reps}`,
@@ -725,6 +764,14 @@
           showBreathHud: true,
         });
       }
+    }
+
+    // Wire Fullscreen Guided Player header buttons (idempotent)
+    if ($('btn-launch-guided-studio') && !$('btn-launch-guided-studio')._bound) {
+      $('btn-launch-guided-studio')._bound = true;
+      $('btn-launch-guided-studio').addEventListener('click', () => launchDesktopGuidedClass(0));
+      $('btn-launch-fatburn-studio')?.addEventListener('click', () => window.WahidWorkoutPlayer?.launchQuickProgram('fat_burn_7', () => loadDashboard()));
+      $('btn-launch-kneesafe-studio')?.addEventListener('click', () => window.WahidWorkoutPlayer?.launchQuickProgram('knee_safe_10', () => loadDashboard()));
     }
 
     // Mount Interactive Guided Workout Game Console right beside the 3D Avatar!

@@ -20,9 +20,12 @@
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/health-wakelock.js?v=20261227-1"></script>
 <script src="/health-animations.js?v=20261227-1"></script>
+<script src="/health-studio-2d.js?v=20270102-1"></script>
+<script src="/health-workout-player.js?v=20270102-1"></script>
+<script src="/health-behavior-pro.js?v=20270102-1"></script>
 <script src="/health-gamify.js?v=20261227-1"></script>
 <script type="module" src="/health-avatar-3d.js?v=20261226-6"></script>
-<script src="/health-bio-os.js?v=20261228-1" defer></script>
+<script src="/health-bio-os.js?v=20270102-1" defer></script>
 <script src="/health-settings-studio.js?v=20261226-3" defer></script>
 <script src="/health-guide-modal.js?v=20261227-3" defer></script>
 <style>
@@ -891,6 +894,13 @@
       </div>
     </div>
 
+    <!-- Environment Architect & 66-Day Habit Automaticity (Global Behavioral Research) -->
+    <div id="cmd-now-focus" style="margin-bottom:14px;"></div>
+    <div class="grid-2" style="margin-bottom:14px;">
+      <div class="deck" id="cmd-env-architect"></div>
+      <div class="deck" id="cmd-habit-66"></div>
+    </div>
+
     <!-- Transparent Global Research Pillars -->
     <div class="deck">
       <div class="deck-head">
@@ -905,9 +915,22 @@
   <!-- PANE 2: BIOMECHANICAL EXERCISE STUDIO & ZONE 2 / NEAT                 -->
   <!-- ══════════════════════════════════════════════════════════════════════ -->
   <section class="bio-pane" data-bio-pane="studio">
+    <div class="deck" style="background:linear-gradient(135deg,rgba(0,184,148,0.16),rgba(14,165,233,0.12));border-color:rgba(16,217,152,0.42);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h2 style="margin:0 0 4px;">🎬 คลาสออกกำลังกายเต็มจอ (2D สตูดิโอ Pro — แบบ Leap Fitness)</h2>
+          <div class="muted" style="font-size:12.5px;">พื้นหลังสว่างอ่านชัดจากระยะ 2 เมตร · เสียงโค้ชภาษาไทย · นับเวลา/พักอัตโนมัติ · ล็อกจอกันดับ</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn--primary" id="btn-launch-guided-studio" style="font-weight:800;">▶️ เริ่มคลาส Phase นี้เต็มจอ</button>
+          <button type="button" class="btn" id="btn-launch-fatburn-studio">🔥 เผาไขมัน 7 นาที</button>
+          <button type="button" class="btn" id="btn-launch-kneesafe-studio">🦵 ถนอมเข่า 10 นาที</button>
+        </div>
+      </div>
+    </div>
     <div class="deck">
       <div class="deck-head">
-        <h2>🏋️ สตูดิโอท่าเวทแอนิเมชันชีวกลศาสตร์ (ถนอมข้อเข่า 18 ท่า)</h2>
+        <h2>🏋️ สตูดิโอท่าเวทแอนิเมชัน (ถนอมข้อเข่า 18 ท่า)</h2>
         <div id="studio-phase-pills" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
       </div>
       <div class="studio-hero">

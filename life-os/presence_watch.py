@@ -26,6 +26,11 @@ import lifeos_common as L  # noqa: E402
 CONF = L.STATE_DIR / 'presence.json'
 DEFAULT = {
     'away_m': 400, 'home_m': 200, 'stale_min': 20,
+    'away_debounce_ticks': 3,
+    'leave_notify_min_watts': 1200,
+    'arrive_notify_min_away_min': 30,
+    'arrive_notify_min_kwh': 1.5,
+    'arrive_cam_labels': ['หน้าบ้าน', 'นอกบ้าน2'],
     'offer_off': ['switch.sonoff_1001daeefa_1', 'switch.sonoff_1001daeefa_2', 'switch.sonoff_1001daeefa_3',
                   'light.child_room_esp1_yellow_lights', 'light.child_room_esp1_blue_lights',
                   'switch.sonoff_10023f442b'],
@@ -82,10 +87,15 @@ def turn_off(entity: str) -> bool:
     return True
 
 
-def leave_card() -> tuple[str, list]:
+def leave_card() -> tuple[str | None, list]:
+    c = conf()
     p = live_power()
     sw = on_switches()
-    lines = [f'🚪 <b>ออกจากบ้านแล้ว</b> {L.now():%H:%M}', '🛡️ โหมดเฝ้าบ้านเปิด — กล้องเจอคน/พัสดุจะส่งรูปมา']
+    # Only notify on departure when actionable (switches left ON to tap-off, or unusually high live load)
+    high_load = p is not None and p >= float(c.get('leave_notify_min_watts', 1200))
+    if not sw and not high_load:
+        return None, []
+    lines = [f'🚪 <b>ออกจากบ้านแล้ว</b> {L.now():%H:%M}', '🛡️ โหมดเฝ้าบ้านเปิด — กล้องนอกบ้านเจอคน/พัสดุจะส่งรูปมา']
     if p is not None:
         lines.append(f'⚡ บ้านกินไฟตอนนี้ {p:,.0f} W')
     if sw:
@@ -94,24 +104,37 @@ def leave_card() -> tuple[str, list]:
     return '\n'.join(lines), buttons
 
 
-def arrive_card(since_ts: float, kwh_start: float | None) -> str:
-    lines = [f'🏠 <b>ถึงบ้านแล้ว</b> {L.now():%H:%M} · โหมดเฝ้าบ้านปิด']
-    hours = (time.time() - since_ts) / 3600 if since_ts else 0
-    if hours:
-        lines.append(f'ไม่อยู่บ้าน {hours:.1f} ชม.')
+def arrive_card(since_ts: float, kwh_start: float | None) -> str | None:
+    c = conf()
+    mins = (time.time() - since_ts) / 60 if since_ts else 0
+    hours = mins / 60
     k = energy_kwh_now()
-    if k is not None and kwh_start is not None and k >= kwh_start:
-        lines.append(f'⚡ ระหว่างไม่อยู่ใช้ไฟ {k - kwh_start:.1f} kWh')
+    used_kwh = (k - kwh_start) if (k is not None and kwh_start is not None and k >= kwh_start) else None
+    watch_labels = set(c.get('arrive_cam_labels') or ['หน้าบ้าน', 'นอกบ้าน2'])
+    people = []
     try:
         import camera_watch
         ev = camera_watch.history(hours or 1)
-        people = [e for e in ev if e['people'] or e['packages']]
-        lines.append(f'📷 กล้องเห็นคน/พัสดุ {len(people)} ครั้ง' + ('' if not people else ':'))
+        people = [e for e in ev if (e['people'] or e['packages']) and e.get('label') in watch_labels]
+    except Exception as e:  # camera table may not exist yet
+        L.log('arrive recap camera skipped:', e)
+    # Skip noisy "arrived home" message on short/uneventful trips
+    min_away = float(c.get('arrive_notify_min_away_min', 30))
+    min_kwh = float(c.get('arrive_notify_min_kwh', 1.5))
+    if mins < min_away and not people:
+        return None
+    if not people and (used_kwh is None or used_kwh < min_kwh):
+        return None
+    lines = [f'🏠 <b>ถึงบ้านแล้ว</b> {L.now():%H:%M} · โหมดเฝ้าบ้านปิด']
+    if hours:
+        lines.append(f'ไม่อยู่บ้าน {hours:.1f} ชม.')
+    if used_kwh is not None:
+        lines.append(f'⚡ ระหว่างไม่อยู่ใช้ไฟ {used_kwh:.1f} kWh')
+    if people:
+        lines.append(f'📷 กล้องนอกบ้านเห็นคน/พัสดุ {len(people)} ครั้ง:')
         for e in people[-5:]:
             lines.append(f"• {dt.datetime.fromtimestamp(e['ts'], L.TZ):%H:%M} {L.esc(e['label'])}: "
                          f"{L.esc(e['description'][:80])}")
-    except Exception as e:  # camera table may not exist yet
-        L.log('arrive recap camera skipped:', e)
     return '\n'.join(lines)
 
 
@@ -163,17 +186,23 @@ def tick(tg: L.Telegram | None = None) -> str | None:
         return None
     if st['state'] == 'home' and dist > c['away_m']:
         st['pending'] = st.get('pending', 0) + 1
-        if st['pending'] >= 2:
+        if st['pending'] >= int(c.get('away_debounce_ticks', 3)):
             st = {'state': 'away', 'since': time.time(), 'pending': 0, 'kwh_start': energy_kwh_now(),
                   'geo_ts': st.get('geo_ts', 0)}
             L.kv_set('presence', st)
             text, buttons = leave_card()
-            tg.send(text, buttons=buttons)
+            if text:
+                tg.send(text, buttons=buttons)
+            else:
+                L.log('presence -> away (silent: no open switches / normal load)')
             return 'away'
     elif st['state'] == 'away' and dist < c['home_m']:
         text = arrive_card(st.get('since', 0), st.get('kwh_start'))
         L.kv_set('presence', {'state': 'home', 'since': time.time(), 'pending': 0, 'geo_ts': st.get('geo_ts', 0)})
-        tg.send(text)
+        if text:
+            tg.send(text)
+        else:
+            L.log('presence -> home (silent: short/uneventful trip)')
         return 'home'
     else:
         st['pending'] = 0

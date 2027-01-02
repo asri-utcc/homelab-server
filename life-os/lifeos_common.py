@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -86,6 +87,27 @@ class Telegram:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode())
 
+    def _audit(self, kind: str, preview: str, ok: bool) -> None:
+        try:
+            audit_path = GEMINI_DIR / 'telegram-audit.jsonl'
+            clean = re.sub(r'<[^>]+>', '', preview or '').replace('\n', ' ').strip()[:100]
+            rec = json.dumps({
+                'ts': int(time.time()),
+                'iso': now().isoformat(timespec='seconds'),
+                'via': f'lifeos:{kind}',
+                'caller': ' '.join(sys.argv)[:140],
+                'ok': bool(ok),
+                'preview': clean,
+            }, ensure_ascii=False)
+            lines = audit_path.read_text(encoding='utf-8', errors='ignore').splitlines() if audit_path.exists() else []
+            lines = [ln for ln in lines if ln.strip()]
+            lines.append(rec)
+            if len(lines) > 500:
+                lines = lines[-500:]
+            audit_path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        except Exception:
+            pass
+
     def send(self, text: str, chat_id: str | None = None, buttons: list | None = None,
              preview: bool = False) -> dict:
         """HTML message; buttons = [[(label, callback_data), ...], ...]."""
@@ -95,9 +117,12 @@ class Telegram:
             data['reply_markup'] = {'inline_keyboard': [[{'text': t, 'callback_data': c} for t, c in row]
                                                         for row in buttons]}
         try:
-            return self.call('sendMessage', data)
+            res = self.call('sendMessage', data)
+            self._audit('sendMessage', text, bool(res.get('ok')))
+            return res
         except Exception as e:  # never let a notification crash a job
             log('telegram send failed:', e)
+            self._audit('sendMessage', text, False)
             return {'ok': False, 'error': str(e)}
 
     def send_file(self, path: str | Path, caption: str = '', method: str = 'sendDocument',
@@ -114,9 +139,12 @@ class Telegram:
                                      headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
-                return json.loads(r.read().decode())
+                res = json.loads(r.read().decode())
+                self._audit(method, caption or path.name, bool(res.get('ok')))
+                return res
         except Exception as e:
             log('telegram file send failed:', e)
+            self._audit(method, caption or path.name, False)
             return {'ok': False, 'error': str(e)}
 
 

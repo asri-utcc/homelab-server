@@ -14,8 +14,9 @@ QUOTA_URL = "http://172.17.0.1:8090/api/gemini/quota"
 ACCOUNTS_URL = "http://172.17.0.1:8090/api/ai-router/accounts"
 NOTIFY_SCRIPT = "/home/dev/projects/notify-telegram.py"
 STATE_FILE = "/tmp/gemini_quota_alert_state.json"
-THRESHOLD_PCT = 70.0
-REPEAT_COOLDOWN_SEC = 6 * 3600  # Re-alert at most every 6h for the same unreset pool
+THRESHOLD_PCT = 90.0
+# Alert once per reset window when crossing >= THRESHOLD_PCT, and at most once more if hitting 100%.
+RESET_JITTER_SEC = 300  # Treat resetTime shifts within 5 min as the same window
 
 
 def fetch_quota(account_id: str | None = None) -> dict:
@@ -96,6 +97,19 @@ def send_telegram(msg: str) -> int:
     return res.returncode
 
 
+def _same_reset_window(prev_iso: str | None, curr_iso: str | None) -> bool:
+    if prev_iso == curr_iso:
+        return True
+    if not prev_iso or not curr_iso:
+        return False
+    try:
+        t1 = datetime.fromisoformat(prev_iso.replace("Z", "+00:00")).timestamp()
+        t2 = datetime.fromisoformat(curr_iso.replace("Z", "+00:00")).timestamp()
+        return abs(t1 - t2) <= RESET_JITTER_SEC
+    except Exception:
+        return False
+
+
 def check_single_account(acc: dict, args, state: dict, now_ts: float, now_str: str) -> tuple[bool, int]:
     acc_id = acc.get("id") or "g1"
     acc_label = acc.get("label") or acc_id
@@ -121,19 +135,15 @@ def check_single_account(acc: dict, args, state: dict, now_ts: float, now_str: s
         wtype = window_type(reset_iso, pid)
         reset_left = format_reset_left(reset_iso)
 
-        if used > THRESHOLD_PCT:
+        if used >= THRESHOLD_PCT:
             over_pools.append((p, wtype, reset_left))
             prev = state.get(state_key, {})
             prev_reset = prev.get("resetTime")
-            prev_ts = float(prev.get("alertedAt", 0))
             prev_used = float(prev.get("usedPct", 0))
+            same_window = bool(prev) and _same_reset_window(prev_reset, reset_iso)
 
-            if (
-                prev_reset != reset_iso
-                or (used >= 100 and prev_used < 100)
-                or (used - prev_used >= 15)
-                or (now_ts - prev_ts >= REPEAT_COOLDOWN_SEC)
-            ):
+            # Notify once per reset window when crossing THRESHOLD_PCT, plus once more if hitting 100%.
+            if not same_window or (used >= 100 and prev_used < 100):
                 should_notify = True
         else:
             state.pop(state_key, None)

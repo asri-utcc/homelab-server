@@ -40,14 +40,30 @@ DEFAULT_CAMS = {
 INTERVAL = 20
 DIFF_THRESHOLD = 9.0
 COOLDOWN = 90
+ALERT_COOLDOWN = 600  # Minimum seconds between Telegram photo alerts per camera (DB still logs every COOLDOWN)
+MAX_ALERTS_PER_HOUR = 3  # Cap Telegram alerts per camera per rolling hour to prevent floods
 MAX_CALLS_HOUR = 90
 KEEP_DAYS = 14
+DEFAULT_CAMERA_RULES = {
+    'หน้าบ้าน': {'away': True, 'night': [23, 5], 'alert_cooldown': 600},
+    'นอกบ้าน2': {'away': True, 'night': [23, 5], 'alert_cooldown': 600},
+    # ร้าน & C301 มีคนทำงานช่วงกลางวัน/หัวค่ำ — บันทึกประวัติลง DB ตลอด แต่แจ้ง Telegram เฉพาะกลางดึกจริงๆ
+    'ร้าน': {'away': False, 'night': [23, 5], 'alert_cooldown': 900},
+    'C301': {'away': False, 'night': [2, 5], 'alert_cooldown': 900},
+}
 
 
 def cfg() -> dict:
     if not CONFIG.exists():
-        CONFIG.write_text(json.dumps({'cameras': DEFAULT_CAMS, 'interval': INTERVAL, 'diff': DIFF_THRESHOLD,
-                                      'night_alert': True}, ensure_ascii=False, indent=1))
+        CONFIG.write_text(json.dumps({
+            'cameras': DEFAULT_CAMS,
+            'interval': INTERVAL,
+            'diff': DIFF_THRESHOLD,
+            'night_alert': True,
+            'alert_cooldown': ALERT_COOLDOWN,
+            'max_alerts_per_hour': MAX_ALERTS_PER_HOUR,
+            'camera_rules': DEFAULT_CAMERA_RULES,
+        }, ensure_ascii=False, indent=1))
     return json.loads(CONFIG.read_text())
 
 
@@ -89,17 +105,47 @@ def vision(jpeg: bytes, label: str) -> dict:
     return d if isinstance(d, dict) else (d[0] if d else {})
 
 
-def should_alert(d: dict) -> bool:
+def _in_hour_window(hour: int, window) -> bool:
+    if not window or not isinstance(window, (list, tuple)) or len(window) != 2:
+        return False
+    start_h, end_h = int(window[0]), int(window[1])
+    if start_h == end_h:
+        return False
+    if start_h < end_h:
+        return start_h <= hour < end_h
+    return hour >= start_h or hour < end_h
+
+
+def camera_rule(conf: dict, label: str) -> dict:
+    rules = conf.get('camera_rules') or {}
+    base = DEFAULT_CAMERA_RULES.get(label, {'away': True, 'night': [23, 5],
+                                            'alert_cooldown': conf.get('alert_cooldown', ALERT_COOLDOWN)})
+    custom = rules.get(label) if isinstance(rules, dict) else None
+    if isinstance(custom, dict):
+        return {**base, **custom}
+    return base
+
+
+def should_alert(d: dict, label: str, conf: dict | None = None) -> bool:
     if not (d.get('people') or d.get('packages')):
         return False
+    conf = conf or cfg()
+    rule = camera_rule(conf, label)
+    if rule.get('enabled', True) is False:
+        return False
     away = L.kv_get('presence', {}).get('state') == 'away'
-    h = L.now().hour
-    return away or (cfg().get('night_alert', True) and (h >= 23 or h < 5))
+    if away and rule.get('away', True):
+        return True
+    if conf.get('night_alert', True) and rule.get('night'):
+        return _in_hour_window(L.now().hour, rule['night'])
+    return False
 
 
 def loop(once: bool = False):
     prev: dict[str, Image.Image] = {}
     last_call: dict[str, float] = {}
+    last_alert: dict[str, float] = {}
+    alert_times: dict[str, list[float]] = {}
     calls: list[float] = []
     SNAP_DIR.mkdir(parents=True, exist_ok=True)
     tg = L.Telegram()
@@ -134,15 +180,27 @@ def loop(once: bool = False):
             if interesting:
                 img = str(SNAP_DIR / f"{L.now():%Y%m%d-%H%M%S}-{label}.jpg")
                 Path(img).write_bytes(jpeg)
-            alert = interesting and should_alert(d)
+            rule = camera_rule(conf, label)
+            cam_cd = int(rule.get('alert_cooldown', conf.get('alert_cooldown', ALERT_COOLDOWN)))
+            max_hr = int(rule.get('max_alerts_per_hour', conf.get('max_alerts_per_hour', MAX_ALERTS_PER_HOUR)))
+            recent_alerts = [ts for ts in alert_times.get(entity, []) if t0 - ts < 3600]
+            alert_times[entity] = recent_alerts
+            wants_alert = interesting and should_alert(d, label, conf)
+            throttled = wants_alert and (
+                (t0 - last_alert.get(entity, 0) < cam_cd) or (len(recent_alerts) >= max_hr)
+            )
+            alert = wants_alert and not throttled
             with db() as c:
                 c.execute('INSERT INTO cam_events(ts,camera,label,diff,description,people,vehicles,packages,animals,'
                           'alert,image) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
                           (int(t0), entity, label, round(diff, 1), d.get('description', ''), int(d.get('people') or 0),
                            int(d.get('vehicles') or 0), int(d.get('packages') or 0), int(d.get('animals') or 0),
                            int(alert), img))
-            L.log(f'{label} diff={diff:.1f} → {d.get("description")}')
+            tag = ' [alert]' if alert else (' [throttled]' if throttled else '')
+            L.log(f'{label} diff={diff:.1f}{tag} → {d.get("description")}')
             if alert and img:
+                last_alert[entity] = t0
+                recent_alerts.append(t0)
                 tg.send_file(img, caption=f"📷 <b>{L.esc(label)}</b> {L.now():%H:%M}\n{L.esc(d.get('description', ''))}",
                              method='sendPhoto', field='photo')
         if t0 - last_prune > 3600:

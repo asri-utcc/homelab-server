@@ -23,7 +23,8 @@ STATE_FILE = "/tmp/server_health_state.json"
 HISTORY_FILE = "/tmp/server_health_history.jsonl"
 PLANNED_RESTART_FILE = "/tmp/lab_dashboard_planned_restart"
 HISTORY_MAX_LINES = 288  # 24h at 5-minute intervals
-ALERT_COOLDOWN_SEC = 1800  # 30 minutes before re-alerting on unchanged ongoing issue
+ALERT_COOLDOWN_SEC = 3600  # Base 1h cooldown; ongoing unchanged alerts back off up to 4h
+ONGOING_COOLDOWN_SCHEDULE = (3600, 7200, 14400)  # 1h -> 2h -> 4h for unchanged ongoing issues
 
 THRESHOLDS = {
     "cpu_percent": 75.0,       # sustained average CPU% across samples
@@ -49,6 +50,13 @@ THRESHOLDS = {
 # Per-process PM2 memory overrides (MB) - e.g. AI models that naturally require more memory
 PM2_MEM_THRESHOLDS: dict[str, float] = {
     "whisper-stt": 4000.0,  # Faster-Whisper + VachanaTTS models take ~2.5-3.5 GB
+}
+
+# Scale-to-Zero / Auto-Sleep PM2 apps managed by lab-dashboard/game-sleep-manager.js
+# Clean `stopped` state (not `errored` and no crash-restart loop) is normal and must NOT alert.
+PM2_AUTO_SLEEP_APPS: set[str] = {
+    "valoria-rpg",
+    "iron-dominion",
 }
 
 DISK_MOUNTS = ["/", "/var", "/home", "/boot"]
@@ -494,6 +502,8 @@ def check_pm2(prev_restarts: dict[str, int]) -> tuple[list[str], dict[int, str],
                 except OSError:
                     pass
             if status != "online":
+                if name in PM2_AUTO_SLEEP_APPS and status == "stopped" and delta_r == 0:
+                    continue
                 issues.append(f"PM2 <code>{_esc(name)}</code> สถานะ: <b>{_esc(status)}</b> (restarts={restarts})")
                 app_bad = True
             if delta_r > 0 and not planned_dashboard_restart:
@@ -925,7 +935,10 @@ def main() -> int:
                 or (load5 >= max(peak_load5 * 1.35, peak_load5 + 2.0) and load5 >= load5_limit)
                 or (cpu_avg >= 92.0 and peak_cpu < 85.0)
             )
-            cooldown_expired = (now_ts - last_alert_ts) >= ALERT_COOLDOWN_SEC
+            alert_count = int(incident.get("alert_count", 1))
+            cooldown_idx = min(max(0, alert_count - 1), len(ONGOING_COOLDOWN_SCHEDULE) - 1)
+            effective_cooldown = ONGOING_COOLDOWN_SCHEDULE[cooldown_idx]
+            cooldown_expired = (now_ts - last_alert_ts) >= effective_cooldown
 
             incident["categories"] = sorted(prev_cats | categories)
             incident["peak_cpu"] = max(peak_cpu, cpu_avg)

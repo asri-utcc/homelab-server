@@ -425,8 +425,11 @@ def build_filter_prompt(user_prompt: str, cmd: str, exit_code: int, output: str,
             f"--- ข้อมูลเบื้องต้นจากสคริปต์ตรวจสุขภาพ ---\n{trimmed or '(ไม่มี output)'}\n--- จบข้อมูลเบื้องต้น ---\n\n"
             f"คำสั่งเพิ่มเติมจากเจ้าของเครื่อง:\n{instruction}\n\n"
             "แนวทางการสืบสวนเชิงลึก (สำคัญมาก):\n"
-            "1. หากสคริปต์รายงาน [ALERT], [ALERT-ESCALATED], [ALERT-ONGOING] หรือมี Load/CPU/RAM/Disk/Service ผิดปกติ หรือ Exit Code != 0 "
-            "<b>ห้ามตอบ SKIP เด็ดขาด</b> (ระบบตรวจวัดหลายรอบและกรอง spike สั้นๆ แล้ว)\n"
+            "1. หากสืบสวนแล้วพบความผิดปกติจริง (ระดับเฝ้าระวัง/วิกฤต, service ล่ม, crash loop, CPU/RAM/Disk สูงจริง หรือ Exit Code != 0) "
+            "<b>ต้องแจ้งเตือนเสมอ ห้ามตอบ SKIP</b>\n"
+            "   <b>ข้อยกเว้น (กันสแปม False Positive):</b> หากสืบสวนด้วยคำสั่งจริงแล้วพบหลักฐานชัดเจน 100% ว่าเป็น <b>False Positive / พฤติกรรมปกติที่ตั้งใจไว้</b> "
+            "(เช่น เซอร์วิส Auto-Sleep ที่หยุดเองอย่างสะอาด, หรือ cron ชั่วคราวที่จบไปแล้วและโหลด/CPU/RAM ตอนนี้กลับมาปกติไม่มี error) "
+            "ให้ตอบบรรทัดเดียวขึ้นต้นด้วย <code>SKIP_FALSE_POSITIVE: &lt;เหตุผลสั้นๆ&gt;</code> เพื่อไม่ส่งข้อความซ้ำซากรบกวนเข้า Telegram\n"
             "2. ให้ใช้เครื่องมือรันคำสั่ง Read-Only เจาะลึกหา <b>ต้นตอที่แท้จริง (Root Cause)</b> ก่อนตอบ เช่น:\n"
             "   - เช็กโปรเซส/cmd เต็ม: <code>ps -eo pid,ppid,pcpu,pmem,stat,etime,args --sort=-%cpu | head -n 20</code>\n"
             "   - เช็ก PM2: <code>/usr/local/bin/pm2 jlist</code> และดู log ล่าสุดใน <code>/home/dev/.pm2/logs/</code> หรือ <code>/home/dev/projects/OnePercentBotTrade/logs/</code>\n"
@@ -554,8 +557,13 @@ def _main() -> int:
             send_telegram(f"⚠️ <b>Cron Diagnostic Output (AI ขัดข้อง: {exc})</b>\n\n{output[:3300]}")
         return 1
 
-    first_line = reply.strip().splitlines()[0].strip().upper() if reply.strip() else ""
-    if first_line in ("SKIP", "NO_ALERT", "OK_SKIP"):
+    first_line = reply.strip().splitlines()[0].strip() if reply.strip() else ""
+    first_upper = first_line.upper()
+    is_recovered_out = "[RECOVERED]" in output
+    if first_upper.startswith("SKIP_FALSE_POSITIVE") and exit_code == 0 and not is_recovered_out:
+        print(f"[AI-FILTER:FALSE-POSITIVE-SKIP] {now_str} ({used}) {first_line}")
+        return 0
+    if first_upper in ("SKIP", "NO_ALERT", "OK_SKIP"):
         if hard_alert:
             print(f"[AI-OVERRIDE:NOTIFY] {now_str} AI returned SKIP on hard alert; sending raw report.")
             if not no_telegram and output:

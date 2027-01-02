@@ -44,6 +44,8 @@ function loadConfig() {
         port: 8112,
         listen: '127.0.0.1',
         publicUrl: 'https://homelab.tail285279.ts.net:10000/vpn',
+        adminUrl: 'https://homelab.tail285279.ts.net:8113/vpn/#admin',
+        adminPort: 8113,
         basePath: '/vpn',
         adminEmails: [],
         secret: '',
@@ -109,6 +111,7 @@ const FAM_SHORTCUTS = [
 const INDEX_HTML = path.join(__dirname, 'public', 'index.html');
 const GUIDE_HTML = path.join(__dirname, 'public', 'guide.html');
 const GUIDE_ASSETS_DIR = path.join(__dirname, 'public', 'guide');
+const PUBLIC_DIR = path.join(__dirname, 'public');
 
 let fwStatus = { ok: null, at: 0, error: '' };
 let lastStats = {};
@@ -119,6 +122,8 @@ const isEmail = (e) => typeof e === 'string' && e.length <= 254 && /^[^\s@<>()",
 const slug = (s, n = 12, fb = 'x') => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, n) || fb;
 const isAdmin = (u) => !!u && u.role === 'admin' && u.status === 'active';
 const link = (hash = '') => `${cfg.publicUrl}/${hash}`;
+const adminLink = () => cfg.adminUrl || link('#admin');
+const isAdminPort = (req) => !!cfg.adminPort && String(req.headers.host || '').toLowerCase().endsWith(`:${cfg.adminPort}`);
 
 function send(res, code, obj, headers = {}) {
     const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
@@ -185,13 +190,28 @@ class HttpError extends Error {
 }
 
 // ── sessions & users ─────────────────────────────────────────────────────────
+function tailscaleAdminUser(req) {
+    // Only trust Tailscale-User-Login on loopback Tailnet-only admin port (never AllowFunnel, never behind Caddy)
+    const remote = req.socket.remoteAddress || '';
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) return null;
+    if (req.headers['via']) return null;
+    if (!isAdminPort(req)) return null;
+    const tsLogin = String(req.headers['tailscale-user-login'] || '').trim().toLowerCase();
+    if (!tsLogin || !cfg.adminEmails.includes(tsLogin)) return null;
+    const u = S.users[tsLogin];
+    return (u && u.role === 'admin' && u.status === 'active') ? u : null;
+}
+
 function currentUser(req) {
     const tok = cookies(req).fv_sess;
-    if (!tok) return null;
-    const sess = S.sessions[hmac(tok)];
-    if (!sess || sess.expiresAt < Date.now()) return null;
-    const u = S.users[sess.email];
-    return u || null;
+    if (tok) {
+        const sess = S.sessions[hmac(tok)];
+        if (sess && sess.expiresAt >= Date.now()) {
+            const u = S.users[sess.email];
+            if (u) return u;
+        }
+    }
+    return tailscaleAdminUser(req);
 }
 
 function startSession(res, email, extraHeaders = []) {
@@ -596,7 +616,7 @@ function requestButtons(r) {
         ],
         [
             { text: '⏸️ ข้ามไว้ก่อน', callback_data: `fvs:${r.id}` },
-            { text: '🔗 เปิดหน้าแอดมิน', url: link('#admin') },
+            { text: '🔗 เปิดหน้าแอดมิน', url: adminLink() },
         ],
     ];
 }
@@ -1052,6 +1072,7 @@ async function handleApi(req, res, p, u, ip) {
 async function handle(req, res) {
     const url = new URL(req.url, 'http://local');
     let p = url.pathname;
+    if (p === '/' && isAdminPort(req)) { res.writeHead(302, { Location: `${cfg.basePath}/${url.search}#admin` }); return res.end(); }
     if (p === cfg.basePath) { res.writeHead(302, { Location: `${cfg.basePath}/${url.search}` }); return res.end(); }
     if (p.startsWith(`${cfg.basePath}/`)) p = p.slice(cfg.basePath.length);
     const ip = clientIp(req);
@@ -1103,7 +1124,7 @@ async function handle(req, res) {
                     ddns: health.ddns,
                     relay: relay.status(),
                     counts: { users: Object.keys(S.users).length, devices: devs.length, online, pending },
-                    adminUrl: link('#admin'),
+                    adminUrl: adminLink(),
                 });
             }
             if (req.method === 'GET' && p === '/internal/telegram/devices') {
@@ -1111,7 +1132,7 @@ async function handle(req, res) {
                     .filter((d) => d.status !== 'removed')
                     .sort((a, b) => a.address.localeCompare(b.address, 'en', { numeric: true }))
                     .map((d) => ({ ...deviceView(d, true), ownerName: (S.users[d.owner] && S.users[d.owner].name) || d.owner }));
-                return send(res, 200, { ok: true, devices: devs, adminUrl: link('#admin') });
+                return send(res, 200, { ok: true, devices: devs, adminUrl: adminLink() });
             }
             const actm = p.match(/^\/internal\/telegram\/devices\/([\w]+)\/action$/);
             if (req.method === 'POST' && actm) {
@@ -1131,7 +1152,7 @@ async function handle(req, res) {
                 else throw new HttpError(400, 'action ไม่ถูกต้อง');
                 store.audit(adminEmail, `telegram.device.${action}`, { id: d.id, name: d.name });
                 await reconcile(`telegram.${action}`);
-                return send(res, 200, { ok: true, device: { ...deviceView(d, true), ownerName: (S.users[d.owner] && S.users[d.owner].name) || d.owner }, adminUrl: link('#admin') });
+                return send(res, 200, { ok: true, device: { ...deviceView(d, true), ownerName: (S.users[d.owner] && S.users[d.owner].name) || d.owner }, adminUrl: adminLink() });
             }
             if (req.method === 'GET' && p === '/internal/telegram/requests') {
                 const pending = Object.values(S.requests)
@@ -1141,7 +1162,7 @@ async function handle(req, res) {
                         const usr = S.users[r.email];
                         return { ...r, userName: usr ? usr.name : r.email, userVia: usr ? (usr.via || '') : '' };
                     });
-                return send(res, 200, { ok: true, requests: pending, adminUrl: link('#admin') });
+                return send(res, 200, { ok: true, requests: pending, adminUrl: adminLink() });
             }
             const dm = p.match(/^\/internal\/telegram\/requests\/([\w]+)\/decide$/);
             if (req.method === 'POST' && dm) {
@@ -1155,9 +1176,42 @@ async function handle(req, res) {
                 decideRequest(r, !!body.approve, { email: adminEmail }, { note: body.note || '', days: body.days });
                 await reconcile('request.decide.telegram');
                 const usr = S.users[r.email];
-                return send(res, 200, { ok: true, request: r, userName: usr ? usr.name : r.email, adminUrl: link('#admin') });
+                return send(res, 200, { ok: true, request: r, userName: usr ? usr.name : r.email, adminUrl: adminLink() });
             }
             throw new HttpError(404, 'not found');
+        }
+
+        if (p === '/manifest.webmanifest') {
+            const adminApp = isAdminPort(req);
+            const manifest = {
+                name: adminApp ? 'Family VPN Admin' : 'Family VPN',
+                short_name: adminApp ? 'VPN Admin' : 'Family VPN',
+                description: 'ควบคุม Family VPN ส่วนตัวของบ้าน (WireGuard + Split DNS + ACL)',
+                lang: 'th',
+                id: adminApp ? `${cfg.basePath}/#admin` : `${cfg.basePath}/`,
+                start_url: adminApp ? `${cfg.basePath}/#admin` : `${cfg.basePath}/`,
+                scope: `${cfg.basePath}/`,
+                display: 'standalone',
+                background_color: '#0d1117',
+                theme_color: '#0d1117',
+                icons: [
+                    { src: `${cfg.basePath}/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+                    { src: `${cfg.basePath}/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+                    { src: `${cfg.basePath}/icon.svg`, sizes: 'any', type: 'image/svg+xml' },
+                ],
+            };
+            return send(res, 200, manifest, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' });
+        }
+
+        if (p === '/icon.svg' || p === '/icon-192.png' || p === '/icon-512.png') {
+            const full = path.join(PUBLIC_DIR, p.slice(1));
+            if (!full.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(full)) throw new HttpError(404, 'not found');
+            res.writeHead(200, {
+                'Content-Type': p.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
+                'Cache-Control': 'public, max-age=86400',
+                'X-Content-Type-Options': 'nosniff',
+            });
+            return fs.createReadStream(full).pipe(res);
         }
 
         if (p === '/' || p === '/index.html') {

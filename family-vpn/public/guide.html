@@ -310,6 +310,7 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
       <div class="scroll">
         <table>
           <tr><th>รายการ</th><th>ค่า / ที่อยู่</th><th>หมายเหตุ</th></tr>
+          <tr><td><b>หน้าแอดมิน (เฉพาะเจ้าของ · ไม่ชนแอปฝากขาย)</b></td><td><code>https://homelab.tail285279.ts.net:8113/vpn/#admin</code></td><td>ผ่าน Tailscale Serve (Tailnet เท่านั้น · ล็อกอินแอดมินอัตโนมัติ)</td></tr>
           <tr><td><b>พอร์ทัล (นอกบ้าน / ส่งให้ญาติ)</b></td><td><code>https://homelab.tail285279.ts.net:10000/vpn/</code></td><td>ผ่าน Tailscale Funnel</td></tr>
           <tr><td><b>พอร์ทัล (ในบ้าน / ต่อ VPN อยู่)</b></td><td><code>https://homelab.tail285279.ts.net/vpn/</code></td><td>ผ่าน Caddy proxy</td></tr>
           <tr><td><b>อีเมลแอดมินหลัก</b></td><td><code>asri.utcc@gmail.com</code></td><td>กำหนดใน <code>adminEmails</code> ของ config.json</td></tr>
@@ -492,7 +493,7 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
             <div class="lg-item"><span class="num g">3</span><div><b>กดอนุมัติในคลิกเดียว:</b> คำขอที่ค้างอยู่จะเรียงจากใหม่สุดลงมาข้างล่าง ตารางกว้างๆ เลื่อนซ้าย-ขวาได้</div></div>
           </div>
           <div class="callout">
-            <b>ทริก:</b> กด "เพิ่มลงหน้าจอหลัก" (Add to Home Screen) บน Chrome/Safari ที่หน้า <code>https://homelab.tail285279.ts.net:10000/vpn/#admin</code> จะเปิดได้เหมือนแอปส่วนตัว
+            <b>ทริก:</b> เปิด <code>https://homelab.tail285279.ts.net:8113/vpn/#admin</code> บน Chrome/Safari แล้วกด "เพิ่มลงหน้าจอหลัก" (Add to Home Screen) จะได้แอป <b>VPN Admin</b> แยกต่างหาก ไม่ชนกับแอป "ฝากขายหน่อยนะ" ที่อยู่พอร์ต <code>:10000</code> และเข้าด้วยสิทธิ์แอดมิน Tailscale อัตโนมัติ!
           </div>
         </div>
       </div>

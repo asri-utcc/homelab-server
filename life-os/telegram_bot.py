@@ -378,7 +378,7 @@ def cmd_vpnstatus(_=None):
     ddns = res.get('ddns', {})
     rel = res.get('relay', {})
     cnt = res.get('counts', {})
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:10000/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
     ddns_str = '✅ ตรง' if ddns.get('match') is True else ('🚨 ไม่ตรง!' if ddns.get('match') is False else '⏳ รอเช็ก')
     text = (
         f"🛡️ <b>สถานะ Family VPN</b>\n"
@@ -410,7 +410,7 @@ def cmd_vpnlist(_=None):
         reply(f'❌ อ่านรายการเครื่องไม่สำเร็จ ({code})')
         return
     devs = res.get('devices', [])
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:10000/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
     if not devs:
         reply('🖥️ Family VPN ยังไม่มีเครื่องในระบบ')
         return
@@ -435,7 +435,7 @@ def cmd_vpn(_):
         reply(f'❌ อ่านคิว Family VPN ไม่สำเร็จ: <code>{L.esc(res.get("error", code))}</code>')
         return
     reqs = res.get('requests', [])
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:10000/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
     if not reqs:
         cmd_vpnstatus()
         return
@@ -464,7 +464,7 @@ def cmd_vpn(_):
         })
 
 
-def _fv_edit_card(cb: dict, suffix_html: str, admin_url: str = 'https://homelab.tail285279.ts.net:10000/vpn/#admin'):
+def _fv_edit_card(cb: dict, suffix_html: str, admin_url: str = 'https://homelab.tail285279.ts.net:8113/vpn/#admin'):
     msg = cb.get('message') or {}
     chat_id = msg.get('chat', {}).get('id')
     msg_id = msg.get('message_id')
@@ -498,7 +498,7 @@ def _fv_callback(cb: dict, kind: str, rid: str):
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'ติดต่อ family-vpn ไม่ได้', 'show_alert': True})
         reply(f'❌ ติดต่อ family-vpn ไม่ได้: <code>{L.esc(str(e)[:200])}</code>')
         return
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:10000/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
     if code == 409:
         st = res.get('status', '')
         st_th = {'approved': 'อนุมัติแล้ว', 'denied': 'ไม่อนุมัติแล้ว', 'cancelled': 'ผู้ขอยกเลิกแล้ว'}.get(st, st or 'จัดการไปแล้ว')
@@ -538,7 +538,7 @@ def _fv_device_callback(cb: dict, kind: str, did: str):
         return
     TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': toast})
     d = res.get('device')
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:10000/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
     msg = cb.get('message') or {}
     if d and msg.get('chat', {}).get('id') and msg.get('message_id'):
         text, kb = _fv_device_card(d, admin_url)

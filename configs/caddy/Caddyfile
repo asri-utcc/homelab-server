@@ -57,6 +57,7 @@ import /etc/caddy/auth.caddy
 
 	redir /iot /iot/
 	handle_path /iot/* {
+		import auth
 		reverse_proxy host.docker.internal:8095
 	}
 
@@ -121,6 +122,28 @@ https://192.168.1.123 {
 
 http://192.168.1.123, http://100.93.214.79, http://:80 {
 	import routes
+}
+
+# ── Family VPN short .fam app domains ───────────────────────────────────────
+http://pos.fam {
+	redir https://homelab.tail285279.ts.net/khaidee{uri} 302
+}
+http://english.fam {
+	redir https://homelab.tail285279.ts.net/brightspeak{uri} 302
+}
+http://iot.fam {
+	# Redirects to VIP:8095 so IoT Dashboard port ACL in FV_FWD is strictly enforced
+	redir http://10.10.10.1:8095{uri} 302
+}
+http://files.fam {
+	redir https://homelab.tail285279.ts.net/files{uri} 302
+}
+http://vpn.fam, http://home.fam {
+	redir https://homelab.tail285279.ts.net/vpn{uri} 302
+}
+http://ha.fam {
+	# Redirects to VIP:8123 so Home Assistant port ACL in FV_FWD is still strictly enforced
+	redir http://10.10.10.1:8123{uri} 302
 }
 
 # ── PM2 Web UI ──────────────────────────────────────────────────────────────

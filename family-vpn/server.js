@@ -30,6 +30,7 @@ const { DnsFilter, normalizeDomain } = require('./lib/dns-filter');
 const { Metrics, bkkParts } = require('./lib/metrics');
 const { HealthMonitor } = require('./lib/health');
 const { WsUdpRelay, buildRelayClientPy } = require('./lib/relay');
+const { normalizeMac, sendWol, scanLanNeighbors } = require('./lib/wol');
 const { sendMail, telegram, esc } = require('./lib/notify');
 
 const CONF_DIR = process.env.FV_CONF_DIR || path.join(os.homedir(), '.config', 'family-vpn');
@@ -63,6 +64,10 @@ function loadConfig() {
         dnsPort: 5454,
         dnsZone: 'fam',
         upstreamDns: ['1.1.1.1', '8.8.8.8'],
+        dohEnabled: true,
+        dnsCacheEnabled: true,
+        wolBroadcast: '192.168.1.255',
+        homeCountry: 'TH',
         // Single VPN VIP DNS so OS resolvers cannot bypass split-DNS (.fam / ad-block / SafeSearch) via public secondary DNS
         clientDns: ['10.10.10.1'],
         dnsOverrides: {
@@ -102,12 +107,13 @@ const wg = new WgEasy({ envFile: cfg.labEnvFile });
 const S = store.data;
 S.p2pRules = S.p2pRules || {};
 S.magicLinks = S.magicLinks || {};
+S.wolHosts = S.wolHosts || {};
 S.dnsFilter = S.dnsFilter || { allow: [], block: [] };
 
 const FAM_SHORTCUTS = [
     { host: 'pos.fam', name: 'Mizan POS', icon: '🧾', url: 'http://pos.fam' },
     { host: 'english.fam', name: 'BrightSpeak', icon: '🗣️', url: 'http://english.fam' },
-    { host: 'iot.fam', name: 'IoT Dashboard', icon: '💡', url: 'http://iot.fam' },
+    { host: 'iot.fam', name: 'IoT Dashboard (ต้องมีสิทธิ์ 8095)', icon: '💡', url: 'http://iot.fam' },
     { host: 'files.fam', name: 'ไฟล์ของบ้าน', icon: '📁', url: 'http://files.fam' },
     { host: 'ha.fam', name: 'Home Assistant (ต้องมีสิทธิ์ 8123)', icon: '🏡', url: 'http://ha.fam' },
     { host: 'vpn.fam', name: 'Family VPN Portal', icon: '🛡️', url: 'http://vpn.fam' },
@@ -410,9 +416,20 @@ function deviceView(d, withAdmin = false) {
         dailyQuotaGb: Number(d.dailyQuotaGb) || 0, quotaAction: d.quotaAction || 'block_internet', todayBytes, quotaHit: acc.quotaHit,
         schedule: d.schedule || null, curfewHit: acc.curfewHit,
         watchOffline: !!d.watchOffline, watchHours: d.watchHours || '24/7', offlineMin: Number(d.offlineMin) || 15,
+        watchAnomaly: d.watchAnomaly !== false,
+        wolMac: d.wolMac || '', wolTarget: d.wolTarget || '', wolPort: Number(d.wolPort) || 9, lastWolAt: d.lastWolAt || 0,
         online: !!st.online, latestHandshake: st.latestHandshake || 0, rx: st.rx || 0, tx: st.tx || 0,
     };
-    if (withAdmin) v.endpoint = st.endpoint || '';
+    if (withAdmin) {
+        v.endpoint = st.endpoint || '';
+        v.lastEndpointIp = d.lastEndpointIp || '';
+        v.lastEndpointCountry = d.lastEndpointCountry || '';
+        v.lastEndpointCountryName = d.lastEndpointCountryName || '';
+        v.lastEndpointCity = d.lastEndpointCity || '';
+        v.lastEndpointIsp = d.lastEndpointIsp || '';
+        v.lastAnomaly = d.lastAnomaly || null;
+        v.knownIpsCount = Array.isArray(d.knownIps) ? d.knownIps.length : 0;
+    }
     return v;
 }
 
@@ -446,9 +463,10 @@ function createDevice(owner, name, kind) {
             profile: kind === 'iot' ? 'iot' : 'apps', status: 'active', createdAt: Date.now(),
             expiresAt: Date.now() + (kind === 'iot' ? cfg.iotTtlDays : cfg.deviceTtlDays) * DAY,
             internetUntil: null, extraPorts: [],
-            dnsPolicy: kind === 'iot' ? 'off' : (isAdmin(u) ? 'off' : 'ads'),
+            dnsPolicy: kind === 'iot' ? 'off' : (u && DNS_POLICIES[u.defaultDnsPolicy] ? u.defaultDnsPolicy : (isAdmin(u) ? 'off' : 'ads')),
             speedMbps: 0, dailyQuotaGb: 0, quotaAction: 'block_internet',
             schedule: null, watchOffline: kind === 'iot', watchHours: '24/7', offlineMin: 15,
+            watchAnomaly: true, wolMac: '', wolTarget: '', wolPort: 9,
         };
         S.devices[id] = d;
         store.audit(owner, 'device.create', { id, name: d.name, kind, address });
@@ -636,6 +654,7 @@ async function reconcileOnce(reason) {
     }
     health.checkExpiryWarnings(now);
     health.checkOfflineWatch(now);
+    health.checkEndpointAnomalies(now).catch(() => {});
 }
 
 // Re-apply immediately when lab-wireguard (re)starts — its iptables live in the container netns.
@@ -659,7 +678,17 @@ function dnsOverrides() {
     }
     return m;
 }
-const dns = new SplitDns({ bind: cfg.dnsBind, port: cfg.dnsPort, upstream: cfg.upstreamDns, zone: cfg.dnsZone, overrides: dnsOverrides, filter: dnsFilter, log });
+const dns = new SplitDns({
+    bind: cfg.dnsBind,
+    port: cfg.dnsPort,
+    upstream: cfg.upstreamDns,
+    dohEnabled: cfg.dohEnabled !== false,
+    cacheEnabled: cfg.dnsCacheEnabled !== false,
+    zone: cfg.dnsZone,
+    overrides: dnsOverrides,
+    filter: dnsFilter,
+    log,
+});
 const health = new HealthMonitor({
     getWgHost: () => readEnvFile(cfg.labEnvFile).WG_HOST || '',
     getState: () => S,
@@ -667,9 +696,11 @@ const health = new HealthMonitor({
     telegram,
     sendMail,
     link,
+    adminLink,
     esc,
     log,
     save: () => store.save(),
+    homeCountry: cfg.homeCountry || 'TH',
 });
 const relay = new WsUdpRelay({
     basePath: cfg.basePath,
@@ -741,11 +772,25 @@ function notifyUser(email, subject, html) {
 }
 
 function requestButtons(r) {
-    const approveLabel = r.type === 'user'
-        ? '✅ อนุมัติเข้าวง'
-        : r.type === 'internet'
-            ? `✅ อนุมัติ (${r.days ? `${r.days} วัน` : 'ถาวร'})`
-            : '✅ อนุมัติสิทธิ์';
+    if (r.type === 'user') {
+        return [
+            [
+                { text: '✅ อนุมัติ (🛡️ กันโฆษณา)', callback_data: `fva_ads:${r.id}` },
+                { text: '✅ อนุมัติ (👨‍👩‍👧 เด็ก)', callback_data: `fva_fam:${r.id}` },
+            ],
+            [
+                { text: '✅ อนุมัติ (🔓 ไม่กรอง)', callback_data: `fva_off:${r.id}` },
+                { text: '❌ ไม่อนุมัติ', callback_data: `fvd:${r.id}` },
+            ],
+            [
+                { text: '⏸️ ข้ามไว้ก่อน', callback_data: `fvs:${r.id}` },
+                { text: '🔗 เปิดหน้าแอดมิน', url: adminLink() },
+            ],
+        ];
+    }
+    const approveLabel = r.type === 'internet'
+        ? `✅ อนุมัติ (${r.days ? `${r.days} วัน` : 'ถาวร'})`
+        : '✅ อนุมัติสิทธิ์';
     return [
         [
             { text: approveLabel, callback_data: `fva:${r.id}` },
@@ -779,6 +824,10 @@ function decideRequest(r, approve, admin, body) {
         if (approve) {
             u.status = 'active';
             u.approvedAt = Date.now();
+            if (body.dnsPolicy && DNS_POLICIES[body.dnsPolicy]) {
+                u.defaultDnsPolicy = body.dnsPolicy;
+                r.grantedDnsPolicy = body.dnsPolicy;
+            }
             notifyUser(u.email, 'อนุมัติเข้าวง Family VPN แล้ว', '<p>แอดมินอนุมัติแล้ว เข้าไปเพิ่มเครื่องและสแกน QR ได้เลย</p>');
         } else {
             u.status = 'suspended';
@@ -1016,13 +1065,14 @@ async function handleApi(req, res, p, u, ip) {
             audit: S.audit.slice(-200).reverse(),
             p2pRules: Object.values(S.p2pRules || {}).sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
             magicLinks: Object.values(S.magicLinks || {}).filter((ml) => !ml.revoked && ml.expiresAt > Date.now()).map(({ id, deviceId, deviceName, variant, createdAt, expiresAt, views, maxViews }) => ({ id, deviceId, deviceName, variant, createdAt, expiresAt, views, maxViews })),
+            wolHosts: Object.values(S.wolHosts || {}).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'th')),
             dnsFilter: dnsFilter.status(),
             health: health.status(),
             metrics: metrics.summary(),
             relay: relay.status(),
             legacy,
             firewall: fwStatus,
-            dns: { listening: !!dns.listening, ...dns.stats, bind: `${cfg.dnsBind}:${cfg.dnsPort}-${cfg.dnsPort + 2}` },
+            dns: { ...dns.status(), bind: `${cfg.dnsBind}:${cfg.dnsPort}-${cfg.dnsPort + 2}` },
             server: { endpoint: readEnvFile(cfg.labEnvFile).WG_HOST || '', familyCidr: cfg.familyCidr, vip: cfg.vip, googleEnabled: googleEnabled(), googleRedirect: googleRedirect() },
         });
     }
@@ -1099,15 +1149,99 @@ async function handleApi(req, res, p, u, ip) {
         if (body.watchOffline !== undefined) d.watchOffline = !!body.watchOffline;
         if (body.watchHours !== undefined) d.watchHours = String(body.watchHours || '24/7').trim().slice(0, 20) || '24/7';
         if (body.offlineMin !== undefined) d.offlineMin = Math.max(5, Math.min(1440, Number(body.offlineMin) || 15));
+        if (body.watchAnomaly !== undefined) d.watchAnomaly = !!body.watchAnomaly;
+        if (body.trustEndpoint) {
+            d.knownIps = Array.isArray(d.knownIps) ? d.knownIps : [];
+            if (d.lastEndpointIp && !d.knownIps.includes(d.lastEndpointIp)) d.knownIps.push(d.lastEndpointIp);
+            if (d.knownIps.length > 20) d.knownIps.splice(0, d.knownIps.length - 20);
+            d.lastAnomaly = null;
+            d.lastAnomalyKey = '';
+        }
+        if (body.wolMac !== undefined) {
+            const rawMac = String(body.wolMac || '').trim();
+            if (!rawMac) {
+                d.wolMac = '';
+            } else {
+                const nm = normalizeMac(rawMac);
+                if (!nm) throw new HttpError(400, 'MAC address ไม่ถูกต้อง (ตัวอย่าง AA:BB:CC:DD:EE:FF)');
+                d.wolMac = nm;
+            }
+        }
+        if (body.wolTarget !== undefined) d.wolTarget = String(body.wolTarget || '').trim().slice(0, 120);
+        if (body.wolPort !== undefined) d.wolPort = Math.max(1, Math.min(65535, Number(body.wolPort) || 9));
         if (Array.isArray(body.extraPorts)) d.extraPorts = body.extraPorts.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 65536);
         const auditPatch = {};
-        for (const k of ['profile', 'dnsPolicy', 'internetDays', 'status', 'extendDays', 'speedMbps', 'dailyQuotaGb', 'quotaAction', 'schedule', 'watchOffline', 'watchHours', 'offlineMin', 'extraPorts']) {
+        for (const k of ['profile', 'dnsPolicy', 'internetDays', 'status', 'extendDays', 'speedMbps', 'dailyQuotaGb', 'quotaAction', 'schedule', 'watchOffline', 'watchHours', 'offlineMin', 'watchAnomaly', 'trustEndpoint', 'wolMac', 'wolTarget', 'wolPort', 'extraPorts']) {
             if (body[k] !== undefined) auditPatch[k] = body[k];
         }
         store.audit(u.email, 'device.update', { id: d.id, name: d.name, ...auditPatch });
         if (d.status !== 'active') relay.disconnectDevice(d.id);
         await reconcile('device.update');
         return send(res, 200, { ok: true, device: deviceView(d, true) });
+    }
+
+    m = p.match(/^\/api\/admin\/devices\/([\w]+)\/wake$/);
+    if (method === 'POST' && m) {
+        const d = S.devices[m[1]];
+        if (!d || d.status === 'removed') throw new HttpError(404, 'ไม่พบเครื่อง');
+        if (!d.wolMac) throw new HttpError(400, 'เครื่องนี้ยังไม่ได้ตั้งค่า MAC Address สำหรับ Wake-on-LAN');
+        const resWol = await sendWol({ mac: d.wolMac, target: d.wolTarget || cfg.wolBroadcast || '192.168.1.255', port: d.wolPort || 9, bindIp: cfg.hostIp });
+        d.lastWolAt = Date.now();
+        store.audit(u.email, 'wol.send', { id: d.id, name: d.name, ...resWol });
+        store.save();
+        return send(res, 200, { ok: true, ...resWol, name: d.name, lastWolAt: d.lastWolAt });
+    }
+
+    if (method === 'GET' && p === '/api/admin/wol/lan') {
+        const neighbors = await scanLanNeighbors();
+        return send(res, 200, { ok: true, neighbors });
+    }
+
+    if (method === 'POST' && p === '/api/admin/wol') {
+        const name = String(body.name || '').trim().slice(0, 60);
+        const mac = normalizeMac(body.mac);
+        if (!name) throw new HttpError(400, 'ระบุชื่อเครื่องก่อน');
+        if (!mac) throw new HttpError(400, 'MAC address ไม่ถูกต้อง (ตัวอย่าง AA:BB:CC:DD:EE:FF)');
+        const target = String(body.target || cfg.wolBroadcast || '192.168.1.255').trim().slice(0, 120) || '192.168.1.255';
+        const port = Math.max(1, Math.min(65535, Number(body.port) || 9));
+        const id = (body.id && S.wolHosts[body.id]) ? body.id : store.newId('wol');
+        S.wolHosts[id] = {
+            id, name, mac, target, port,
+            note: String(body.note || '').trim().slice(0, 100),
+            lastWolAt: (S.wolHosts[id] && S.wolHosts[id].lastWolAt) || 0,
+            createdAt: (S.wolHosts[id] && S.wolHosts[id].createdAt) || Date.now(),
+        };
+        store.audit(u.email, 'wol.host.save', { id, name, mac, target, port });
+        store.save();
+        return send(res, 200, { ok: true, host: S.wolHosts[id] });
+    }
+
+    m = p.match(/^\/api\/admin\/wol\/([\w]+)\/wake$/);
+    if (method === 'POST' && m) {
+        const h = S.wolHosts[m[1]];
+        if (!h) throw new HttpError(404, 'ไม่พบเครื่อง Wake-on-LAN นี้');
+        const resWol = await sendWol({ mac: h.mac, target: h.target || cfg.wolBroadcast || '192.168.1.255', port: h.port || 9, bindIp: cfg.hostIp });
+        h.lastWolAt = Date.now();
+        store.audit(u.email, 'wol.send', { id: h.id, name: h.name, ...resWol });
+        store.save();
+        return send(res, 200, { ok: true, ...resWol, name: h.name, lastWolAt: h.lastWolAt });
+    }
+
+    m = p.match(/^\/api\/admin\/wol\/([\w]+)$/);
+    if (method === 'DELETE' && m) {
+        const h = S.wolHosts[m[1]];
+        if (h) {
+            delete S.wolHosts[m[1]];
+            store.audit(u.email, 'wol.host.delete', { id: h.id, name: h.name });
+            store.save();
+        }
+        return send(res, 200, { ok: true });
+    }
+
+    if (method === 'POST' && p === '/api/admin/dns-cache/clear') {
+        const cleared = dns.clearCache();
+        store.audit(u.email, 'dns.cache_clear', { cleared });
+        return send(res, 200, { ok: true, cleared, dns: dns.status() });
     }
 
     m = p.match(/^\/api\/admin\/devices\/([\w]+)\/magic-link$/);
@@ -1190,7 +1324,8 @@ async function handleApi(req, res, p, u, ip) {
         store.audit(u.email, 'dns_filter.update', { allow: S.dnsFilter.allow.length, block: S.dnsFilter.block.length, refresh: !!body.refresh });
         store.save();
         if (body.refresh) await dnsFilter.refresh(true);
-        return send(res, 200, { ok: true, dnsFilter: dnsFilter.status() });
+        dns.clearCache();
+        return send(res, 200, { ok: true, dnsFilter: dnsFilter.status(), dns: dns.status() });
     }
 
     if (method === 'POST' && p === '/api/admin/ddns-check') {
@@ -1238,7 +1373,7 @@ async function handle(req, res) {
     const u = currentUser(req);
 
     try {
-        if (p === '/healthz') return send(res, 200, { ok: true, firewall: fwStatus.ok, masquerade: !!fwStatus.masquerade, mqttTarget: fwStatus.mqttTarget || '', dns: !!dns.listening, ddnsMatch: health.ddns.match, relaySessions: relay.stats.activeSessions });
+        if (p === '/healthz') return send(res, 200, { ok: true, firewall: fwStatus.ok, masquerade: !!fwStatus.masquerade, mqttTarget: fwStatus.mqttTarget || '', dns: !!dns.listening, doh: !!dns.dohEnabled, dnsCacheSize: dns.cache.size, ddnsMatch: health.ddns.match, relaySessions: relay.stats.activeSessions });
 
         // One-time Magic Setup Link (Phase C):
         //   - GET renders a safe landing page WITHOUT PrivateKey/QR (so LINE/Messenger/Telegram preview bots can never leak keys or burn views)
@@ -1309,14 +1444,15 @@ async function handle(req, res) {
                 const devs = Object.values(S.devices).filter((d) => d.status !== 'removed').map((d) => deviceView(d, true));
                 const online = devs.filter((d) => d.online).length;
                 const pending = Object.values(S.requests).filter((r) => r.status === 'pending').length;
+                const wolCount = Object.keys(S.wolHosts || {}).length + devs.filter((d) => !!d.wolMac).length;
                 return send(res, 200, {
                     ok: true,
                     firewall: fwStatus,
-                    dns: { listening: !!dns.listening, ...dns.stats },
+                    dns: dns.status(),
                     dnsFilter: { adsCount: dnsFilter.adsSet.size, familyCount: dnsFilter.familySet.size, blockedTotal: dnsFilter.blockedTotal },
                     ddns: health.ddns,
                     relay: relay.status(),
-                    counts: { users: Object.keys(S.users).length, devices: devs.length, online, pending },
+                    counts: { users: Object.keys(S.users).length, devices: devs.length, online, pending, wolCount },
                     adminUrl: adminLink(),
                 });
             }
@@ -1334,7 +1470,7 @@ async function handle(req, res) {
                 const body = await readBody(req);
                 const action = String(body.action || '');
                 const adminEmail = cfg.adminEmails[0] || 'telegram-admin';
-                if (action === 'disable') d.status = 'disabled';
+                if (action === 'disable') { d.status = 'disabled'; relay.disconnectDevice(d.id); }
                 else if (action === 'enable') d.status = 'active';
                 else if (action === 'revoke_internet') d.internetUntil = null;
                 else if (action === 'watch_on') d.watchOffline = true;
@@ -1342,10 +1478,80 @@ async function handle(req, res) {
                 else if (action === 'dns_off') d.dnsPolicy = 'off';
                 else if (action === 'dns_ads') d.dnsPolicy = 'ads';
                 else if (action === 'dns_family') d.dnsPolicy = 'family';
-                else throw new HttpError(400, 'action ไม่ถูกต้อง');
+                else if (action === 'rotate_and_disable') {
+                    await rotateDevice(d, adminEmail);
+                    d.status = 'disabled';
+                    d.lastAnomaly = null;
+                    relay.disconnectDevice(d.id);
+                } else if (action === 'trust_endpoint') {
+                    d.knownIps = Array.isArray(d.knownIps) ? d.knownIps : [];
+                    if (d.lastEndpointIp && !d.knownIps.includes(d.lastEndpointIp)) d.knownIps.push(d.lastEndpointIp);
+                    if (d.knownIps.length > 20) d.knownIps.splice(0, d.knownIps.length - 20);
+                    d.lastAnomaly = null;
+                    d.lastAnomalyKey = '';
+                } else if (action === 'wake') {
+                    if (!d.wolMac) throw new HttpError(400, 'เครื่องนี้ยังไม่ได้ตั้งค่า MAC Address');
+                    const resWol = await sendWol({ mac: d.wolMac, target: d.wolTarget || cfg.wolBroadcast || '192.168.1.255', port: d.wolPort || 9, bindIp: cfg.hostIp });
+                    d.lastWolAt = Date.now();
+                    store.audit(adminEmail, 'telegram.wol.send', { id: d.id, name: d.name, ...resWol });
+                    store.save();
+                    return send(res, 200, { ok: true, wol: resWol, device: { ...deviceView(d, true), ownerName: (S.users[d.owner] && S.users[d.owner].name) || d.owner }, adminUrl: adminLink() });
+                } else throw new HttpError(400, 'action ไม่ถูกต้อง');
                 store.audit(adminEmail, `telegram.device.${action}`, { id: d.id, name: d.name });
+                store.save();
                 await reconcile(`telegram.${action}`);
                 return send(res, 200, { ok: true, device: { ...deviceView(d, true), ownerName: (S.users[d.owner] && S.users[d.owner].name) || d.owner }, adminUrl: adminLink() });
+            }
+            const mlm = p.match(/^\/internal\/telegram\/devices\/([\w]+)\/magic-link$/);
+            if (req.method === 'POST' && mlm) {
+                const d = S.devices[mlm[1]];
+                if (!d || d.status !== 'active') throw new HttpError(404, 'ไม่พบเครื่องที่ใช้งานอยู่');
+                const acc = effectiveAccess(d, S.users[d.owner], Date.now(), metrics.todayDeviceBytes(d.id));
+                if (!acc.allowed) throw new HttpError(409, 'เครื่องนี้ถูกปิด/หมดอายุอยู่');
+                const body = await readBody(req);
+                const variant = body.variant === 'internet' && acc.internet ? 'internet' : 'apps';
+                const mins = Math.max(5, Math.min(60, Number(body.minutes) || 15));
+                const rawTok = crypto.randomBytes(24).toString('base64url');
+                const tokHash = hmac(`ml:${rawTok}`);
+                const id = store.newId('ml');
+                const adminEmail = cfg.adminEmails[0] || 'telegram-admin';
+                S.magicLinks[tokHash] = {
+                    id, deviceId: d.id, deviceName: d.name, variant, createdBy: adminEmail,
+                    createdAt: Date.now(), expiresAt: Date.now() + mins * 60000, views: 0, maxViews: 6, revoked: false,
+                };
+                store.audit(adminEmail, 'telegram.magic_link.create', { id, deviceId: d.id, variant, mins });
+                store.save();
+                return send(res, 200, { ok: true, id, deviceName: d.name, variant, minutes: mins, link: `${cfg.publicUrl}/setup/${rawTok}`, expiresAt: S.magicLinks[tokHash].expiresAt });
+            }
+            if (req.method === 'GET' && p === '/internal/telegram/wol') {
+                const targets = [];
+                for (const h of Object.values(S.wolHosts || {})) {
+                    targets.push({ id: h.id, kind: 'host', name: h.name, mac: h.mac, target: h.target || cfg.wolBroadcast || '192.168.1.255', port: h.port || 9, note: h.note || '', lastWolAt: h.lastWolAt || 0 });
+                }
+                for (const d of Object.values(S.devices)) {
+                    if (d.status !== 'removed' && d.wolMac) {
+                        targets.push({ id: d.id, kind: 'device', name: `${d.name} (${d.address})`, mac: d.wolMac, target: d.wolTarget || cfg.wolBroadcast || '192.168.1.255', port: d.wolPort || 9, online: !!(lastStats[d.publicKey] && lastStats[d.publicKey].online), lastWolAt: d.lastWolAt || 0 });
+                    }
+                }
+                return send(res, 200, { ok: true, targets, adminUrl: adminLink() });
+            }
+            const wolm = p.match(/^\/internal\/telegram\/wol\/([\w]+)\/wake$/);
+            if (req.method === 'POST' && wolm) {
+                const id = wolm[1];
+                const adminEmail = cfg.adminEmails[0] || 'telegram-admin';
+                const h = S.wolHosts[id];
+                const d = !h ? S.devices[id] : null;
+                if (!h && (!d || d.status === 'removed' || !d.wolMac)) throw new HttpError(404, 'ไม่พบเครื่อง Wake-on-LAN');
+                const mac = h ? h.mac : d.wolMac;
+                const target = (h ? h.target : d.wolTarget) || cfg.wolBroadcast || '192.168.1.255';
+                const port = (h ? h.port : d.wolPort) || 9;
+                const name = h ? h.name : d.name;
+                const resWol = await sendWol({ mac, target, port, bindIp: cfg.hostIp });
+                if (h) h.lastWolAt = Date.now();
+                if (d) d.lastWolAt = Date.now();
+                store.audit(adminEmail, 'telegram.wol.send', { id, name, ...resWol });
+                store.save();
+                return send(res, 200, { ok: true, name, ...resWol });
             }
             if (req.method === 'GET' && p === '/internal/telegram/requests') {
                 const pending = Object.values(S.requests)
@@ -1366,7 +1572,7 @@ async function handle(req, res) {
                 }
                 const body = await readBody(req);
                 const adminEmail = cfg.adminEmails[0] || 'telegram-admin';
-                decideRequest(r, !!body.approve, { email: adminEmail }, { note: body.note || '', days: body.days });
+                decideRequest(r, !!body.approve, { email: adminEmail }, { note: body.note || '', days: body.days, dnsPolicy: body.dnsPolicy });
                 await reconcile('request.decide.telegram');
                 const usr = S.users[r.email];
                 return send(res, 200, { ok: true, request: r, userName: usr ? usr.name : r.email, adminUrl: adminLink() });

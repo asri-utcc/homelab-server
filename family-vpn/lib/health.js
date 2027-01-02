@@ -1,18 +1,23 @@
 'use strict';
-// Phase A reliability engine:
+// Phase A + Phase E reliability & anomaly detection engine:
 //   1. DDNS vs Public IP monitor (alerts Telegram when WG_HOST drifts from real home IP)
 //   2. Expiry pre-warnings (7d & 1d before device expiry, 24h before internet exit expiry)
 //   3. Critical device offline monitor (dead-man alert during configurable Asia/Bangkok hours)
+//   4. New Endpoint / Foreign Country / Multi-IP Sharing anomaly alerts with 1-tap Telegram response
 
 const dns = require('dns').promises;
+const http = require('http');
 const https = require('https');
 const { bkkParts } = require('./metrics');
 
 const DAY = 86400000;
+const GEO_TTL_MS = 24 * 3600000;
+const ANOMALY_COOLDOWN_MS = 6 * 3600000;
 
 function fetchText(url, timeoutMs = 8000) {
     return new Promise((resolve, reject) => {
-        const req = https.get(url, { timeout: timeoutMs, headers: { 'User-Agent': 'family-vpn-health/1.0' } }, (res) => {
+        const mod = url.startsWith('https:') ? https : http;
+        const req = mod.get(url, { timeout: timeoutMs, headers: { 'User-Agent': 'family-vpn-health/1.0' } }, (res) => {
             if (res.statusCode !== 200) { res.resume(); return reject(new Error(`HTTP ${res.statusCode}`)); }
             let d = '';
             res.on('data', (c) => { d += c; });
@@ -45,20 +50,110 @@ function inWatchWindow(hoursStr, now = Date.now()) {
     return start < end ? (cur >= start && cur < end) : (cur >= start || cur < end);
 }
 
+function extractEndpointIp(endpoint) {
+    const s = String(endpoint || '').trim();
+    if (!s || s === '(none)') return '';
+    if (s.startsWith('[')) {
+        const end = s.indexOf(']');
+        return end > 1 ? s.slice(1, end) : '';
+    }
+    const idx = s.lastIndexOf(':');
+    return idx > 0 ? s.slice(0, idx) : s;
+}
+
+function isPrivateIp(ip) {
+    if (!ip) return true;
+    if (ip.includes(':')) {
+        const low = ip.toLowerCase();
+        return low === '::1' || low.startsWith('fe80:') || low.startsWith('fc') || low.startsWith('fd');
+    }
+    const m = ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+    if (!m) return true;
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    if (a === 10 || a === 127 || a === 0 || a >= 224) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    return false;
+}
+
+function sameSlash24(ip, list) {
+    const parts = String(ip || '').split('.');
+    if (parts.length !== 4) return false;
+    const prefix = `${parts[0]}.${parts[1]}.${parts[2]}.`;
+    return (list || []).some((x) => String(x || '').startsWith(prefix));
+}
+
+function flagEmoji(code) {
+    const cc = String(code || '').trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(cc)) return '🌐';
+    return String.fromCodePoint(...[...cc].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+
 class HealthMonitor {
-    constructor({ getWgHost, getState, getStats, telegram, sendMail, link, esc, log, save }) {
+    constructor({ getWgHost, getState, getStats, telegram, sendMail, link, adminLink, esc, log, save, homeCountry = 'TH' }) {
         this.getWgHost = getWgHost;
         this.getState = getState;
         this.getStats = getStats;
         this.telegram = telegram;
         this.sendMail = sendMail;
         this.link = link;
+        this.adminLink = adminLink || (() => link('#admin'));
         this.esc = esc;
         this.log = log || (() => {});
         this.save = save || (() => {});
+        this.homeCountry = homeCountry;
         this.ddns = { host: '', publicIp: '', dnsIp: '', match: null, checkedAt: 0, mismatchStreak: 0, lastAlertAt: 0, error: '' };
         this.offlineState = new Map(); // devId -> { alertedAt, lastOnlineAt }
+        this.geoCache = new Map(); // ip -> { country, countryCode, city, isp, at }
+        this.checkingAnomalies = false;
         this.startedAt = Date.now();
+    }
+
+    async lookupGeo(ip) {
+        if (!ip || isPrivateIp(ip)) return { country: 'LAN', countryCode: 'LAN', city: '', isp: 'Local Network' };
+        const cached = this.geoCache.get(ip);
+        if (cached && Date.now() - cached.at < GEO_TTL_MS) return cached;
+
+        let res = null;
+        try {
+            const j = JSON.parse(await fetchText(`https://ipwho.is/${encodeURIComponent(ip)}`, 4000));
+            if (j && j.success !== false && j.country_code) {
+                res = {
+                    country: String(j.country || ''),
+                    countryCode: String(j.country_code || '').toUpperCase(),
+                    city: String(j.city || ''),
+                    isp: String((j.connection && (j.connection.isp || j.connection.org)) || ''),
+                    at: Date.now(),
+                };
+            }
+        } catch (_) { /* fallback below */ }
+
+        if (!res) {
+            try {
+                const j = JSON.parse(await fetchText(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,countryCode,city,isp`, 4000));
+                if (j && j.status === 'success') {
+                    res = {
+                        country: String(j.country || ''),
+                        countryCode: String(j.countryCode || '').toUpperCase(),
+                        city: String(j.city || ''),
+                        isp: String(j.isp || ''),
+                        at: Date.now(),
+                    };
+                }
+            } catch (_) { /* ignore geo failure */ }
+        }
+
+        if (res) {
+            this.geoCache.set(ip, res);
+            if (this.geoCache.size > 500) {
+                const oldest = this.geoCache.keys().next().value;
+                if (oldest) this.geoCache.delete(oldest);
+            }
+            return res;
+        }
+        return { country: '', countryCode: '', city: '', isp: '' };
     }
 
     async checkDdns(force = false) {
@@ -209,9 +304,148 @@ class HealthMonitor {
         if (dirty) this.save();
     }
 
+    async checkEndpointAnomalies(now = Date.now()) {
+        if (this.checkingAnomalies) return;
+        this.checkingAnomalies = true;
+        try {
+            const S = this.getState();
+            const stats = this.getStats();
+            let dirty = false;
+
+            for (const d of Object.values(S.devices)) {
+                if (d.status !== 'active') continue;
+                const st = stats[d.publicKey] || {};
+                const hs = st.latestHandshake || 0;
+                if (!st.online && (!hs || now - hs > 15 * 60000)) continue;
+
+                const ip = extractEndpointIp(st.endpoint);
+                if (!ip || isPrivateIp(ip)) continue;
+
+                const prevIp = d.lastEndpointIp || '';
+                const prevCountry = d.lastEndpointCountry || '';
+                const prevIsp = d.lastEndpointIsp || '';
+                const needGeo = ip !== prevIp || !d.lastEndpointCountry || (now - (d.lastGeoAt || 0) > GEO_TTL_MS);
+                const geo = needGeo
+                    ? await this.lookupGeo(ip)
+                    : { country: d.lastEndpointCountryName || '', countryCode: d.lastEndpointCountry || '', city: d.lastEndpointCity || '', isp: d.lastEndpointIsp || '' };
+
+                d.knownIps = Array.isArray(d.knownIps) ? d.knownIps : [];
+                d.endpointHistory = Array.isArray(d.endpointHistory) ? d.endpointHistory : [];
+
+                if (ip !== prevIp || needGeo) {
+                    d.lastEndpointIp = ip;
+                    d.lastEndpointAt = now;
+                    d.lastGeoAt = now;
+                    if (geo.countryCode) d.lastEndpointCountry = geo.countryCode;
+                    if (geo.country) d.lastEndpointCountryName = geo.country;
+                    if (geo.city !== undefined) d.lastEndpointCity = geo.city;
+                    if (geo.isp) d.lastEndpointIsp = geo.isp;
+                    dirty = true;
+                }
+
+                const lastHist = d.endpointHistory[d.endpointHistory.length - 1];
+                if (!lastHist || lastHist.ip !== ip) {
+                    d.endpointHistory.push({ ip, at: now, country: geo.countryCode || '', isp: geo.isp || '' });
+                    if (d.endpointHistory.length > 12) d.endpointHistory.splice(0, d.endpointHistory.length - 12);
+                    dirty = true;
+                }
+
+                // Skip alerts if admin disabled anomaly alerts on this device
+                if (d.watchAnomaly === false) continue;
+
+                const isForeign = !!(geo.countryCode && geo.countryCode !== this.homeCountry && geo.countryCode !== 'LAN');
+
+                // First public IP ever observed for this device -> seed baseline (still alert immediately if foreign!)
+                if (d.knownIps.length === 0) {
+                    if (!isForeign) {
+                        d.knownIps.push(ip);
+                        dirty = true;
+                        continue;
+                    }
+                }
+
+                // 1) Multi-IP rapid hopping (3+ distinct public IPs in 15 min -> strong key-sharing indicator)
+                const recentIps = new Set(d.endpointHistory.filter((h) => now - h.at <= 15 * 60000).map((h) => h.ip));
+                let anomaly = null;
+                if (recentIps.size >= 3) {
+                    anomaly = {
+                        code: 'multi-ip',
+                        key: `multi:${[...recentIps].sort().join(',')}`,
+                        title: `สลับ IP ผิดปกติ (${recentIps.size} IP ใน 15 นาที · สงสัยถูกก๊อปไฟล์ .conf!)`,
+                    };
+                } else if (isForeign && !d.knownIps.includes(ip)) {
+                    anomaly = {
+                        code: 'foreign-country',
+                        key: `foreign:${ip}`,
+                        title: `เชื่อมต่อจากต่างประเทศ (${flagEmoji(geo.countryCode)} ${geo.country || geo.countryCode})`,
+                    };
+                } else if (!d.knownIps.includes(ip)) {
+                    const ispChanged = !!(prevIsp && geo.isp && geo.isp !== prevIsp);
+                    const watchedMoved = !!(d.watchOffline && !sameSlash24(ip, d.knownIps));
+                    if (ispChanged || watchedMoved) {
+                        anomaly = {
+                            code: ispChanged ? 'new-isp' : 'new-endpoint',
+                            key: `ep:${ip}`,
+                            title: ispChanged ? `เปลี่ยนผู้ให้บริการเน็ต (ISP ใหม่: ${geo.isp})` : 'เชื่อมต่อจาก IP แปลกหน้า (นอกวงเดิม)',
+                        };
+                    } else if (!d.watchOffline && sameSlash24(ip, d.knownIps)) {
+                        // Routine home/mobile dynamic IP renewal within same ISP /24 -> trust quietly
+                        d.knownIps.push(ip);
+                        if (d.knownIps.length > 20) d.knownIps.splice(0, d.knownIps.length - 20);
+                        dirty = true;
+                    }
+                }
+
+                if (!anomaly) continue;
+                if (d.lastAnomalyKey === anomaly.key && now - (d.lastAnomalyAt || 0) < ANOMALY_COOLDOWN_MS) continue;
+
+                d.lastAnomalyKey = anomaly.key;
+                d.lastAnomalyAt = now;
+                d.lastAnomaly = {
+                    at: now,
+                    code: anomaly.code,
+                    title: anomaly.title,
+                    ip,
+                    country: geo.countryCode || '',
+                    countryName: geo.country || '',
+                    city: geo.city || '',
+                    isp: geo.isp || '',
+                };
+                dirty = true;
+
+                const owner = S.users[d.owner];
+                const loc = [flagEmoji(geo.countryCode), geo.city, geo.country || geo.countryCode].filter(Boolean).join(' ');
+                const msg =
+                    `🚨 <b>Family VPN พบการเชื่อมต่อผิดปกติ!</b>\n` +
+                    `🖥️ <b>${this.esc(d.name)}</b> (${this.esc(owner ? owner.name : d.owner)} · <code>${this.esc(d.address)}</code>)\n` +
+                    `⚠️ <b>สาเหตุ:</b> ${this.esc(anomaly.title)}\n` +
+                    `🌍 <b>IP ใหม่:</b> <code>${this.esc(ip)}</code> (${this.esc(loc || '-')})\n` +
+                    `📡 <b>ISP:</b> ${this.esc(geo.isp || '-')}` +
+                    (prevIp && prevIp !== ip ? `\n↩️ ก่อนหน้า: <code>${this.esc(prevIp)}</code> (${this.esc(prevIsp || prevCountry || '-')})` : '') +
+                    `\n\nกดจัดการด่วนด้านล่างได้เลย:`;
+                const buttons = [
+                    [
+                        { text: '🔄 หมุนคีย์ + ระงับทันที', callback_data: `fva_lock:${d.id}` },
+                        { text: '✅ ปกติ (อนุญาต IP นี้)', callback_data: `fva_trust:${d.id}` },
+                    ],
+                    [
+                        { text: '⛔ ระงับอย่างเดียว', callback_data: `fvd_off:${d.id}` },
+                        { text: '🔗 เปิดหน้าแอดมิน', url: this.adminLink() },
+                    ],
+                ];
+                this.telegram(msg, buttons);
+            }
+            if (dirty) this.save();
+        } catch (e) {
+            this.log('anomaly check failed:', e.message);
+        } finally {
+            this.checkingAnomalies = false;
+        }
+    }
+
     status() {
-        return { ddns: { ...this.ddns }, watchedCount: this.offlineState.size };
+        return { ddns: { ...this.ddns }, watchedCount: this.offlineState.size, geoCacheSize: this.geoCache.size };
     }
 }
 
-module.exports = { HealthMonitor, inWatchWindow };
+module.exports = { HealthMonitor, inWatchWindow, extractEndpointIp, isPrivateIp, flagEmoji };

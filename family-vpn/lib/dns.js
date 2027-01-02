@@ -1,17 +1,23 @@
 'use strict';
-// Multi-policy split-horizon DNS for VPN clients (Phase B):
-//   - Port dnsPort     (5454) -> policy 'off'    (split DNS only, raw upstream)
+// Multi-policy split-horizon DNS for VPN clients (Phase B + Phase E DoH/Cache):
+//   - Port dnsPort     (5454) -> policy 'off'    (split DNS only, DoH + TTL cache)
 //   - Port dnsPort + 1 (5455) -> policy 'ads'    (ad-block + trackers + malware)
 //   - Port dnsPort + 2 (5456) -> policy 'family' (ads + adult/gambling + SafeSearch)
 // Clients always query 10.10.10.1:53; lab-wireguard FV_DNAT routes each device IP to its policy port.
 
 const dgram = require('dgram');
 const net = require('net');
+const https = require('https');
 
 const TYPE_A = 1;
+const CACHE_MAX = 4096;
+const DEFAULT_DOH_UPSTREAMS = [
+    { host: '1.1.1.1', port: 443, path: '/dns-query', servername: 'cloudflare-dns.com', label: 'Cloudflare DoH' },
+    { host: '8.8.8.8', port: 443, path: '/dns-query', servername: 'dns.google', label: 'Google DoH' },
+];
 
 function parseQuestion(msg) {
-    if (msg.length < 17) return null;
+    if (!Buffer.isBuffer(msg) || msg.length < 17) return null;
     const qd = msg.readUInt16BE(4);
     if (qd !== 1) return null;
     const labels = [];
@@ -30,6 +36,99 @@ function parseQuestion(msg) {
         qclass: msg.readUInt16BE(off + 2),
         end: off + 4,
     };
+}
+
+function skipDnsName(buf, start) {
+    let off = start;
+    let steps = 0;
+    while (off < buf.length && steps++ < 128) {
+        const len = buf[off];
+        if (len === 0) return off + 1;
+        if ((len & 0xc0) === 0xc0) {
+            return off + 2 <= buf.length ? off + 2 : -1;
+        }
+        if ((len & 0xc0) !== 0) return -1;
+        off += 1 + len;
+    }
+    return -1;
+}
+
+// Inspects a DNS wire-format reply to decide whether it is cacheable and compute its cache TTL.
+function inspectReplyTtl(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 12) return { cacheable: false, ttl: 0, rcode: -1 };
+    const qr = (buf[2] & 0x80) !== 0;
+    const tc = (buf[2] & 0x02) !== 0;
+    const rcode = buf[3] & 0x0f;
+    if (!qr || tc) return { cacheable: false, ttl: 0, rcode };
+    // Never cache SERVFAIL (2), NOTIMP (4), REFUSED (5), etc. Cache NOERROR (0) and NXDOMAIN (3).
+    if (rcode !== 0 && rcode !== 3) return { cacheable: false, ttl: 0, rcode };
+
+    const qd = buf.readUInt16BE(4);
+    const an = buf.readUInt16BE(6);
+    const ns = buf.readUInt16BE(8);
+    let off = 12;
+    for (let i = 0; i < qd; i++) {
+        off = skipDnsName(buf, off);
+        if (off < 0 || off + 4 > buf.length) return { cacheable: false, ttl: 0, rcode };
+        off += 4;
+    }
+
+    let minAnTtl = Infinity;
+    for (let i = 0; i < an; i++) {
+        off = skipDnsName(buf, off);
+        if (off < 0 || off + 10 > buf.length) return { cacheable: false, ttl: 0, rcode };
+        const ttl = buf.readUInt32BE(off + 4);
+        const rdlen = buf.readUInt16BE(off + 8);
+        off += 10 + rdlen;
+        if (off > buf.length) return { cacheable: false, ttl: 0, rcode };
+        if (ttl < minAnTtl) minAnTtl = ttl;
+    }
+
+    let minNsTtl = Infinity;
+    for (let i = 0; i < ns; i++) {
+        off = skipDnsName(buf, off);
+        if (off < 0 || off + 10 > buf.length) break;
+        const ttl = buf.readUInt32BE(off + 4);
+        const rdlen = buf.readUInt16BE(off + 8);
+        off += 10 + rdlen;
+        if (off > buf.length) break;
+        if (ttl < minNsTtl) minNsTtl = ttl;
+    }
+
+    if (an > 0 && Number.isFinite(minAnTtl)) {
+        return { cacheable: true, ttl: Math.max(30, Math.min(3600, minAnTtl)), rcode };
+    }
+    // Negative caching (NXDOMAIN or empty NOERROR / NODATA)
+    const neg = Number.isFinite(minNsTtl) ? Math.min(120, minNsTtl) : 60;
+    return { cacheable: true, ttl: Math.max(15, neg), rcode };
+}
+
+// Clones cached DNS response, rewrites Transaction ID and decrements Answer/Authority TTLs by elapsedSec.
+function cloneCachedReply(cachedBuf, queryMsg, elapsedSec) {
+    const out = Buffer.from(cachedBuf);
+    queryMsg.copy(out, 0, 0, 2);
+    const dec = Math.max(0, Math.floor(elapsedSec || 0));
+    if (dec <= 0) return out;
+    const qd = out.readUInt16BE(4);
+    const an = out.readUInt16BE(6);
+    const ns = out.readUInt16BE(8);
+    let off = 12;
+    for (let i = 0; i < qd; i++) {
+        off = skipDnsName(out, off);
+        if (off < 0 || off + 4 > out.length) return out;
+        off += 4;
+    }
+    for (let i = 0; i < an + ns; i++) {
+        off = skipDnsName(out, off);
+        if (off < 0 || off + 10 > out.length) return out;
+        const curTtl = out.readUInt32BE(off + 4);
+        const nextTtl = Math.max(1, curTtl - dec);
+        out.writeUInt32BE(nextTtl, off + 4);
+        const rdlen = out.readUInt16BE(off + 8);
+        off += 10 + rdlen;
+        if (off > out.length) return out;
+    }
+    return out;
 }
 
 function buildAnswer(query, q, ip, rcode = 0, ttl = 60) {
@@ -56,7 +155,7 @@ function buildAnswer(query, q, ip, rcode = 0, ttl = 60) {
 }
 
 class SplitDns {
-    constructor({ bind, port, upstream, zone, overrides, filter, log }) {
+    constructor({ bind, port, upstream, dohUpstreams, dohEnabled = true, cacheEnabled = true, cacheMax = CACHE_MAX, zone, overrides, filter, log }) {
         this.bind = bind;
         this.port = port;
         this.policyPorts = [
@@ -65,14 +164,90 @@ class SplitDns {
             { policy: 'family', port: port + 2 },
         ];
         this.upstream = upstream;
+        this.dohUpstreams = Array.isArray(dohUpstreams) && dohUpstreams.length ? dohUpstreams : DEFAULT_DOH_UPSTREAMS;
+        this.dohEnabled = dohEnabled !== false;
+        this.cacheEnabled = cacheEnabled !== false;
+        this.cacheMax = Math.max(128, Number(cacheMax) || CACHE_MAX);
         this.zone = zone; // e.g. "fam" -> unknown *.fam names get NXDOMAIN instead of leaking upstream
         this.overrides = overrides; // () => Map(name -> ipv4)
         this.filter = filter || null;
         this.log = log || (() => {});
-        this.stats = { local: 0, forwarded: 0, blocked: 0, safesearch: 0, failed: 0 };
+        this.stats = {
+            local: 0,
+            forwarded: 0,
+            blocked: 0,
+            safesearch: 0,
+            failed: 0,
+            cacheHits: 0,
+            cacheMisses: 0,
+            dohHits: 0,
+            udpFallback: 0,
+        };
+        this.cache = new Map(); // key -> { buf, storedAt, expiresAt }
+        this.inflight = new Map(); // key -> Promise<Buffer|null>
+        this.dohAgent = new https.Agent({ keepAlive: true, maxSockets: 16, keepAliveMsecs: 30000 });
         this.sockets = [];
         this.readyListeners = new Set();
         this.listening = false;
+    }
+
+    cacheKey(policy, q) {
+        return `${policy || 'off'}|${q.name}|${q.type}|${q.qclass}`;
+    }
+
+    cacheGet(key, msg) {
+        if (!this.cacheEnabled) return null;
+        const entry = this.cache.get(key);
+        if (!entry) return null;
+        const now = Date.now();
+        if (entry.expiresAt <= now) {
+            this.cache.delete(key);
+            return null;
+        }
+        // Refresh LRU position
+        this.cache.delete(key);
+        this.cache.set(key, entry);
+        this.stats.cacheHits += 1;
+        return cloneCachedReply(entry.buf, msg, (now - entry.storedAt) / 1000);
+    }
+
+    cacheSet(key, reply) {
+        if (!this.cacheEnabled || !reply) return;
+        const info = inspectReplyTtl(reply);
+        if (!info.cacheable || info.ttl <= 0) return;
+        const now = Date.now();
+        if (this.cache.has(key)) this.cache.delete(key);
+        this.cache.set(key, {
+            buf: Buffer.from(reply),
+            storedAt: now,
+            expiresAt: now + info.ttl * 1000,
+        });
+        while (this.cache.size > this.cacheMax) {
+            const oldest = this.cache.keys().next().value;
+            if (oldest !== undefined) this.cache.delete(oldest);
+            else break;
+        }
+    }
+
+    clearCache() {
+        const cleared = this.cache.size;
+        this.cache.clear();
+        return cleared;
+    }
+
+    status() {
+        const lookups = this.stats.cacheHits + this.stats.cacheMisses;
+        const hitRate = lookups > 0 ? Math.round((this.stats.cacheHits / lookups) * 100) : 0;
+        return {
+            listening: !!this.listening,
+            ...this.stats,
+            dohEnabled: this.dohEnabled,
+            dohUpstreams: this.dohUpstreams.map((u) => u.label || u.servername || u.host),
+            cacheEnabled: this.cacheEnabled,
+            cacheSize: this.cache.size,
+            cacheMax: this.cacheMax,
+            cacheHitRate: hitRate,
+        };
     }
 
     localAnswer(msg, policy = 'off') {
@@ -96,6 +271,60 @@ class SplitDns {
             if (verdict.action === 'rewrite' && verdict.ip) {
                 this.stats.safesearch += 1;
                 return buildAnswer(msg, q, verdict.ip, 0, 300); // AAAA -> empty NOERROR so IPv6 cannot bypass SafeSearch
+            }
+        }
+        return null;
+    }
+
+    forwardDohOne(msg, ep) {
+        return new Promise((resolve) => {
+            const req = https.request({
+                host: ep.host,
+                port: ep.port || 443,
+                path: ep.path || '/dns-query',
+                method: 'POST',
+                servername: ep.servername || ep.host,
+                agent: this.dohAgent,
+                timeout: 2500,
+                headers: {
+                    Host: ep.servername || ep.host,
+                    'Content-Type': 'application/dns-message',
+                    Accept: 'application/dns-message',
+                    'Content-Length': msg.length,
+                },
+            }, (res) => {
+                if (res.statusCode !== 200) {
+                    res.resume();
+                    return resolve(null);
+                }
+                const chunks = [];
+                let total = 0;
+                res.on('data', (c) => {
+                    total += c.length;
+                    if (total > 65535) { req.destroy(); return; }
+                    chunks.push(c);
+                });
+                res.on('end', () => {
+                    const out = Buffer.concat(chunks);
+                    if (out.length < 12) return resolve(null);
+                    // Ensure TXID matches caller
+                    msg.copy(out, 0, 0, 2);
+                    resolve(out);
+                });
+            });
+            req.on('timeout', () => { req.destroy(); resolve(null); });
+            req.on('error', () => resolve(null));
+            req.end(msg);
+        });
+    }
+
+    async forwardDoh(msg) {
+        for (const ep of this.dohUpstreams) {
+            const reply = await this.forwardDohOne(msg, ep);
+            if (reply) {
+                this.stats.dohHits += 1;
+                this.stats.forwarded += 1;
+                return reply;
             }
         }
         return null;
@@ -147,19 +376,62 @@ class SplitDns {
         });
     }
 
+    async resolveQuery(msg, policy, transport = 'udp') {
+        const local = this.localAnswer(msg, policy);
+        if (local) return local;
+
+        const q = parseQuestion(msg);
+        const isStdQuery = q && (msg[2] & 0x78) === 0;
+        const key = isStdQuery ? this.cacheKey(policy, q) : '';
+
+        if (key) {
+            const hit = this.cacheGet(key, msg);
+            if (hit) return hit;
+            this.stats.cacheMisses += 1;
+            const pending = this.inflight.get(key);
+            if (pending) {
+                const shared = await pending;
+                if (shared) return cloneCachedReply(shared, msg, 0);
+            }
+        }
+
+        const work = (async () => {
+            let reply = null;
+            if (this.dohEnabled) {
+                reply = await this.forwardDoh(msg);
+                if (!reply) {
+                    this.stats.udpFallback += 1;
+                    reply = transport === 'tcp' ? await this.forwardTcp(msg) : await this.forwardUdp(msg);
+                }
+            } else {
+                reply = transport === 'tcp' ? await this.forwardTcp(msg) : await this.forwardUdp(msg);
+            }
+            if (reply && key) this.cacheSet(key, reply);
+            return reply;
+        })();
+
+        if (key) this.inflight.set(key, work);
+        try {
+            const reply = await work;
+            return reply || this.servfail(msg);
+        } finally {
+            if (key && this.inflight.get(key) === work) this.inflight.delete(key);
+        }
+    }
+
     markReady(key) {
         this.readyListeners.add(key);
         const need = this.policyPorts.length * 2;
         if (!this.listening && this.readyListeners.size >= need) {
             this.listening = true;
-            this.log(`split DNS listening on ${this.bind}:${this.port}-${this.port + 2} (off/ads/family udp+tcp)`);
+            this.log(`split DNS listening on ${this.bind}:${this.port}-${this.port + 2} (off/ads/family udp+tcp, doh=${this.dohEnabled}, cache=${this.cacheEnabled})`);
         }
     }
 
     startPolicy({ policy, port }) {
         const udp = dgram.createSocket('udp4');
         udp.on('message', async (msg, rinfo) => {
-            const reply = this.localAnswer(msg, policy) || await this.forwardUdp(msg) || this.servfail(msg);
+            const reply = await this.resolveQuery(msg, policy, 'udp');
             if (reply) udp.send(reply, rinfo.port, rinfo.address);
         });
         udp.on('error', (e) => this.retry(`udp:${port} ${e.message}`));
@@ -179,7 +451,7 @@ class SplitDns {
                     buf = buf.subarray(2 + msg.length);
                     chain = chain.then(async () => {
                         if (sock.destroyed) return;
-                        const reply = this.localAnswer(msg, policy) || await this.forwardTcp(msg) || this.servfail(msg);
+                        const reply = await this.resolveQuery(msg, policy, 'tcp');
                         if (!reply || sock.destroyed) { sock.destroy(); return; }
                         const len = Buffer.alloc(2);
                         len.writeUInt16BE(reply.length);
@@ -219,4 +491,4 @@ class SplitDns {
     }
 }
 
-module.exports = { SplitDns, parseQuestion, buildAnswer };
+module.exports = { SplitDns, parseQuestion, buildAnswer, inspectReplyTtl, cloneCachedReply };

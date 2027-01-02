@@ -31,7 +31,7 @@ HELP = """🤖 <b>Homelab Life OS</b> — สั่งได้เลย
 <b>ระบบ</b>  /status · /backup · /drill · /canary
 <b>บ้าน</b>  /energy · /cam [ชม.] [คำค้น] · /camnow · /away · /home
 <b>ชีวิต</b>  /review · /prayer · /car … · /pay 120 ข้าว · /income 500 ขายของ · /money
-<b>งาน</b>  /trades [วัน] · /kids · /comments · /clip tech|health|history|islamic|tazkiyah · /vpn · /vpnlist · /vpnlogin
+<b>งาน</b>  /trades [วัน] · /kids · /comments · /clip tech|health|history|islamic|tazkiyah · /vpn · /vpnlist · /vpnwol · /vpnlogin
 <b>สมอง</b>  /ask คำถาม (หรือพิมพ์ถามมาเฉยๆ)
 <b>ท่องจำ</b>  /hifz 1:1-7 แล้วส่งเสียงอ่าน
 🎙️ ส่งข้อความเสียง → โน้ต Obsidian + Keep
@@ -311,7 +311,14 @@ def _fv_buttons(req: dict, admin_url: str) -> list:
     rid = req['id']
     rtype = req.get('type')
     if rtype == 'user':
-        ok_lbl = '✅ อนุมัติเข้าวง'
+        return [
+            [{'text': '✅ อนุมัติ (🛡️ กันโฆษณา)', 'callback_data': f'fva_ads:{rid}'},
+             {'text': '✅ อนุมัติ (👨‍👩‍👧 เด็ก)', 'callback_data': f'fva_fam:{rid}'}],
+            [{'text': '✅ อนุมัติ (🔓 ไม่กรอง)', 'callback_data': f'fva_off:{rid}'},
+             {'text': '❌ ไม่อนุมัติ', 'callback_data': f'fvd:{rid}'}],
+            [{'text': '⏸️ ข้ามไว้ก่อน', 'callback_data': f'fvs:{rid}'},
+             {'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url}],
+        ]
     elif rtype == 'internet':
         days = req.get('days')
         ok_lbl = f"✅ อนุมัติ ({f'{days} วัน' if days else 'ถาวร'})"
@@ -336,16 +343,22 @@ def _fmt_bytes(n: int) -> str:
 
 def _fv_device_card(d: dict, admin_url: str) -> tuple[str, list]:
     st_icon = '🟢 ออนไลน์' if d.get('online') else ('⛔ ถูกปิด' if d.get('status') == 'disabled' else '⚪ ออฟไลน์')
-    dns_lbl = {'off': 'ไม่กรอง', 'ads': 'กันโฆษณา', 'family': 'ครอบครัว+เด็ก'}.get(d.get('dnsPolicy') or 'off', 'ไม่กรอง')
+    cur_dns = d.get('dnsPolicy') or 'off'
+    dns_lbl = {'off': 'ไม่กรอง', 'ads': 'กันโฆษณา', 'family': 'ครอบครัว+เด็ก'}.get(cur_dns, 'ไม่กรอง')
     net_txt = '🌐 ออกเน็ตได้' if d.get('internet') else '🏠 แอปบ้านอย่างเดียว'
     watch_txt = f" · 👁️ เฝ้าหลุด ({d.get('watchHours') or '24/7'})" if d.get('watchOffline') else ''
     quota_txt = f" · 📊 วันนี้ {_fmt_bytes(d.get('todayBytes', 0))}" + (f"/{d['dailyQuotaGb']} GB" if d.get('dailyQuotaGb') else '')
     spd_txt = f" · ⚡ {d['speedMbps']} Mbps" if d.get('speedMbps') else ''
+    geo_parts = [x for x in (d.get('lastEndpointCountry'), d.get('lastEndpointIsp')) if x]
+    geo_line = f"\n🌍 ล่าสุด: <code>{L.esc(d.get('lastEndpointIp', ''))}</code> ({L.esc(' · '.join(geo_parts))})" if d.get('lastEndpointIp') else ''
+    anom = d.get('lastAnomaly') or {}
+    anom_line = f"\n🚨 <i>เตือนผิดปกติ: {L.esc(anom.get('title', ''))}</i>" if anom.get('title') else ''
     text = (
         f"🖥️ <b>{L.esc(d.get('name', ''))}</b> ({L.esc(d.get('ownerName', d.get('owner', '')))})\n"
         f"{st_icon} · <code>{L.esc(d.get('address', ''))}</code> · {net_txt}\n"
         f"🛡️ DNS: {dns_lbl}{spd_txt}{quota_txt}{watch_txt}\n"
         f"รวม: ↓{_fmt_bytes(d.get('tx', 0))} ↑{_fmt_bytes(d.get('rx', 0))}"
+        f"{geo_line}{anom_line}"
     )
     did = d['id']
     row1 = []
@@ -355,12 +368,24 @@ def _fv_device_card(d: dict, admin_url: str) -> tuple[str, list]:
         row1.append({'text': '⛔ ระงับเครื่อง', 'callback_data': f'fvd_off:{did}'})
     if d.get('internet'):
         row1.append({'text': '✂️ ตัดออกเน็ต', 'callback_data': f'fvd_noinet:{did}'})
+    if d.get('wolMac'):
+        row1.append({'text': '⚡ ปลุกเครื่อง', 'callback_data': f'fvd_wol:{did}'})
+
+    row2 = [
+        {'text': ('✓ ' if cur_dns == 'off' else '') + '🔓 ไม่กรอง', 'callback_data': f'fvd_dns_off:{did}'},
+        {'text': ('✓ ' if cur_dns == 'ads' else '') + '🛡️ โฆษณา', 'callback_data': f'fvd_dns_ads:{did}'},
+        {'text': ('✓ ' if cur_dns == 'family' else '') + '👨‍👩‍👧 เด็ก', 'callback_data': f'fvd_dns_fam:{did}'},
+    ]
+
+    row3 = []
+    if d.get('allowed'):
+        row3.append({'text': '🔗 ลิงก์ด่วน 15น.', 'callback_data': f'fvd_ml:{did}'})
     if d.get('watchOffline'):
-        row2 = [{'text': '🔕 เลิกเฝ้าหลุด', 'callback_data': f'fvd_watch0:{did}'}]
+        row3.append({'text': '🔕 เลิกเฝ้าหลุด', 'callback_data': f'fvd_watch0:{did}'})
     else:
-        row2 = [{'text': '👁️ เฝ้าเตือนหลุด', 'callback_data': f'fvd_watch1:{did}'}]
-    row2.append({'text': '🔗 หน้าแอดมิน', 'url': admin_url})
-    return text, [row1, row2]
+        row3.append({'text': '👁️ เฝ้าหลุด', 'callback_data': f'fvd_watch1:{did}'})
+    row3.append({'text': '🔗 แอดมิน', 'url': admin_url})
+    return text, [row1, row2, row3]
 
 
 def cmd_vpnstatus(_=None):
@@ -380,13 +405,15 @@ def cmd_vpnstatus(_=None):
     cnt = res.get('counts', {})
     admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
     ddns_str = '✅ ตรง' if ddns.get('match') is True else ('🚨 ไม่ตรง!' if ddns.get('match') is False else '⏳ รอเช็ก')
+    doh_txt = '🔐 DoH' if dns.get('dohEnabled') else 'UDP'
+    cache_txt = f"⚡ Cache {dns.get('cacheHitRate', 0)}% ({dns.get('cacheSize', 0)})"
     text = (
         f"🛡️ <b>สถานะ Family VPN</b>\n"
-        f"• Firewall: {'✅ OK' if fw.get('ok') else '🔴 FAIL'} · DNS: {'✅ OK' if dns.get('listening') else '🔴 DOWN'}\n"
+        f"• Firewall: {'✅ OK' if fw.get('ok') else '🔴 FAIL'} · DNS: {'✅ OK' if dns.get('listening') else '🔴 DOWN'} ({doh_txt} · {cache_txt})\n"
         f"• DDNS ({L.esc(ddns.get('host', '-'))}): {ddns_str} ({L.esc(ddns.get('publicIp', '-'))})\n"
         f"• กรองโฆษณา/เว็บหลอก: บล็อกไปแล้ว <b>{df.get('blockedTotal', 0):,}</b> ครั้ง (list {df.get('adsCount', 0):,}/{df.get('familyCount', 0):,})\n"
         f"• TCP/TLS Relay: {'พร้อมใช้' if rel.get('enabled') else 'ปิด'} (กำลังต่อ {rel.get('activeSessions', 0)})\n"
-        f"• สมาชิก {cnt.get('users', 0)} · เครื่อง {cnt.get('devices', 0)} (🟢 ออนไลน์ {cnt.get('online', 0)}) · รออนุมัติ {cnt.get('pending', 0)}"
+        f"• สมาชิก {cnt.get('users', 0)} · เครื่อง {cnt.get('devices', 0)} (🟢 ออนไลน์ {cnt.get('online', 0)}) · รออนุมัติ {cnt.get('pending', 0)} · WoL {cnt.get('wolCount', 0)}"
     )
     TG.call('sendMessage', {
         'chat_id': OWNER,
@@ -396,12 +423,49 @@ def cmd_vpnstatus(_=None):
         'reply_markup': {'inline_keyboard': [
             [
                 {'text': '🖥️ ดูทุกเครื่อง (/vpnlist)', 'callback_data': 'fv_list:1'},
-                {'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url},
+                {'text': '⚡ ปลุกคอม (/vpnwol)', 'callback_data': 'fv_wol:1'},
             ],
             [
-                {'text': '🔑 ล็อกอินด่วนไม่ต้องกรอกรหัส (3 นาที)', 'callback_data': 'fv_login:1'},
+                {'text': '🔑 ล็อกอินด่วน (3 นาที)', 'callback_data': 'fv_login:1'},
+                {'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url},
             ],
         ]},
+    })
+
+
+def cmd_vpnwol(_=None):
+    try:
+        code, res = fv_internal('GET', '/wol')
+    except Exception as e:
+        reply(f'❌ ติดต่อ family-vpn ไม่ได้: <code>{L.esc(str(e)[:200])}</code>')
+        return
+    if code != 200 or not res.get('ok'):
+        reply(f'❌ อ่านรายการ Wake-on-LAN ไม่สำเร็จ ({code})')
+        return
+    targets = res.get('targets', [])
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
+    if not targets:
+        TG.call('sendMessage', {
+            'chat_id': OWNER,
+            'text': '🏠 <b>Wake-on-LAN</b>\nยังไม่ได้ตั้งค่า MAC Address ของคอมเลย\nเปิดหน้าแอดมินแล้วกด <b>🔍 สแกน LAN บ้าน</b> เพื่อเพิ่มเครื่องได้เลย',
+            'parse_mode': 'HTML',
+            'disable_web_page_preview': True,
+            'reply_markup': {'inline_keyboard': [[{'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url}]]},
+        })
+        return
+    lines = ['🏠 <b>Wake-on-LAN — เลือกเครื่องที่จะปลุก:</b>']
+    kb = []
+    for t in targets[:20]:
+        st = ' 🟢' if t.get('online') else ''
+        lines.append(f"• <b>{L.esc(t['name'])}</b>{st} · <code>{L.esc(t['mac'])}</code> → {L.esc(t.get('target', ''))}:{t.get('port', 9)}")
+        kb.append([{'text': f"⚡ ปลุก {t['name']}", 'callback_data': f"fvwol:{t['id']}"}])
+    kb.append([{'text': '🔗 จัดการในหน้าแอดมิน', 'url': admin_url}])
+    TG.call('sendMessage', {
+        'chat_id': OWNER,
+        'text': '\n'.join(lines),
+        'parse_mode': 'HTML',
+        'disable_web_page_preview': True,
+        'reply_markup': {'inline_keyboard': kb},
     })
 
 
@@ -520,9 +584,14 @@ def _fv_callback(cb: dict, kind: str, rid: str):
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '⏸️ ข้ามไว้ก่อน (พิมพ์ /vpn ดูใหม่ได้)'})
         _fv_edit_card(cb, f'⏸️ <b>ข้ามไว้ก่อน</b> · {now_hm}\n<i>(ยังค้างอยู่ในคิว · พิมพ์ /vpn หรือเปิดหน้าแอดมินมาตัดสินทีหลังได้)</i>')
         return
-    approve = (kind == 'fva')
+    dns_map = {'fva_ads': 'ads', 'fva_fam': 'family', 'fva_off': 'off'}
+    dns_lbl = {'ads': '🛡️ กันโฆษณา', 'family': '👨‍👩‍👧 เด็ก+SafeSearch', 'off': '🔓 ไม่กรอง'}
+    approve = kind in ('fva', 'fva_ads', 'fva_fam', 'fva_off')
+    payload = {'approve': approve}
+    if kind in dns_map:
+        payload['dnsPolicy'] = dns_map[kind]
     try:
-        code, res = fv_internal('POST', f'/requests/{rid}/decide', {'approve': approve})
+        code, res = fv_internal('POST', f'/requests/{rid}/decide', payload)
     except Exception as e:
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'ติดต่อ family-vpn ไม่ได้', 'show_alert': True})
         reply(f'❌ ติดต่อ family-vpn ไม่ได้: <code>{L.esc(str(e)[:200])}</code>')
@@ -541,31 +610,81 @@ def _fv_callback(cb: dict, kind: str, rid: str):
     req = res.get('request', {})
     who = L.esc(res.get('userName') or req.get('email', ''))
     if approve:
-        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '✅ อนุมัติเรียบร้อย!'})
-        _fv_edit_card(cb, f'✅ <b>อนุมัติแล้ว</b> · {now_hm} (ทาง Telegram)\n📧 ส่งอีเมลแจ้ง {who} เรียบร้อย', admin_url)
+        dp = req.get('grantedDnsPolicy') or payload.get('dnsPolicy')
+        dp_txt = f' · DNS เริ่มต้น: {dns_lbl.get(dp, dp)}' if dp else ''
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'✅ อนุมัติเรียบร้อย!{dp_txt}'})
+        _fv_edit_card(cb, f'✅ <b>อนุมัติแล้ว</b> · {now_hm} (ทาง Telegram){L.esc(dp_txt)}\n📧 ส่งอีเมลแจ้ง {who} เรียบร้อย', admin_url)
     else:
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '❌ ไม่อนุมัติแล้ว'})
         _fv_edit_card(cb, f'❌ <b>ไม่อนุมัติ</b> · {now_hm} (ทาง Telegram)\n📧 ส่งอีเมลแจ้ง {who} เรียบร้อย', admin_url)
 
 
 def _fv_device_callback(cb: dict, kind: str, did: str):
+    now_hm = L.now().strftime('%H:%M')
+    if kind == 'fvd_ml':
+        try:
+            code, res = fv_internal('POST', f'/devices/{did}/magic-link', {'variant': 'apps', 'minutes': 15})
+        except Exception:
+            TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'ติดต่อ family-vpn ไม่ได้', 'show_alert': True})
+            return
+        if code != 200 or not res.get('ok') or not res.get('link'):
+            TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': str(res.get('error', code))[:120], 'show_alert': True})
+            return
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '🔗 สร้างลิงก์ตั้งค่าด่วน 15 นาทีแล้ว!'})
+        TG.call('sendMessage', {
+            'chat_id': OWNER,
+            'text': (
+                f"🔗 <b>ลิงก์ตั้งค่าด่วน 15 นาที</b> · เครื่อง <b>{L.esc(res.get('deviceName', ''))}</b>\n"
+                f"ส่งต่อให้ญาติทาง LINE ได้เลย (มีหน้ายืนยันก่อนแสดง QR กันบอทพรีวิวแอบอ่านคีย์):\n\n"
+                f"<code>{L.esc(res['link'])}</code>"
+            ),
+            'parse_mode': 'HTML',
+            'disable_web_page_preview': True,
+        })
+        return
+
+    if kind in ('fva_lock', 'fva_trust'):
+        action = 'rotate_and_disable' if kind == 'fva_lock' else 'trust_endpoint'
+        try:
+            code, res = fv_internal('POST', f'/devices/{did}/action', {'action': action})
+        except Exception:
+            TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'ติดต่อ family-vpn ไม่ได้', 'show_alert': True})
+            return
+        if code != 200 or not res.get('ok'):
+            TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': str(res.get('error', code))[:120], 'show_alert': True})
+            return
+        admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
+        if kind == 'fva_lock':
+            TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '🔒 หมุนคีย์ + ระงับเครื่องแล้ว!'})
+            _fv_edit_card(cb, f'🔒 <b>หมุนคีย์ใหม่ + ระงับเครื่องทันทีแล้ว</b> · {now_hm}\n<i>(ไฟล์ .conf เก่าใช้ไม่ได้ทันที · เปิดคืนและส่ง QR ใหม่ได้เมื่อตรวจสอบเสร็จ)</i>', admin_url)
+        else:
+            TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '✅ บันทึก IP นี้เป็นปกติแล้ว'})
+            _fv_edit_card(cb, f'✅ <b>ยืนยันว่าปกติ (อนุญาต IP นี้แล้ว)</b> · {now_hm}', admin_url)
+        return
+
     act_map = {
         'fvd_off': ('disable', '⛔ ระงับเครื่องแล้ว'),
         'fvd_on': ('enable', '✅ เปิดเครื่องแล้ว'),
         'fvd_noinet': ('revoke_internet', '✂️ ตัดสิทธิ์ออกเน็ตแล้ว'),
         'fvd_watch1': ('watch_on', '👁️ เปิดเฝ้าเตือนหลุดแล้ว'),
         'fvd_watch0': ('watch_off', '🔕 ปิดเฝ้าเตือนหลุดแล้ว'),
+        'fvd_dns_off': ('dns_off', '🔓 ตั้ง DNS: ไม่กรองแล้ว'),
+        'fvd_dns_ads': ('dns_ads', '🛡️ ตั้ง DNS: กันโฆษณา+เว็บหลอกแล้ว'),
+        'fvd_dns_fam': ('dns_family', '👨‍👩‍👧 ตั้ง DNS: โหมดครอบครัว+เด็กแล้ว'),
+        'fvd_wol': ('wake', '⚡ ส่ง Magic Packet ปลุกเครื่องแล้ว!'),
     }
     action, toast = act_map[kind]
     try:
         code, res = fv_internal('POST', f'/devices/{did}/action', {'action': action})
-    except Exception as e:
+    except Exception:
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'ติดต่อ family-vpn ไม่ได้', 'show_alert': True})
         return
     if code != 200 or not res.get('ok'):
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': str(res.get('error', code))[:120], 'show_alert': True})
         return
     TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': toast})
+    if kind == 'fvd_wol':
+        return
     d = res.get('device')
     admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
     msg = cb.get('message') or {}
@@ -584,6 +703,19 @@ def _fv_device_callback(cb: dict, kind: str, did: str):
             L.log('fv device edit failed', e)
 
 
+def _fv_wol_callback(cb: dict, target_id: str):
+    try:
+        code, res = fv_internal('POST', f'/wol/{target_id}/wake', {})
+    except Exception:
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'ติดต่อ family-vpn ไม่ได้', 'show_alert': True})
+        return
+    if code != 200 or not res.get('ok'):
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': str(res.get('error', code))[:120], 'show_alert': True})
+        return
+    TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f"⚡ ปลุก {res.get('name', '')} แล้ว!"})
+    reply(f"⚡ ส่ง Magic Packet ปลุก <b>{L.esc(res.get('name', ''))}</b> (<code>{L.esc(res.get('mac', ''))}</code> → {L.esc(res.get('target', ''))}:{res.get('port', 9)}) เรียบร้อย!")
+
+
 COMMANDS = {
     'start': lambda a: reply(HELP), 'help': lambda a: reply(HELP), 'status': cmd_status, 'energy': cmd_energy,
     'ไฟ': cmd_energy, 'backup': cmd_backup, 'drill': cmd_drill, 'canary': cmd_canary, 'cam': cmd_cam,
@@ -591,7 +723,7 @@ COMMANDS = {
     'car': cmd_car, 'pay': cmd_pay, 'จ่าย': cmd_pay, 'income': lambda a: cmd_pay(a, 'in'),
     'รับ': lambda a: cmd_pay(a, 'in'), 'money': cmd_money, 'trades': cmd_trades, 'kids': cmd_kids,
     'comments': cmd_comments, 'ytauth': cmd_ytauth, 'clip': cmd_clip, 'ask': cmd_ask, 'hifz': cmd_hifz,
-    'vpn': cmd_vpn, 'vpnlist': cmd_vpnlist, 'vpnstatus': cmd_vpnstatus, 'vpnlogin': cmd_vpnlogin,
+    'vpn': cmd_vpn, 'vpnlist': cmd_vpnlist, 'vpnstatus': cmd_vpnstatus, 'vpnlogin': cmd_vpnlogin, 'vpnwol': cmd_vpnwol,
 }
 
 
@@ -645,15 +777,22 @@ def on_photo(msg):
 def on_callback(cb):
     data = cb.get('data', '')
     kind, _, arg = data.partition(':')
-    if kind in ('fva', 'fvd', 'fvs'):
+    if kind in ('fva', 'fva_ads', 'fva_fam', 'fva_off', 'fvd', 'fvs'):
         _fv_callback(cb, kind, arg)
         return
-    if kind in ('fvd_off', 'fvd_on', 'fvd_noinet', 'fvd_watch1', 'fvd_watch0'):
+    if kind in ('fvd_off', 'fvd_on', 'fvd_noinet', 'fvd_watch1', 'fvd_watch0', 'fvd_dns_off', 'fvd_dns_ads', 'fvd_dns_fam', 'fvd_ml', 'fvd_wol', 'fva_lock', 'fva_trust'):
         _fv_device_callback(cb, kind, arg)
+        return
+    if kind == 'fvwol':
+        _fv_wol_callback(cb, arg)
         return
     if kind == 'fv_list':
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id']})
         cmd_vpnlist()
+        return
+    if kind == 'fv_wol':
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id']})
+        cmd_vpnwol()
         return
     if kind == 'fv_login':
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '🔑 กำลังสร้างลิงก์ล็อกอินด่วน 3 นาที...'})
@@ -750,6 +889,7 @@ def set_commands():
             ('money', 'กระแสเงินสด'), ('pay', 'จดรายจ่าย'), ('car', 'สมุดรถ'), ('trades', 'สมุดเทรด'),
             ('kids', 'สมุดฝึกเด็ก'), ('prayer', 'เวลาละหมาด'), ('hifz', 'ตรวจท่องจำ'), ('comments', 'คอมเมนต์ YouTube'),
             ('vpn', 'คำขอเข้าและสถานะ Family VPN'), ('vpnlist', 'จัดการเครื่อง Family VPN'),
+            ('vpnwol', 'ปลุกคอมผ่าน Wake-on-LAN'),
             ('vpnlogin', 'ลิงก์เข้าหน้าแอดมิน VPN ด่วน (3 นาที)'),
             ('clip', 'สั่งทำคลิป'), ('backup', 'สถานะ backup'), ('drill', 'ทดสอบกู้ backup'), ('canary', 'ตรวจไฟล์เพี้ยน'),
             ('away', 'โหมดเฝ้าบ้าน'), ('home', 'กลับบ้าน'), ('help', 'คำสั่งทั้งหมด')]

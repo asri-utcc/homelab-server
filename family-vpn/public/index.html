@@ -347,15 +347,16 @@ function renderAdmin() {
   const activeP2p = (A.p2pRules || []).filter((r) => !r.revoked);
 
   return `
-  <div class="card"><div class="card-head"><h2>🩺 สถานะระบบ (เฟส A–D)</h2><a class="guide-chip" href="${BASE}admin/guide#sec-troubleshoot">📘 คู่มือแก้ปัญหา</a></div><div class="row">
+  <div class="card"><div class="card-head"><h2>🩺 สถานะระบบ (เฟส A–E)</h2><a class="guide-chip" href="${BASE}admin/guide#sec-troubleshoot">📘 คู่มือแก้ปัญหา</a></div><div class="row">
     <span class="badge ${A.firewall.ok ? 'b-ok' : 'b-bad'}">🧱 Firewall ${A.firewall.ok ? 'OK' : 'FAIL'}${A.firewall.tcLimited ? ` · tc ${A.firewall.tcLimited}` : ''} · ${esc(ago(A.firewall.at))}</span>
-    <span class="badge ${A.dns.listening ? 'b-ok' : 'b-bad'}">🧭 DNS ${A.dns.listening ? 'OK' : 'DOWN'} (5454–5456) · local ${A.dns.local} / fwd ${A.dns.forwarded} / 🚫 ${A.dns.blocked || 0}</span>
+    <span class="badge ${A.dns.listening ? 'b-ok' : 'b-bad'}">🧭 DNS ${A.dns.listening ? 'OK' : 'DOWN'} · ${A.dns.dohEnabled ? '🔐 DoH' : 'UDP'} · ⚡ Cache ${A.dns.cacheHitRate || 0}% (${A.dns.cacheSize || 0}) · 🚫 ${A.dns.blocked || 0}</span>
     ${ddnsBadge}
     <span class="badge ${rel.enabled ? 'b-acc' : ''}">🛡️ TCP Relay ${rel.enabled ? `พร้อม (ต่อ ${rel.activeSessions})` : 'ปิด'}</span>
     <span class="badge ${A.server.googleEnabled ? 'b-ok' : ''}">Google ${A.server.googleEnabled ? 'เปิด' : 'ปิด'}</span>
+    <button class="sec sm" id="dnsClearBtn" title="ล้างแคช DNS ใน RAM">🧹 ล้าง Cache</button>
     <button class="sec sm" id="ddnsBtn">🌐 เช็ก DDNS</button>
     <button class="sec sm" id="recon">🔁 Sync ตอนนี้</button></div>
-    <div class="mut" style="margin-top:8px">Endpoint <code>${esc(A.server.endpoint)}:51820/udp</code> · วง family <code>${esc(A.server.familyCidr)}</code> · ควบคุมใน Telegram: <code>/vpn</code> (อนุมัติ+สถานะ) · <code>/vpnlist</code> (ระงับ/ตัดเน็ต/เฝ้าหลุด)</div>
+    <div class="mut" style="margin-top:8px">Endpoint <code>${esc(A.server.endpoint)}:51820/udp</code> · วง family <code>${esc(A.server.familyCidr)}</code> · DoH Hits: <b>${(A.dns.dohHits || 0).toLocaleString()}</b> (fallback UDP: ${A.dns.udpFallback || 0}) · Telegram: <code>/vpn</code> · <code>/vpnlist</code> · <code>/vpnwol</code> · <code>/vpnlogin</code></div>
     ${A.firewall.error ? `<p class="b-bad">${esc(A.firewall.error)} · <a href="${BASE}admin/guide#ts-fw">วิธีแก้</a></p>` : ''}
     ${!A.dns.listening ? `<p class="b-bad">DNS ภายในไม่ตอบ · <a href="${BASE}admin/guide#ts-dns">วิธีแก้</a></p>` : ''}
   </div>
@@ -391,15 +392,20 @@ function renderAdmin() {
         d.dailyQuotaGb > 0 ? `<span class="badge ${d.quotaHit ? 'b-bad' : ''}">📊${bytes(d.todayBytes)}/${d.dailyQuotaGb}G</span>` : '',
         d.schedule && d.schedule.enabled ? `<span class="badge ${d.curfewHit ? 'b-warn' : ''}">🕒${esc(d.schedule.start)}-${esc(d.schedule.end)}</span>` : '',
         d.watchOffline ? `<span class="badge b-acc">👁️เฝ้าหลุด</span>` : '',
+        d.wolMac ? `<span class="badge">⚡WoL</span>` : '',
+        d.lastAnomaly ? `<span class="badge b-bad" title="${esc(d.lastAnomaly.title || '')}">🚨IPแปลก</span>` : '',
       ].filter(Boolean).join(' ');
+      const geoTxt = [d.lastEndpointCountry, d.lastEndpointIsp].filter(Boolean).join(' · ');
       return `<tr><td><b>${esc(KIND[d.kind] || '')} ${esc(d.name)}</b><div class="mut">${esc(d.address)} · ${esc(d.dnsName)}<br>หมดอายุ ${esc(date(d.expiresAt))}</div>${pills ? `<div style="margin-top:4px">${pills}</div>` : ''}</td>
       <td>${esc(userName(d.owner))}</td>
       <td>${d.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">${esc(ago(d.latestHandshake))}</span>`}<br>${statusBadge(d.status)}${d.blocked ? `<div class="mut">${esc(d.blocked)}</div>` : ''}</td>
       <td><select data-prof="${d.id}" style="width:auto;margin-bottom:4px">${profOpts(d.profile)}</select><br><select data-dnsp="${d.id}" style="width:auto">${dnsOpts(d.dnsPolicy)}</select></td>
       <td><select data-inet="${d.id}" style="width:auto"><option value="-1" ${!d.internetUntil ? 'selected' : ''}>ปิด</option><option value="1">1 วัน</option><option value="7">7 วัน</option><option value="30">30 วัน</option><option value="0" ${d.internetUntil === 'forever' ? 'selected' : ''}>ถาวร</option>${typeof d.internetUntil === 'number' ? `<option selected>${esc(until(d.internetUntil))}</option>` : ''}</select></td>
-      <td class="mut">วันนี้ ${bytes(d.todayBytes)}<br>รวม ↓${bytes(d.tx)} ↑${bytes(d.rx)}<br>${esc(d.endpoint || '')}</td>
+      <td class="mut">วันนี้ ${bytes(d.todayBytes)}<br>รวม ↓${bytes(d.tx)} ↑${bytes(d.rx)}<br>${esc(d.endpoint || '')}${geoTxt ? `<br>🌍 ${esc(geoTxt)}` : ''}</td>
       <td><div class="row" style="gap:4px">
-        <button class="sec sm" data-dcfg="${d.id}" title="ความเร็ว/โควต้า/เคอร์ฟิว/เฝ้าหลุด">⚙️ ตั้งค่า</button>
+        <button class="sec sm" data-dcfg="${d.id}" title="ความเร็ว/โควต้า/เคอร์ฟิว/เฝ้าหลุด/WoL">⚙️ ตั้งค่า</button>
+        ${d.lastAnomaly ? `<button class="ok sm" data-dtrust="${d.id}" title="ยืนยันว่า IP ล่าสุดนี้ปกติ">✅ ปกติ</button>` : ''}
+        ${d.wolMac ? `<button class="sec sm" data-dwake="${d.id}" title="ส่ง Magic Packet ปลุกเครื่อง">⚡ ปลุก</button>` : ''}
         ${d.allowed ? `<button class="sec sm" data-ml="${d.id}" data-inet="${d.internet ? '1' : '0'}" title="สร้างลิงก์ 15 นาทีให้ญาติสแกน QR โดยไม่ต้องล็อกอิน">🔗 ลิงก์ด่วน</button>` : ''}
         ${d.status === 'disabled' ? `<button class="ok sm" data-dstat="${d.id}" data-v="active">เปิด</button>` : `<button class="sec sm" data-dstat="${d.id}" data-v="disabled">ปิด</button>`}
         <button class="sec sm" data-dext="${d.id}">+180ด.</button>
@@ -431,6 +437,22 @@ function renderAdmin() {
     ${activeP2p.length ? `<div class="scroll"><table><tr><th>ต้นทาง</th><th>ปลายทาง</th><th>พอร์ต</th><th>หมดอายุ</th><th>หมายเหตุ</th><th></th></tr>
       ${activeP2p.map((r) => `<tr><td>${esc(r.fromLabel)}</td><td>${esc(r.toLabel)}</td><td><code>${esc(r.proto.toUpperCase())} ${esc((r.ports || []).join(','))}</code></td><td>${r.expiresAt ? esc(date(r.expiresAt)) : 'ถาวร'}</td><td>${esc(r.note || '-')}</td><td><button class="bad sm" data-p2pdel="${r.id}">ยกเลิก</button></td></tr>`).join('')}
     </table></div>` : '<p class="mut">ยังไม่มีกฎเชื่อมข้ามเครื่อง</p>'}
+  </div>
+
+  <div class="card"><div class="card-head"><h2>🏠 Wake-on-LAN (ปลุกคอมบ้าน/ร้าน · ${(A.wolHosts || []).length})</h2><button class="sec sm" id="wolScanBtn">🔍 สแกน LAN บ้าน</button></div>
+    <p class="mut">ส่ง Magic Packet ปลุกคอมที่หลับอยู่ (ตั้งใน Telegram ได้ด้วย <code>/vpnwol</code>) · เครื่องใน LAN บ้านใช้ Broadcast <code>192.168.1.255</code> · คอมร้านระบุ IP/DDNS ที่ forward UDP พอร์ต 9</p>
+    <div id="wolLanBox" class="hide" style="margin-bottom:8px"></div>
+    <div class="row" style="margin-bottom:8px">
+      <input id="wolName" style="width:160px" placeholder="ชื่อเครื่อง เช่น PC บ้าน">
+      <input id="wolMac" style="width:165px" placeholder="MAC AA:BB:CC:DD:EE:FF">
+      <input id="wolTarget" style="width:155px" placeholder="192.168.1.255" value="192.168.1.255">
+      <input id="wolPort" type="number" min="1" max="65535" style="width:76px" value="9" title="พอร์ต UDP (ปกติ 9)">
+      <input id="wolNote" class="grow" placeholder="หมายเหตุ (ไม่บังคับ)">
+      <button id="wolAddBtn">➕ เพิ่มเครื่อง WoL</button>
+    </div>
+    ${(A.wolHosts || []).length ? `<div class="scroll"><table><tr><th>ชื่อเครื่อง</th><th>MAC Address</th><th>ปลายทาง</th><th>ปลุกล่าสุด</th><th></th></tr>
+      ${(A.wolHosts || []).map((h) => `<tr><td><b>${esc(h.name)}</b>${h.note ? `<div class="mut">${esc(h.note)}</div>` : ''}</td><td><code>${esc(h.mac)}</code></td><td class="mut"><code>${esc(h.target)}:${h.port || 9}</code></td><td class="mut">${h.lastWolAt ? esc(ago(h.lastWolAt)) : '-'}</td><td class="row" style="gap:4px"><button class="ok sm" data-wolwake="${h.id}">⚡ ปลุก</button><button class="bad sm" data-woldel="${h.id}">ลบ</button></td></tr>`).join('')}
+    </table></div>` : '<p class="mut">ยังไม่มีรายการเครื่อง Wake-on-LAN (กด "🔍 สแกน LAN บ้าน" เพื่อเลือก MAC จากเครื่องในบ้านได้เลย หรือตั้ง MAC ใน ⚙️ ตั้งค่า ของแต่ละเครื่อง VPN)</p>'}
   </div>
 
   <div class="card"><div class="card-head"><h2>👥 สมาชิก (${A.users.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-users">📘 คู่มือสมาชิก</a></div><div class="scroll"><table>
@@ -476,6 +498,11 @@ function openDeviceConfigModal(d) {
       <label style="margin-top:10px"><input type="checkbox" id="cWatch" ${d.watchOffline ? 'checked' : ''} style="width:auto;margin-right:6px"> 👁️ เฝ้าเตือน Telegram เมื่อเครื่องนี้หลุด (เหมาะกับคอมร้าน / IoT)</label>
       <div class="row"><input id="cWHours" value="${esc(d.watchHours || '24/7')}" placeholder="24/7 หรือ 08:00-20:00" class="grow">
         <input id="cWMin" type="number" min="5" max="1440" value="${d.offlineMin || 15}" style="width:110px" title="แจ้งเตือนเมื่อหลุดเกินกี่นาที"><span class="mut">นาที</span></div>
+      <label style="margin-top:8px"><input type="checkbox" id="cAnom" ${d.watchAnomaly !== false ? 'checked' : ''} style="width:auto;margin-right:6px"> 🚨 เตือน Telegram เมื่อพบ IP/ประเทศแปลกหน้า หรือสลับหลาย IP (กันคนก๊อป .conf)</label>
+      <label style="margin-top:10px">🏠 Wake-on-LAN (ไม่บังคับ · ใส่ MAC เพื่อปลุกเครื่องจากเว็บ/Telegram)</label>
+      <div class="row"><input id="cWolMac" value="${esc(d.wolMac || '')}" placeholder="MAC เช่น AA:BB:CC:DD:EE:FF" class="grow">
+        <input id="cWolTarget" value="${esc(d.wolTarget || '')}" placeholder="192.168.1.255" style="width:140px">
+        <input id="cWolPort" type="number" min="1" max="65535" value="${d.wolPort || 9}" style="width:74px"></div>
       <button id="cSave" style="margin-top:12px">💾 บันทึกการตั้งค่า</button>
     </div>`);
   $('#cSave').onclick = () => {
@@ -490,6 +517,10 @@ function openDeviceConfigModal(d) {
         watchOffline: $('#cWatch').checked,
         watchHours: $('#cWHours').value.trim() || '24/7',
         offlineMin: Number($('#cWMin').value) || 15,
+        watchAnomaly: $('#cAnom').checked,
+        wolMac: $('#cWolMac').value.trim(),
+        wolTarget: $('#cWolTarget').value.trim(),
+        wolPort: Number($('#cWolPort').value) || 9,
       },
     }).then(() => $('#modal').classList.remove('on')), '✅ บันทึกและอัปเดตกฎแล้ว');
   };
@@ -499,6 +530,7 @@ function bindAdmin() {
   const post = (path, body, msg, btn) => act(btn, () => api(path, { method: 'POST', body }), msg);
   $('#recon').onclick = () => post('api/admin/reconcile', {}, '🔁 sync แล้ว', $('#recon'));
   $('#ddnsBtn').onclick = () => post('api/admin/ddns-check', {}, '🌐 เช็ก DDNS แล้ว', $('#ddnsBtn'));
+  $('#dnsClearBtn').onclick = () => act($('#dnsClearBtn'), async () => { const r = await api('api/admin/dns-cache/clear', { method: 'POST', body: {} }); toast(`🧹 ล้าง DNS Cache แล้ว (${r.cleared || 0} รายการ)`); });
   $('#ch7d').onclick = () => { chartRange = '7d'; load(); };
   $('#ch24h').onclick = () => { chartRange = '24h'; load(); };
   $('#dnsRefresh').onclick = () => post('api/admin/dns-filter', { refresh: true }, '🔄 อัปเดต Blocklist แล้ว', $('#dnsRefresh'));
@@ -539,6 +571,37 @@ function bindAdmin() {
   document.querySelectorAll('[data-dnsp]').forEach((s) => s.onchange = () => post(`api/admin/devices/${s.dataset.dnsp}`, { dnsPolicy: s.value }, 'เปลี่ยนโหมดกรอง DNS แล้ว'));
   document.querySelectorAll('[data-inet]').forEach((s) => s.onchange = () => { if (!/^-?\d+$/.test(s.value)) return; post(`api/admin/devices/${s.dataset.inet}`, { internetDays: Number(s.value) }, 'อัปเดตสิทธิ์ออกเน็ตแล้ว'); });
   document.querySelectorAll('[data-dcfg]').forEach((b) => b.onclick = () => { const d = ADMIN.devices.find((x) => x.id === b.dataset.dcfg); if (d) openDeviceConfigModal(d); });
+  document.querySelectorAll('[data-dtrust]').forEach((b) => b.onclick = () => post(`api/admin/devices/${b.dataset.dtrust}`, { trustEndpoint: true }, '✅ ยืนยัน IP ล่าสุดเป็นปกติแล้ว', b));
+  document.querySelectorAll('[data-dwake]').forEach((b) => b.onclick = () => post(`api/admin/devices/${b.dataset.dwake}/wake`, {}, '⚡ ส่ง Magic Packet ปลุกเครื่องแล้ว!', b));
+  $('#wolScanBtn').onclick = async () => {
+    const btn = $('#wolScanBtn');
+    btn.disabled = true;
+    try {
+      const r = await api('api/admin/wol/lan');
+      const box = $('#wolLanBox');
+      if (!(r.neighbors || []).length) {
+        box.innerHTML = '<span class="mut">ไม่พบเครื่องใน ARP cache ของ LAN บ้านตอนนี้</span>';
+      } else {
+        box.innerHTML = `<div class="row"><span class="mut">เลือกเครื่องใน LAN บ้าน (กดเพื่อเติม MAC อัตโนมัติ):</span>${r.neighbors.map((n) => `<button class="sec sm" data-pickmac="${esc(n.mac)}" data-pickip="${esc(n.ip)}">${esc(n.ip)} · ${esc(n.mac)}</button>`).join('')}</div>`;
+        box.querySelectorAll('[data-pickmac]').forEach((pb) => pb.onclick = () => {
+          $('#wolMac').value = pb.dataset.pickmac;
+          if (!$('#wolName').value.trim()) $('#wolName').value = 'PC ' + pb.dataset.pickip;
+          $('#wolTarget').value = '192.168.1.255';
+          toast(`📋 เติม MAC ${pb.dataset.pickmac} แล้ว กด ➕ เพิ่มเครื่อง WoL ได้เลย`);
+        });
+      }
+      box.classList.remove('hide');
+    } catch (e) { toast('❌ ' + e.message, 5000); } finally { btn.disabled = false; }
+  };
+  $('#wolAddBtn').onclick = () => post('api/admin/wol', {
+    name: $('#wolName').value,
+    mac: $('#wolMac').value,
+    target: $('#wolTarget').value,
+    port: Number($('#wolPort').value) || 9,
+    note: $('#wolNote').value,
+  }, '✅ บันทึกเครื่อง Wake-on-LAN แล้ว', $('#wolAddBtn'));
+  document.querySelectorAll('[data-wolwake]').forEach((b) => b.onclick = () => post(`api/admin/wol/${b.dataset.wolwake}/wake`, {}, '⚡ ส่ง Magic Packet ปลุกเครื่องแล้ว!', b));
+  document.querySelectorAll('[data-woldel]').forEach((b) => b.onclick = () => { if (confirm('ลบเครื่อง Wake-on-LAN นี้?')) act(b, () => api(`api/admin/wol/${b.dataset.woldel}`, { method: 'DELETE' }), '🗑️ ลบแล้ว'); });
   document.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => {
     const devId = b.dataset.ml;
     const hasInet = b.dataset.inet === '1';

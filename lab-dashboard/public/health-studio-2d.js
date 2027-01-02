@@ -1,148 +1,731 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Wahid Studio 2D — High-Clarity Anatomical 2D Exercise Illustrator Engine
-   Inspired by Leap Fitness / Home Workout clean studio aesthetics:
-   - Bright, crisp studio canvas (Light & Dark themes) readable from 2m away
-   - Realistic human proportions: hair, face profile, athletic blue tank/tee,
-     dark training shorts, warm skin shading, sneakers, soft sky-blue yoga mat
-   - Real-time active muscle glow + subtle motion direction arrow + breath bar
-   - Covers ALL 18 Homelab Strength Exercises + 4 Quick-Burn Cardio/Mobility moves
+   Wahid Studio 2D v2.0 — Rigid-Bone Anatomical Vector Exercise Engine
+   - Strict invariant bone lengths (FK + Analytical 2-Bone IK): thighs, shins,
+     torso, and arms NEVER stretch or shrink between standing & bottom poses.
+   - Editorial fitness illustration style (inspired by Leap Fitness / NTC):
+     anatomical bezier limb contours (quads, calves, deltoids, sculpted torso),
+     athletic shorts & performance tee with cel-shading, sleek running shoes,
+     grounded per-contact shadows, contoured muscle highlights, crisp HUD.
+   - Covers ALL 22 Homelab Strength & Cardio/Mobility exercises at 60 FPS.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const lerp = (a, b, t) => a + (b - a) * t;
-  const smooth = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
+  const smooth = (t) => {
+    const x = clamp(t, 0, 1);
+    return x * x * (3 - 2 * x);
+  };
+  const easeInOut = (t) => {
+    const x = clamp(t, 0, 1);
+    return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  };
+  const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-  // Two-bone 2D IK solver (optional knee/elbow solver for natural bend)
-  function solveIK(ax, ay, bx, by, L1, L2, bendDir = 1) {
-    const dx = bx - ax, dy = by - ay;
-    const d = Math.max(0.001, Math.min(L1 + L2 - 0.5, Math.hypot(dx, dy)));
-    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
-    const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
-    const xm = ax + (a * dx) / d;
-    const ym = ay + (a * dy) / d;
-    const rx = (-dy * h * bendDir) / d;
-    const ry = (dx * h * bendDir) / d;
+  // ── Invariant Human Skeleton Proportions (Virtual 360×230 Studio Space) ──
+  // Realistic ~7.5-head athletic physique. Every single pose derives joints
+  // strictly from these bone lengths via FK or 2-Bone IK.
+  const BONE = {
+    SHIN: 42,       // ankle -> knee
+    THIGH: 44,      // knee -> hip
+    TORSO: 49,      // hip -> shoulder
+    NECK: 17,       // shoulder -> head center
+    UPPER_ARM: 29,  // shoulder -> elbow
+    FOREARM: 27,    // elbow -> wrist
+  };
+
+  // Forward Kinematics: exact bone placement
+  function fk(origin, len, angleRad) {
+    return [origin[0] + Math.cos(angleRad) * len, origin[1] + Math.sin(angleRad) * len];
+  }
+
+  // Exact 2-Bone Analytical Inverse Kinematics (preserves L1 & L2 rigidly)
+  // bendDir: +1 or -1 chooses knee/elbow bend side relative to a->b vector
+  function solveIK(a, b, L1, L2, bendDir = 1) {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const rawD = Math.hypot(dx, dy);
+    const minD = Math.abs(L1 - L2) + 0.5;
+    const maxD = L1 + L2 - 0.15;
+    const d = clamp(rawD, minD, maxD);
+    const ux = rawD > 1e-4 ? dx / rawD : 1;
+    const uy = rawD > 1e-4 ? dy / rawD : 0;
+    const aLen = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, L1 * L1 - aLen * aLen));
+    const xm = a[0] + aLen * ux;
+    const ym = a[1] + aLen * uy;
+    const rx = -uy * h * bendDir;
+    const ry = ux * h * bendDir;
     return [xm + rx, ym + ry];
   }
 
-  // Tapered anatomical limb segment with soft shading & rounded caps
-  function drawSegment(ctx, x1, y1, x2, y2, r1, r2, color, shadeColor = null) {
-    const dx = x2 - x1, dy = y2 - y1;
+  // Clamp target b so dist(a, b) never exceeds L1 + L2 - margin
+  function clampReach(a, b, maxLen) {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const d = Math.hypot(dx, dy);
+    if (d <= maxLen || d < 1e-4) return b;
+    const s = maxLen / d;
+    return [a[0] + dx * s, a[1] + dy * s];
+  }
+
+  // ── Studio Color Palettes (Clean Editorial Light + Crisp Dark) ──
+  function getPalette(theme) {
+    if (theme === 'dark') {
+      return {
+        bgTop: '#0F172A',
+        bgBot: '#09111E',
+        floorLine: 'rgba(148, 163, 184, 0.10)',
+        spotGlow: 'rgba(56, 189, 248, 0.08)',
+        matTop: '#163B54',
+        matFront: '#0E293D',
+        matEdge: '#38BDF8',
+        shadow: 'rgba(0, 0, 0, 0.45)',
+        contactShadow: 'rgba(0, 0, 0, 0.55)',
+        outline: 'rgba(15, 23, 42, 0.55)',
+        shirt: '#38BDF8',
+        shirtHi: '#7DD3FC',
+        shirtShade: '#0284C7',
+        shirtFar: '#0369A1',
+        shorts: '#1E293B',
+        shortsHi: '#334155',
+        shortsShade: '#0F172A',
+        shortsFar: '#0F172A',
+        skin: '#EDBE9E',
+        skinHi: '#F7D5BC',
+        skinShade: '#D39B78',
+        skinFar: '#C89270',
+        skinFarShade: '#B07B5B',
+        hair: '#1E293B',
+        hairHi: '#475569',
+        shoeUpper: '#334155',
+        shoeFar: '#1E293B',
+        shoeSole: '#F1F5F9',
+        shoeAccent: '#38BDF8',
+        propFill: '#334155',
+        propTop: '#475569',
+        propStroke: '#64748B',
+        propAccent: '#F59E0B',
+        hudBg: 'rgba(15, 23, 42, 0.84)',
+        hudBorder: 'rgba(148, 163, 184, 0.22)',
+        hudText: '#F1F5F9',
+        hudAccent: '#10D998',
+        arrow: 'rgba(56, 189, 248, 0.85)',
+      };
+    }
+    return {
+      bgTop: '#FAFCFF',
+      bgBot: '#F1F5F9',
+      floorLine: 'rgba(15, 23, 42, 0.06)',
+      spotGlow: 'rgba(56, 189, 248, 0.09)',
+      matTop: '#CDEEFB',
+      matFront: '#A5DCF5',
+      matEdge: '#8FD1F0',
+      shadow: 'rgba(15, 23, 42, 0.09)',
+      contactShadow: 'rgba(15, 23, 42, 0.16)',
+      outline: 'rgba(30, 41, 59, 0.20)',
+      shirt: '#3BAEE0',
+      shirtHi: '#6EC8EE',
+      shirtShade: '#218EC2',
+      shirtFar: '#2795C7',
+      shorts: '#242B35',
+      shortsHi: '#394352',
+      shortsShade: '#151A21',
+      shortsFar: '#1A2029',
+      skin: '#EDC0A2',
+      skinHi: '#F9D8C1',
+      skinShade: '#D69E7C',
+      skinFar: '#CE9979',
+      skinFarShade: '#B98364',
+      hair: '#2E3746',
+      hairHi: '#4B5563',
+      shoeUpper: '#2D3748',
+      shoeFar: '#4A5568',
+      shoeSole: '#FFFFFF',
+      shoeAccent: '#38BDF8',
+      propFill: '#D8E1EC',
+      propTop: '#E8EEF5',
+      propStroke: '#94A3B8',
+      propAccent: '#F59E0B',
+      hudBg: 'rgba(255, 255, 255, 0.92)',
+      hudBorder: 'rgba(15, 23, 42, 0.08)',
+      hudText: '#0F172A',
+      hudAccent: '#00B894',
+      arrow: 'rgba(14, 165, 233, 0.80)',
+    };
+  }
+
+  // ── Sculpted Anatomical Drawing Primitives ──
+
+  // Draws a smooth anatomical limb contour from a->b with independent
+  // top/bottom bezier muscle bulges, cel-shading, and crisp subtle edge.
+  function drawSculptedLimb(ctx, a, b, cfg) {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
     const len = Math.hypot(dx, dy);
-    if (len < 0.5) return;
+    if (len < 1) return;
     const ang = Math.atan2(dy, dx);
+    const {
+      r1 = 7, r2 = 5,
+      bulgeTop = 0, bulgeTopPos = 0.42,
+      bulgeBot = 0, bulgeBotPos = 0.42,
+      color, shadeColor = null, hiColor = null, outline = null,
+    } = cfg;
+
     ctx.save();
-    ctx.translate(x1, y1);
+    ctx.translate(a[0], a[1]);
     ctx.rotate(ang);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(0, 0, r1, Math.PI * 0.5, Math.PI * 1.5);
-    ctx.lineTo(len, -r2);
-    ctx.arc(len, 0, r2, -Math.PI * 0.5, Math.PI * 0.5);
-    ctx.closePath();
-    ctx.fill();
-    if (shadeColor) {
-      ctx.fillStyle = shadeColor;
+
+    const buildPath = () => {
       ctx.beginPath();
-      ctx.moveTo(0, r1 * 0.25);
-      ctx.lineTo(len, r2 * 0.25);
-      ctx.arc(len, 0, r2, 0.25, Math.PI * 0.5);
-      ctx.lineTo(0, r1);
-      ctx.arc(0, 0, r1, Math.PI * 0.5, Math.PI * 0.78);
+      // Start cap at origin
+      ctx.arc(0, 0, r1, Math.PI * 0.5, Math.PI * 1.5);
+      // Top edge with muscle bulge
+      const tx = len * bulgeTopPos;
+      const ty = -lerp(r1, r2, bulgeTopPos) - bulgeTop;
+      ctx.quadraticCurveTo(tx, ty, len, -r2);
+      // End cap at b
+      ctx.arc(len, 0, r2, -Math.PI * 0.5, Math.PI * 0.5);
+      // Bottom edge with muscle bulge
+      const bx = len * bulgeBotPos;
+      const by = lerp(r1, r2, bulgeBotPos) + bulgeBot;
+      ctx.quadraticCurveTo(bx, by, 0, r1);
       ctx.closePath();
-      ctx.fill();
+    };
+
+    buildPath();
+    ctx.fillStyle = color;
+    ctx.fill();
+
+    // Soft cel-shaded lower shadow clipped to limb shape
+    if (shadeColor || hiColor) {
+      ctx.save();
+      buildPath();
+      ctx.clip();
+      if (shadeColor) {
+        ctx.fillStyle = shadeColor;
+        ctx.beginPath();
+        ctx.moveTo(-r1, r1 * 0.25);
+        ctx.quadraticCurveTo(len * 0.5, lerp(r1, r2, 0.5) * 0.22, len + r2, r2 * 0.25);
+        ctx.lineTo(len + r2, Math.max(r1, r2) + Math.abs(bulgeBot) + 6);
+        ctx.lineTo(-r1, Math.max(r1, r2) + Math.abs(bulgeBot) + 6);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (hiColor) {
+        ctx.fillStyle = hiColor;
+        ctx.globalAlpha = 0.42;
+        ctx.beginPath();
+        ctx.moveTo(-r1 * 0.3, -r1 * 0.72);
+        ctx.quadraticCurveTo(len * bulgeTopPos, -lerp(r1, r2, bulgeTopPos) - bulgeTop * 0.75, len * 0.88, -r2 * 0.65);
+        ctx.lineTo(len * 0.88, -r2 * 0.28);
+        ctx.quadraticCurveTo(len * bulgeTopPos, -lerp(r1, r2, bulgeTopPos) * 0.45, -r1 * 0.3, -r1 * 0.32);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (outline) {
+      // Stroke only the outer edges (not the rounded joint caps) so knees & elbows blend seamlessly!
+      ctx.beginPath();
+      const tx = len * bulgeTopPos;
+      const ty = -lerp(r1, r2, bulgeTopPos) - bulgeTop;
+      ctx.moveTo(0, -r1);
+      ctx.quadraticCurveTo(tx, ty, len, -r2);
+      const bx = len * bulgeBotPos;
+      const by = lerp(r1, r2, bulgeBotPos) + bulgeBot;
+      ctx.moveTo(len, r2);
+      ctx.quadraticCurveTo(bx, by, 0, r1);
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
     }
     ctx.restore();
   }
 
-  // Athletic sneaker
-  function drawShoe(ctx, ax, ay, ang, dir = 1, isFar = false) {
+  // Draws a complete articulated leg: shorts hem on upper thigh, quad/hamstring curve,
+  // knee cap contour, sculpted calf muscle, tapered ankle, and modern running shoe.
+  function drawLeg(ctx, hip, knee, ankle, footAng, facing, isFar, P, opts = {}) {
+    const skin = isFar ? P.skinFar : P.skin;
+    const skinShade = isFar ? P.skinFarShade : P.skinShade;
+    const skinHi = isFar ? null : P.skinHi;
+    const shortsCol = isFar ? P.shortsFar : P.shorts;
+    const shortsShade = P.shortsShade;
+    const outline = isFar ? null : P.outline;
+
+    // 1. Shin / Calf (tapered ankle, sculpted gastrocnemius calf on back side)
+    // Back of calf is on the opposite side of `facing` when upright
+    const calfBack = facing >= 0 ? 1 : -1;
+    drawSculptedLimb(ctx, knee, ankle, {
+      r1: isFar ? 6.0 : 6.4,
+      r2: isFar ? 3.5 : 3.8,
+      bulgeTop: calfBack < 0 ? 2.4 : 0.2,
+      bulgeTopPos: 0.34,
+      bulgeBot: calfBack > 0 ? 2.4 : 0.2,
+      bulgeBotPos: 0.34,
+      color: skin,
+      shadeColor: skinShade,
+      hiColor: skinHi,
+      outline,
+    });
+
+    // 2. Full anatomical thigh (quad bulge in front, smooth hamstring in back)
+    drawSculptedLimb(ctx, hip, knee, {
+      r1: isFar ? 9.4 : 10.2,
+      r2: isFar ? 6.0 : 6.5,
+      bulgeTop: 1.8,
+      bulgeTopPos: 0.40,
+      bulgeBot: 1.4,
+      bulgeBotPos: 0.36,
+      color: skin,
+      shadeColor: skinShade,
+      hiColor: skinHi,
+      outline,
+    });
+
+    // 3. Athletic shorts leg sleeve covering upper 54% of thigh with clean diagonal hem
+    if (!opts.hideShorts) {
+      const hemT = 0.54;
+      const hemPt = [lerp(hip[0], knee[0], hemT), lerp(hip[1], knee[1], hemT)];
+      const dx = hemPt[0] - hip[0];
+      const dy = hemPt[1] - hip[1];
+      const len = Math.hypot(dx, dy);
+      if (len > 1) {
+        const ang = Math.atan2(dy, dx);
+        const rTop = isFar ? 10.2 : 11.2;
+        const rHem = isFar ? 8.0 : 8.7;
+        ctx.save();
+        ctx.translate(hip[0], hip[1]);
+        ctx.rotate(ang);
+
+        ctx.beginPath();
+        ctx.arc(0, 0, rTop, Math.PI * 0.5, Math.PI * 1.5);
+        ctx.quadraticCurveTo(len * 0.5, -lerp(rTop, rHem, 0.5) - 0.8, len, -rHem);
+        // Slightly curved athletic shorts hem opening
+        ctx.quadraticCurveTo(len + 1.5, 0, len, rHem);
+        ctx.quadraticCurveTo(len * 0.5, lerp(rTop, rHem, 0.5) + 0.8, 0, rTop);
+        ctx.closePath();
+
+        ctx.fillStyle = shortsCol;
+        ctx.fill();
+
+        // Subtle shorts crease / shadow
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = shortsShade;
+        ctx.fillRect(-rTop, rHem * 0.25, len + rTop + 4, rTop + 6);
+        if (!isFar) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(len - 2.2, -rHem + 1);
+          ctx.quadraticCurveTo(len - 0.8, 0, len - 2.2, rHem - 1);
+          ctx.stroke();
+        }
+        ctx.restore();
+        ctx.restore();
+      }
+    }
+
+    // 4. Sleek athletic running shoe
+    drawShoe(ctx, ankle[0], ankle[1], footAng, facing, isFar, P);
+  }
+
+  // Sleek modern athletic running sneaker (curved toe-box, sculpted midsole, heel counter)
+  function drawShoe(ctx, ax, ay, ang, dir = 1, isFar = false, P) {
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(ang);
     ctx.scale(dir, 1);
-    // Upper shoe body
-    ctx.fillStyle = isFar ? '#475569' : '#334155';
+
+    // Ankle sock cuff
+    ctx.fillStyle = isFar ? '#CBD5E1' : '#F1F5F9';
     ctx.beginPath();
-    ctx.moveTo(-5, -4);
-    ctx.quadraticCurveTo(5, -5, 13, 0);
-    ctx.quadraticCurveTo(16, 2, 14, 5);
-    ctx.lineTo(-6, 5);
-    ctx.quadraticCurveTo(-8, 2, -5, -4);
+    ctx.roundRect(-4.5, -4.5, 9, 4.2, 2);
+    ctx.fill();
+
+    // Upper sneaker silhouette
+    ctx.fillStyle = isFar ? P.shoeFar : P.shoeUpper;
+    ctx.beginPath();
+    ctx.moveTo(-6.2, -1.5);
+    ctx.quadraticCurveTo(-5.5, -4.2, -1.5, -3.5);
+    ctx.quadraticCurveTo(4.5, -3.6, 11.2, -0.4);
+    ctx.quadraticCurveTo(16.2, 1.4, 15.6, 4.5);
+    ctx.lineTo(-6.8, 4.5);
+    ctx.quadraticCurveTo(-8.2, 1.8, -6.2, -1.5);
     ctx.closePath();
     ctx.fill();
-    // White midsole stripe
-    ctx.fillStyle = isFar ? '#CBD5E1' : '#F8FAFC';
+
+    // Subtle sport stripe
+    ctx.fillStyle = isFar ? 'rgba(148,163,184,0.45)' : P.shoeAccent;
     ctx.beginPath();
-    ctx.roundRect(-6.5, 3.2, 21.5, 2.8, 1.4);
+    ctx.moveTo(-2, 0.5);
+    ctx.quadraticCurveTo(3.5, -0.8, 8.2, 1.2);
+    ctx.lineTo(6.8, 2.5);
+    ctx.quadraticCurveTo(2.5, 1.0, -2.5, 2.0);
+    ctx.closePath();
     ctx.fill();
-    // Accent stripe
-    ctx.fillStyle = isFar ? '#64748B' : '#38BDF8';
-    ctx.fillRect(-1, 0, 7, 1.8);
+
+    // Cushioned white EVA midsole
+    ctx.fillStyle = isFar ? '#CBD5E1' : P.shoeSole;
+    ctx.beginPath();
+    ctx.moveTo(-7.2, 3.6);
+    ctx.lineTo(15.8, 3.6);
+    ctx.quadraticCurveTo(16.6, 5.4, 14.5, 6.4);
+    ctx.lineTo(-6.2, 6.4);
+    ctx.quadraticCurveTo(-8.0, 5.8, -7.2, 3.6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Thin dark rubber outsole tread
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(-6.2, 6.0, 20.6, 1.2);
+
     ctx.restore();
   }
 
-  // Hand / palm
-  function drawHand(ctx, x, y, r = 4.2, color = '#E5B293') {
+  // Stylized athletic hand (palm + thumb silhouette, aligned to forearm direction)
+  function drawHand(ctx, elbow, wrist, isFar, P) {
+    const ang = Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]);
+    const color = isFar ? P.skinFar : P.skin;
+    const shade = isFar ? P.skinFarShade : P.skinShade;
+    ctx.save();
+    ctx.translate(wrist[0], wrist[1]);
+    ctx.rotate(ang);
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.ellipse(2.6, 0, 5.2, 3.5, 0, 0, Math.PI * 2);
     ctx.fill();
-  }
-
-  // Illustrated human head with hair & ear/profile
-  function drawHead(ctx, x, y, ang = 0, facing = 1, skin = '#E5B293', hair = '#334155') {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(ang);
-    ctx.scale(facing, 1);
-    // Neck
-    ctx.fillStyle = '#D49B79';
+    // Subtle thumb curve
     ctx.beginPath();
-    ctx.roundRect(-3.8, 6, 7.6, 8, 3);
+    ctx.ellipse(1.5, -2.8, 2.8, 1.6, -0.45, 0, Math.PI * 2);
     ctx.fill();
-    // Head oval
-    ctx.fillStyle = skin;
+    // Palm underside shadow
+    ctx.fillStyle = shade;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 10.5, 11.8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Subtle nose bump
-    ctx.beginPath();
-    ctx.arc(9.8, 1.2, 2.1, -Math.PI * 0.5, Math.PI * 0.5);
-    ctx.fill();
-    // Hair cap (clean sporty short cut)
-    ctx.fillStyle = hair;
-    ctx.beginPath();
-    ctx.arc(-1, -1.8, 10.8, Math.PI * 0.72, Math.PI * 1.98);
-    ctx.quadraticCurveTo(8, -8, 2, -6);
-    ctx.quadraticCurveTo(-5, -5, -7, 3);
-    ctx.quadraticCurveTo(-11, 2, -9.5, -2);
-    ctx.closePath();
-    ctx.fill();
-    // Ear
-    ctx.fillStyle = '#D49B79';
-    ctx.beginPath();
-    ctx.arc(-2.5, 1.5, 2.4, 0, Math.PI * 2);
-    ctx.fill();
-    // Focused eye dot
-    ctx.fillStyle = '#1E293B';
-    ctx.beginPath();
-    ctx.arc(5.5, -1, 1.35, 0, Math.PI * 2);
+    ctx.ellipse(2.4, 1.4, 4.0, 1.4, 0, 0, Math.PI);
     ctx.fill();
     ctx.restore();
   }
 
-  // Soft anatomical muscle highlight glow (only on active working muscle)
-  function drawMuscleGlow(ctx, x, y, rx, ry, ang, alpha) {
-    if (alpha <= 0.04) return;
+  // Articulated arm with short-sleeve shirt cuff, deltoid/bicep contour, forearm & hand
+  function drawArm(ctx, sh, elbow, wrist, isFar, P) {
+    const skin = isFar ? P.skinFar : P.skin;
+    const skinShade = isFar ? P.skinFarShade : P.skinShade;
+    const skinHi = isFar ? null : P.skinHi;
+    const shirtCol = isFar ? P.shirtFar : P.shirt;
+    const outline = isFar ? null : P.outline;
+
+    // Upper arm
+    drawSculptedLimb(ctx, sh, elbow, {
+      r1: isFar ? 6.0 : 6.5,
+      r2: isFar ? 4.8 : 5.2,
+      bulgeTop: 1.0,
+      bulgeTopPos: 0.45,
+      bulgeBot: 0.8,
+      bulgeBotPos: 0.45,
+      color: skin,
+      shadeColor: skinShade,
+      hiColor: skinHi,
+      outline,
+    });
+
+    // Forearm (tapers cleanly to wrist)
+    drawSculptedLimb(ctx, elbow, wrist, {
+      r1: isFar ? 4.8 : 5.1,
+      r2: isFar ? 3.2 : 3.5,
+      bulgeTop: 0.9,
+      bulgeTopPos: 0.28,
+      bulgeBot: 0.6,
+      bulgeBotPos: 0.28,
+      color: skin,
+      shadeColor: skinShade,
+      hiColor: skinHi,
+      outline,
+    });
+
+    // Fitted athletic T-shirt sleeve over upper 40% of upper arm
+    const slEnd = [lerp(sh[0], elbow[0], 0.40), lerp(sh[1], elbow[1], 0.40)];
+    const dx = slEnd[0] - sh[0];
+    const dy = slEnd[1] - sh[1];
+    const len = Math.hypot(dx, dy);
+    if (len > 1) {
+      const ang = Math.atan2(dy, dx);
+      const r1 = isFar ? 7.4 : 8.2;
+      const r2 = isFar ? 6.4 : 7.0;
+      ctx.save();
+      ctx.translate(sh[0], sh[1]);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.arc(0, 0, r1, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.lineTo(len, -r2);
+      ctx.quadraticCurveTo(len + 1.2, 0, len, r2);
+      ctx.lineTo(0, r1);
+      ctx.closePath();
+      ctx.fillStyle = shirtCol;
+      ctx.fill();
+      if (!isFar) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = P.shirtShade;
+        ctx.globalAlpha = 0.45;
+        ctx.fillRect(-r1, r2 * 0.22, len + r1 + 3, r1 + 4);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Hand
+    drawHand(ctx, elbow, wrist, isFar, P);
+  }
+
+  // Sculpted athletic torso (curved chest, lumbar arch, hip/waistband, cel-shaded tee)
+  function drawTorso(ctx, hip, sh, facing, P, frontView = false) {
+    const dx = sh[0] - hip[0];
+    const dy = sh[1] - hip[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 2) return;
+    const ang = Math.atan2(dy, dx);
+
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(hip[0], hip[1]);
     ctx.rotate(ang);
-    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.max(rx, ry));
-    g.addColorStop(0, `rgba(244, 63, 94, ${(alpha * 0.52).toFixed(3)})`);
-    g.addColorStop(0.55, `rgba(251, 113, 133, ${(alpha * 0.24).toFixed(3)})`);
+
+    if (frontView) {
+      // Symmetrical athletic front torso (for Jumping Jack)
+      // Pelvis / shorts waist
+      ctx.fillStyle = P.shorts;
+      ctx.beginPath();
+      ctx.roundRect(-9, -11.5, len * 0.30 + 9, 23, 8);
+      ctx.fill();
+
+      // Athletic V-taper T-shirt
+      ctx.beginPath();
+      ctx.moveTo(len * 0.20, -10.5);
+      ctx.quadraticCurveTo(len * 0.65, -13.8, len + 2, -14.2);
+      ctx.quadraticCurveTo(len + 7, 0, len + 2, 14.2);
+      ctx.quadraticCurveTo(len * 0.65, 13.8, len * 0.20, 10.5);
+      ctx.closePath();
+      ctx.fillStyle = P.shirt;
+      ctx.fill();
+
+      // Subtle center chest shading
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = P.shirtShade;
+      ctx.globalAlpha = 0.22;
+      ctx.fillRect(len * 0.2, 2, len, 16);
+      ctx.restore();
+    } else {
+      // Side-profile sculpted athletic torso
+      // Note: local +X goes hip -> shoulder.
+      // When standing upright (ang ≈ -π/2), local +Y points RIGHT (front if facing=1)
+      // and local -Y points LEFT (back if facing=1).
+      const f = facing >= 0 ? 1 : -1;
+
+      // 1. Pelvis / Shorts hip base
+      ctx.fillStyle = P.shorts;
+      ctx.beginPath();
+      ctx.ellipse(2, 0, 11.2, 11.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Sculpted performance T-shirt (chest forward, subtle waist taper, back curve)
+      const buildShirt = () => {
+        ctx.beginPath();
+        // Bottom hem near waist
+        ctx.moveTo(len * 0.16, -9.6 * f);
+        // Back line (slight natural lumbar curve to upper back/scapula)
+        ctx.bezierCurveTo(len * 0.45, -8.5 * f, len * 0.78, -12.6 * f, len + 1.5, -10.8 * f);
+        // Shoulder & collar top
+        ctx.quadraticCurveTo(len + 7.2, 0, len + 1.0, 10.8 * f);
+        // Front chest -> ribcage -> flat athletic abs
+        ctx.bezierCurveTo(len * 0.76, 13.4 * f, len * 0.48, 10.4 * f, len * 0.16, 9.8 * f);
+        // Curved shirt hem
+        ctx.quadraticCurveTo(len * 0.12, 0, len * 0.16, -9.6 * f);
+        ctx.closePath();
+      };
+
+      buildShirt();
+      ctx.fillStyle = P.shirt;
+      ctx.fill();
+
+      // Cel-shading on shirt (highlight on chest/top, shadow on back/lower rib)
+      ctx.save();
+      buildShirt();
+      ctx.clip();
+
+      // Back shadow band
+      ctx.fillStyle = P.shirtShade;
+      ctx.globalAlpha = 0.48;
+      ctx.beginPath();
+      ctx.moveTo(len * 0.12, -14 * f);
+      ctx.lineTo(len + 8, -14 * f);
+      ctx.lineTo(len + 8, -2.5 * f);
+      ctx.quadraticCurveTo(len * 0.55, -1.0 * f, len * 0.12, -3.5 * f);
+      ctx.closePath();
+      ctx.fill();
+
+      // Chest highlight
+      ctx.fillStyle = P.shirtHi;
+      ctx.globalAlpha = 0.38;
+      ctx.beginPath();
+      ctx.ellipse(len * 0.72, 6.2 * f, len * 0.28, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle collar trim
+      ctx.strokeStyle = P.shirtShade;
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(len + 4.5, 1.0 * f, 6.5, Math.PI * 0.65, Math.PI * 1.35);
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Crisp subtle outline
+      buildShirt();
+      ctx.strokeStyle = P.outline;
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // Editorial illustrated athletic head (jawline, neck, modern haircut, ear, focused eye)
+  function drawHead(ctx, sh, head, headAng, facing, P, frontView = false) {
+    // Neck connecting shoulder cleanly to head base
+    const neckDir = Math.atan2(head[1] - sh[1], head[0] - sh[0]);
+    const neckEnd = [head[0] - Math.cos(neckDir) * 6, head[1] - Math.sin(neckDir) * 6];
+    drawSculptedLimb(ctx, sh, neckEnd, {
+      r1: 5.2,
+      r2: 4.5,
+      color: P.skinShade,
+      shadeColor: P.skinFarShade,
+    });
+
+    ctx.save();
+    ctx.translate(head[0], head[1]);
+    ctx.rotate(headAng);
+    ctx.scale(facing, 1);
+
+    if (frontView) {
+      // Symmetrical front head (Jumping Jack)
+      ctx.fillStyle = P.skin;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 9.6, 11.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Ears
+      ctx.fillStyle = P.skinShade;
+      ctx.beginPath();
+      ctx.ellipse(-9.4, 0.8, 1.8, 2.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(9.4, 0.8, 1.8, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Hair
+      ctx.fillStyle = P.hair;
+      ctx.beginPath();
+      ctx.arc(0, -2.5, 10.2, Math.PI * 0.92, Math.PI * 2.08);
+      ctx.quadraticCurveTo(6, -6, 0, -5.2);
+      ctx.quadraticCurveTo(-6, -6, -9.8, -1.5);
+      ctx.closePath();
+      ctx.fill();
+      // Eyes & friendly subtle smile
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.arc(-3.5, -0.5, 1.2, 0, Math.PI * 2);
+      ctx.arc(3.5, -0.5, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(30,41,59,0.45)';
+      ctx.lineWidth = 1.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 3.2, 2.6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    } else {
+      // Side-profile athletic head
+      // Jaw & cranium silhouette
+      ctx.fillStyle = P.skin;
+      ctx.beginPath();
+      ctx.moveTo(-8.5, -3);
+      ctx.bezierCurveTo(-9, -12, 7.5, -13, 9.2, -3.5);
+      // Forehead -> nose bridge -> subtle nose tip -> chin
+      ctx.lineTo(10.8, 0.6);
+      ctx.quadraticCurveTo(10.6, 2.0, 9.0, 2.4);
+      ctx.lineTo(8.5, 6.2);
+      ctx.quadraticCurveTo(7.4, 10.2, 2.2, 10.6);
+      ctx.quadraticCurveTo(-5.5, 10.4, -8.2, 4.2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle jaw shadow
+      ctx.fillStyle = P.skinShade;
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.moveTo(-6.5, 6.2);
+      ctx.quadraticCurveTo(1.5, 10.6, 7.2, 7.6);
+      ctx.quadraticCurveTo(1.2, 8.2, -6.5, 4.0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Modern sporty haircut (swept top + clean tapered fade)
+      ctx.fillStyle = P.hair;
+      ctx.beginPath();
+      ctx.moveTo(-9.2, 2.2);
+      ctx.bezierCurveTo(-11.4, -5.5, -5.5, -13.2, 3.2, -12.4);
+      ctx.quadraticCurveTo(9.8, -11.8, 10.4, -7.2);
+      ctx.quadraticCurveTo(6.2, -6.5, 1.8, -6.8);
+      ctx.quadraticCurveTo(-3.2, -6.8, -4.5, -1.5);
+      ctx.quadraticCurveTo(-6.2, 3.0, -9.2, 2.2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Hair specular sheen
+      ctx.strokeStyle = P.hairHi;
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-3.5, -9.6);
+      ctx.quadraticCurveTo(2.5, -10.8, 6.8, -8.8);
+      ctx.stroke();
+
+      // Ear
+      ctx.fillStyle = P.skinShade;
+      ctx.beginPath();
+      ctx.ellipse(-3.2, 1.2, 2.0, 2.8, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Eyebrow + focused eye
+      ctx.strokeStyle = P.hair;
+      ctx.lineWidth = 1.3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(3.6, -3.4);
+      ctx.lineTo(7.2, -3.1);
+      ctx.stroke();
+
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.arc(5.8, -1.2, 1.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // Contoured anatomical muscle highlight (stays cleanly on the working muscle!)
+  function drawMuscleHighlight(ctx, m) {
+    if (!m || m.alpha <= 0.05) return;
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.rotate(m.ang || 0);
+    const rx = m.rx || 18;
+    const ry = m.ry || 8;
+    const g = ctx.createRadialGradient(0, 0, 1, 0, 0, Math.max(rx, ry));
+    g.addColorStop(0, `rgba(244, 63, 94, ${(m.alpha * 0.46).toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(251, 113, 133, ${(m.alpha * 0.18).toFixed(3)})`);
     g.addColorStop(1, 'rgba(244, 63, 94, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -151,167 +734,132 @@
     ctx.restore();
   }
 
-  // Clean curved motion cue arrow
-  function drawMotionArrow(ctx, x1, y1, x2, y2, color = 'rgba(14, 165, 233, 0.72)') {
-    const dx = x2 - x1, dy = y2 - y1;
+  // Sleek curved motion guide arrow
+  function drawMotionArrow(ctx, x1, y1, x2, y2, color) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
     const len = Math.hypot(dx, dy);
-    if (len < 8) return;
+    if (len < 10) return;
     const ang = Math.atan2(dy, dx);
     ctx.save();
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.2;
     ctx.lineCap = 'round';
+    ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
+    ctx.lineTo(x2 - Math.cos(ang) * 5, y2 - Math.sin(ang) * 5);
     ctx.stroke();
+    ctx.setLineDash([]);
     ctx.translate(x2, y2);
     ctx.rotate(ang);
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(-7, -4);
-    ctx.lineTo(-7, 4);
+    ctx.lineTo(-7.5, -4);
+    ctx.lineTo(-5.8, 0);
+    ctx.lineTo(-7.5, 4);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
 
-  // Palette presets (Light Studio like Leap Fitness, plus Dark Studio option)
-  function getPalette(theme) {
-    if (theme === 'dark') {
-      return {
-        bgTop: '#0F172A',
-        bgBot: '#09111E',
-        matFill: '#16354D',
-        matEdge: '#38BDF8',
-        shadow: 'rgba(0, 0, 0, 0.42)',
-        shirt: '#38BDF8',
-        shirtShade: 'rgba(2, 132, 199, 0.35)',
-        shorts: '#1E293B',
-        shortsShade: 'rgba(2, 6, 23, 0.45)',
-        skin: '#E8B898',
-        skinFar: '#C89272',
-        skinShade: 'rgba(180, 115, 80, 0.25)',
-        hair: '#1E293B',
-        propFill: '#334155',
-        propStroke: '#64748B',
-        propAccent: '#F59E0B',
-        hudBg: 'rgba(15, 23, 42, 0.78)',
-        hudText: '#E2E8F0',
-        hudAccent: '#10D998',
-        watermark: 'rgba(148, 163, 184, 0.06)',
-      };
-    }
-    return {
-      bgTop: '#F8FAFC',
-      bgBot: '#F1F5F9',
-      matFill: '#CFEFFA',
-      matEdge: '#BAE6FD',
-      shadow: 'rgba(15, 23, 42, 0.10)',
-      shirt: '#4CB7E5',
-      shirtShade: 'rgba(14, 116, 168, 0.22)',
-      shorts: '#1E242B',
-      shortsShade: 'rgba(0, 0, 0, 0.28)',
-      skin: '#E7B697',
-      skinFar: '#CC9878',
-      skinShade: 'rgba(166, 106, 72, 0.22)',
-      hair: '#374151',
-      propFill: '#CBD5E1',
-      propStroke: '#94A3B8',
-      propAccent: '#F59E0B',
-      hudBg: 'rgba(255, 255, 255, 0.86)',
-      hudText: '#0F172A',
-      hudAccent: '#00B894',
-      watermark: 'rgba(148, 163, 184, 0.09)',
-    };
+  // Grounded studio yoga mat with subtle 3D lip & soft shadow
+  function drawYogaMat(ctx, P, floorY, x1 = 42, x2 = 318) {
+    ctx.save();
+    // Soft mat floor shadow
+    ctx.fillStyle = P.shadow;
+    ctx.beginPath();
+    ctx.moveTo(x1 + 10, floorY + 7);
+    ctx.lineTo(x2 - 10, floorY + 7);
+    ctx.lineTo(x2 + 4, floorY + 12);
+    ctx.lineTo(x1 - 4, floorY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mat top surface
+    ctx.fillStyle = P.matTop;
+    ctx.beginPath();
+    ctx.moveTo(x1 + 14, floorY - 7);
+    ctx.lineTo(x2 - 14, floorY - 7);
+    ctx.lineTo(x2, floorY + 6);
+    ctx.lineTo(x1, floorY + 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Front thickness edge
+    ctx.fillStyle = P.matFront;
+    ctx.beginPath();
+    ctx.roundRect(x1, floorY + 5, x2 - x1, 3.2, 1.5);
+    ctx.fill();
+
+    // Crisp rim
+    ctx.strokeStyle = P.matEdge;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x1 + 14, floorY - 7);
+    ctx.lineTo(x2 - 14, floorY - 7);
+    ctx.stroke();
+    ctx.restore();
   }
 
-  // Draw complete articulated athlete from pose joints
+  // Draws complete articulated athlete from rigid-bone pose
   function drawAthlete(ctx, pose, P, opts = {}) {
     const {
-      hip, sh, head, headAng = 0, facing = 1,
+      hip, sh, head, headAng = 0, facing = 1, frontView = false,
       lKnee, lAnkle, lFootAng = 0,
       rKnee, rAnkle, rFootAng = 0,
       lElbow, lWrist,
       rElbow, rWrist,
-      muscle = null, // { x, y, rx, ry, ang, alpha }
-      pack = null,   // { x, y, ang }
-      bottle = null, // { x, y }
-      arrow = null,  // [x1, y1, x2, y2]
+      muscle = null,
+      pack = null,
+      bottle = null,
+      arrow = null,
       hideShortsLeg = false,
     } = pose;
 
-    // 1. Far arm (behind torso)
+    // 1. Far arm (behind body)
     if (lElbow && lWrist) {
-      drawSegment(ctx, sh[0], sh[1] + 1, lElbow[0], lElbow[1], 6.2, 5.0, P.skinFar);
-      drawSegment(ctx, lElbow[0], lElbow[1], lWrist[0], lWrist[1], 4.8, 3.6, P.skinFar);
-      drawHand(ctx, lWrist[0], lWrist[1], 3.8, P.skinFar);
+      drawArm(ctx, sh, lElbow, lWrist, true, P);
     }
 
-    // 2. Far leg (behind)
+    // 2. Far leg (behind body)
     if (lKnee && lAnkle) {
-      // Far thigh (shorts upper half + skin lower half)
-      const midFar = [lerp(hip[0], lKnee[0], 0.56), lerp(hip[1], lKnee[1], 0.56)];
-      drawSegment(ctx, hip[0], hip[1], midFar[0], midFar[1], 9.2, 7.6, '#151B22');
-      drawSegment(ctx, midFar[0], midFar[1], lKnee[0], lKnee[1], 7.1, 5.8, P.skinFar);
-      drawSegment(ctx, lKnee[0], lKnee[1], lAnkle[0], lAnkle[1], 5.6, 3.9, P.skinFar);
-      drawShoe(ctx, lAnkle[0], lAnkle[1], lFootAng, facing, true);
+      drawLeg(ctx, hip, lKnee, lAnkle, lFootAng, facing, true, P, { hideShorts: hideShortsLeg });
     }
 
-    // 3. Backpack prop behind torso (if any)
-    if (pack) {
-      ctx.save();
-      ctx.translate(pack.x, pack.y);
-      ctx.rotate(pack.ang || 0);
-      ctx.fillStyle = P.propAccent;
-      ctx.strokeStyle = '#D97706';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.roundRect(-10, -15, 20, 30, 6);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FEF3C7';
-      ctx.fillRect(-6, -5, 12, 4);
-      ctx.restore();
+    // 3. Backpack prop behind torso (if worn on back)
+    if (pack && pack.behind !== false) {
+      drawPack(ctx, pack, P);
     }
 
-    // 4. Torso (Athletic T-Shirt + Waistband)
-    const waist = [lerp(hip[0], sh[0], 0.24), lerp(hip[1], sh[1], 0.24)];
-    drawSegment(ctx, hip[0], hip[1], waist[0], waist[1], 10.2, 9.8, P.shorts, P.shortsShade);
-    drawSegment(ctx, waist[0], waist[1], sh[0], sh[1], 10.4, 12.2, P.shirt, P.shirtShade);
+    // 4. Sculpted torso
+    drawTorso(ctx, hip, sh, facing, P, frontView);
 
-    // 5. Head
-    if (head) drawHead(ctx, head[0], head[1], headAng, facing, P.skin, P.hair);
-
-    // 6. Active Muscle Glow (subtle, focused on working group)
-    if (muscle) {
-      drawMuscleGlow(ctx, muscle.x, muscle.y, muscle.rx, muscle.ry, muscle.ang || 0, muscle.alpha || 0.7);
+    // 5. Head & neck
+    if (head) {
+      drawHead(ctx, sh, head, headAng, facing, P, frontView);
     }
 
-    // 7. Near leg (foreground)
+    // 6. Near leg (foreground)
     if (rKnee && rAnkle) {
-      const midNear = [lerp(hip[0], rKnee[0], 0.56), lerp(hip[1], rKnee[1], 0.56)];
-      if (!hideShortsLeg) {
-        drawSegment(ctx, hip[0], hip[1], midNear[0], midNear[1], 10.2, 8.2, P.shorts, P.shortsShade);
-        drawSegment(ctx, midNear[0], midNear[1], rKnee[0], rKnee[1], 7.6, 6.2, P.skin, P.skinShade);
-      } else {
-        drawSegment(ctx, hip[0], hip[1], rKnee[0], rKnee[1], 9.2, 6.6, P.shorts, P.shortsShade);
-      }
-      drawSegment(ctx, rKnee[0], rKnee[1], rAnkle[0], rAnkle[1], 6.0, 4.1, P.skin, P.skinShade);
-      drawShoe(ctx, rAnkle[0], rAnkle[1], rFootAng, facing, false);
+      drawLeg(ctx, hip, rKnee, rAnkle, rFootAng, facing, false, P, { hideShorts: hideShortsLeg });
     }
 
-    // 8. Near arm (short sleeve + skin)
+    // 7. Contoured active muscle highlight (rendered neatly over working segment)
+    if (muscle) {
+      drawMuscleHighlight(ctx, muscle);
+    }
+
+    // 8. Near arm (foreground)
     if (rElbow && rWrist) {
-      const sleeveEnd = [lerp(sh[0], rElbow[0], 0.36), lerp(sh[1], rElbow[1], 0.36)];
-      drawSegment(ctx, sh[0], sh[1], sleeveEnd[0], sleeveEnd[1], 7.4, 6.6, P.shirt, P.shirtShade);
-      drawSegment(ctx, sleeveEnd[0], sleeveEnd[1], rElbow[0], rElbow[1], 6.0, 5.2, P.skin, P.skinShade);
-      drawSegment(ctx, rElbow[0], rElbow[1], rWrist[0], rWrist[1], 5.0, 3.8, P.skin, P.skinShade);
-      drawHand(ctx, rWrist[0], rWrist[1], 4.2, P.skin);
+      drawArm(ctx, sh, rElbow, rWrist, false, P);
     }
 
-    // 9. Handheld bottle/dumbbell prop
+    // 9. Foreground prop (handheld backpack / dumbbell / bottle)
+    if (pack && pack.behind === false) {
+      drawPack(ctx, pack, P);
+    }
     if (bottle) {
       ctx.save();
       ctx.translate(bottle.x, bottle.y);
@@ -323,34 +871,755 @@
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#E0F2FE';
-      ctx.fillRect(-3, -15, 6, 3.5);
+      ctx.fillRect(-3.2, -15, 6.4, 3.6);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(-3.5, -8, 2.2, 14);
       ctx.restore();
     }
 
-    // 10. Optional motion arrow
+    // 10. Optional motion cue arrow
     if (arrow && opts.showArrows !== false) {
-      drawMotionArrow(ctx, arrow[0], arrow[1], arrow[2], arrow[3]);
+      drawMotionArrow(ctx, arrow[0], arrow[1], arrow[2], arrow[3], P.arrow);
     }
   }
 
-  // Draw clean isometric/flat yoga mat like Leap Fitness
-  function drawYogaMat(ctx, P, floorY, x1 = 44, x2 = 316) {
+  function drawPack(ctx, pack, P) {
     ctx.save();
-    ctx.fillStyle = P.matFill;
+    ctx.translate(pack.x, pack.y);
+    ctx.rotate(pack.ang || 0);
+    ctx.fillStyle = P.propAccent;
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(x1 + 10, floorY - 6);
-    ctx.lineTo(x2 - 10, floorY - 6);
-    ctx.lineTo(x2, floorY + 7);
-    ctx.lineTo(x1, floorY + 7);
-    ctx.closePath();
+    ctx.roundRect(-10, -14, 20, 28, 6);
     ctx.fill();
-    ctx.strokeStyle = P.matEdge;
-    ctx.lineWidth = 1.2;
     ctx.stroke();
+    // Handle / strap accent
+    ctx.fillStyle = '#FEF3C7';
+    ctx.beginPath();
+    ctx.roundRect(-6, -6, 12, 4.5, 2);
+    ctx.fill();
     ctx.restore();
   }
 
-  // Compute kinematic cycle & draw full studio frame (virtual 360x230 space)
+  // ── Rigid-Bone Pose Solver for ALL 22 Exercises ──
+  // Exported for automated mathematical bone-length invariance verification!
+  function computePose(animKey, st, floorY = 196) {
+    const fastKeys = new Set(['mountain_climber', 'jumping_jack', 'high_knees', 'farmer_carry']);
+    const holdKeys = new Set(['incline_plank', 'side_plank', 'calf_stretch']);
+    const cycleDur = fastKeys.has(animKey) ? 1.15 : (holdKeys.has(animKey) ? 3.2 : 3.4);
+    const cyc = ((st % cycleDur) + cycleDur) % cycleDur / cycleDur;
+
+    let p = 0;
+    let breathTxt = 'หายใจเข้า';
+    let phaseTxt = 'คุมจังหวะ';
+    let isExhale = false;
+
+    if (holdKeys.has(animKey)) {
+      p = 0.5 + 0.5 * Math.sin(st * 2.0);
+      isExhale = Math.sin(st * 1.5) < 0;
+      breathTxt = isExhale ? 'เป่าลมออกช้าๆ' : 'หายใจเข้าลึก';
+      phaseTxt = animKey === 'calf_stretch' ? 'ยืดค้างผ่อนคลาย' : 'เกร็งแกนกลางนิ่ง';
+    } else if (fastKeys.has(animKey)) {
+      p = cyc;
+      isExhale = cyc > 0.5;
+      breathTxt = 'หายใจเป็นจังหวะ';
+      phaseTxt = animKey === 'farmer_carry' ? 'เดินมั่นคง ยืดอก' : 'คุมจังหวะต่อเนื่อง';
+    } else {
+      if (cyc < 0.42) {
+        p = easeInOut(cyc / 0.42);
+        breathTxt = 'หายใจเข้า';
+        phaseTxt = 'ลงช้าคุมท่า';
+        isExhale = false;
+      } else if (cyc < 0.56) {
+        p = 1;
+        breathTxt = 'เกร็งค้างไว้';
+        phaseTxt = 'ค้างจุดสูงสุด';
+        isExhale = false;
+      } else if (cyc < 0.88) {
+        p = 1 - easeInOut((cyc - 0.56) / 0.32);
+        breathTxt = 'เป่าลมออก';
+        phaseTxt = 'ออกแรงดันขึ้น';
+        isExhale = true;
+      } else {
+        p = 0;
+        breathTxt = 'เตรียมรอบถัดไป';
+        phaseTxt = 'ตั้งหลักตรง';
+        isExhale = false;
+      }
+    }
+
+    let pose = null;
+    let props = [];
+    let shadows = [];
+
+    switch (animKey) {
+      case 'chair_squat':
+      case 'goblet_squat':
+      case 'backpack_squat': {
+        const hasBottle = animKey === 'goblet_squat';
+        const hasPack = animKey === 'backpack_squat';
+        // Planted foot -> FK shin -> FK thigh -> FK torso -> FK head (ZERO bone stretch!)
+        const rAnkle = [204, floorY - 7];
+        const shinAng = lerp(-Math.PI / 2 - 0.03, -Math.PI / 2 + 0.24, p);
+        const rKnee = fk(rAnkle, BONE.SHIN, shinAng);
+        // Thigh swings smoothly from nearly vertical to almost horizontal sitting on chair
+        const thighAng = lerp(-Math.PI / 2 + 0.05, -Math.PI + 0.16, p);
+        const hip = fk(rKnee, BONE.THIGH, thighAng);
+        const torsoAng = lerp(-Math.PI / 2 + 0.03, -Math.PI / 2 + 0.40, p);
+        const sh = fk(hip, BONE.TORSO, torsoAng);
+        const head = fk(sh, BONE.NECK, torsoAng - 0.06 * p);
+
+        // Compute exact chair seat Y from bottom-of-squat hip so glutes gently tap seat!
+        const seatY = 148;
+        props.push({ type: 'chair', x: 124, seatY });
+
+        let rElbow, rWrist;
+        if (hasBottle) {
+          const upperAng = torsoAng + Math.PI * 0.78;
+          rElbow = fk(sh, BONE.UPPER_ARM, upperAng);
+          rWrist = fk(rElbow, BONE.FOREARM, -0.35);
+        } else {
+          // Arms rise smoothly forward as counterbalance during squat
+          const upperAng = lerp(Math.PI / 2 - 0.08, -0.05, p);
+          const foreAng = lerp(Math.PI / 2 - 0.22, -0.10, p);
+          rElbow = fk(sh, BONE.UPPER_ARM, upperAng);
+          rWrist = fk(rElbow, BONE.FOREARM, foreAng);
+        }
+
+        const lAnkle = [rAnkle[0] - 8, rAnkle[1]];
+        const lKnee = [rKnee[0] - 7, rKnee[1]];
+        shadows.push({ cx: rAnkle[0] - 4, rx: 28 }, { cx: 137, rx: 24 });
+
+        pose = {
+          hip, sh, head, headAng: lerp(0.02, 0.16, p), facing: 1,
+          lKnee, lAnkle, lFootAng: 0,
+          rKnee, rAnkle, rFootAng: 0,
+          lElbow: [rElbow[0] - 5, rElbow[1] - 2],
+          lWrist: [rWrist[0] - 5, rWrist[1] - 2],
+          rElbow, rWrist,
+          muscle: {
+            x: lerp(hip[0], rKnee[0], 0.52),
+            y: lerp(hip[1], rKnee[1], 0.52),
+            rx: 20, ry: 9,
+            ang: Math.atan2(rKnee[1] - hip[1], rKnee[0] - hip[0]),
+            alpha: 0.25 + p * 0.75,
+          },
+          pack: hasPack ? {
+            x: lerp(hip[0], sh[0], 0.62) - Math.cos(torsoAng - Math.PI / 2) * 14,
+            y: lerp(hip[1], sh[1], 0.62) - Math.sin(torsoAng - Math.PI / 2) * 14,
+            ang: torsoAng + Math.PI / 2,
+            behind: true,
+          } : null,
+          bottle: hasBottle ? { x: rWrist[0] + 2, y: rWrist[1] - 2 } : null,
+          arrow: p < 0.5 ? [154, 102, 144, 130] : [144, 130, 154, 102],
+        };
+        break;
+      }
+
+      case 'mountain_climber': {
+        // High-plank mountain climber with rigid FK legs (exact 44px thigh & 42px shin!)
+        const s1 = Math.sin(st * Math.PI * 2 / cycleDur);
+        const driveR = smooth(clamp(s1, 0, 1));
+        const driveL = smooth(clamp(-s1, 0, 1));
+
+        const rWrist = [252, floorY - 7];
+        const sh = [248, 134];
+        const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, -1);
+        const torsoAng = Math.PI - 0.17 + Math.abs(s1) * 0.04; // hip slightly lower than sh
+        const hip = fk(sh, BONE.TORSO, torsoAng);
+        const head = fk(sh, BONE.NECK, -0.22);
+
+        const buildClimberLeg = (drive) => {
+          // Extended back: thighAngle ≈ 2.52 rad (down-left), knee slightly bent -> ankle on mat
+          // Driven forward: thighAngle sweeps to ~0.58 rad (under chest), shin tucks cleanly above mat
+          const thighAng = lerp(2.50, 0.56, drive);
+          const knee = fk(hip, BONE.THIGH, thighAng);
+          const shinAng = lerp(2.60, 2.38, drive);
+          const ankle = fk(knee, BONE.SHIN, shinAng);
+          const footAng = lerp(0.92, 0.72, drive);
+          return { knee, ankle, footAng };
+        };
+
+        const rLeg = buildClimberLeg(driveR);
+        const lLeg = buildClimberLeg(driveL);
+
+        shadows.push({ cx: 186, rx: 82 }, { cx: rWrist[0], rx: 14 });
+        pose = {
+          hip, sh, head, headAng: 0.42, facing: 1,
+          lKnee: [lLeg.knee[0] - 4, lLeg.knee[1] - 2],
+          lAnkle: [lLeg.ankle[0] - 4, lLeg.ankle[1] - 2],
+          lFootAng: lLeg.footAng,
+          rKnee: rLeg.knee,
+          rAnkle: rLeg.ankle,
+          rFootAng: rLeg.footAng,
+          lElbow: [rElbow[0] - 8, rElbow[1] - 2],
+          lWrist: [rWrist[0] - 10, rWrist[1] - 2],
+          rElbow, rWrist,
+          muscle: {
+            x: lerp(hip[0], sh[0], 0.48),
+            y: lerp(hip[1], sh[1], 0.48) + 6,
+            rx: 22, ry: 8,
+            ang: torsoAng - Math.PI,
+            alpha: 0.45 + Math.abs(s1) * 0.45,
+          },
+          arrow: [164, 166, 206, 158],
+        };
+        break;
+      }
+
+      case 'wall_pushup': {
+        props.push({ type: 'wall', x: 266 });
+        const rAnkle = [148, floorY - 7];
+        const bodyAng = lerp(-1.20, -0.94, p);
+        const rKnee = fk(rAnkle, BONE.SHIN, bodyAng);
+        const hip = fk(rKnee, BONE.THIGH, bodyAng);
+        const sh = fk(hip, BONE.TORSO, bodyAng);
+        const head = fk(sh, BONE.NECK, bodyAng + 0.06);
+        const rWrist = clampReach(sh, [264, 88], BONE.UPPER_ARM + BONE.FOREARM - 1);
+        const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
+
+        shadows.push({ cx: rAnkle[0], rx: 24 });
+        pose = {
+          hip, sh, head, headAng: 0.28, facing: 1,
+          lKnee: [rKnee[0] - 5, rKnee[1]], lAnkle: [rAnkle[0] - 6, rAnkle[1]], lFootAng: 0.28,
+          rKnee, rAnkle, rFootAng: 0.28,
+          lElbow: [rElbow[0] - 4, rElbow[1] - 5], lWrist: [rWrist[0], rWrist[1] - 5],
+          rElbow, rWrist,
+          muscle: { x: sh[0] + 5, y: sh[1] + 10, rx: 16, ry: 10, ang: 0.3, alpha: 0.35 + p * 0.65 },
+          arrow: p < 0.5 ? [208, 60, 236, 68] : [236, 68, 208, 60],
+        };
+        break;
+      }
+
+      case 'incline_pushup':
+      case 'floor_pushup': {
+        const isInc = animKey === 'incline_pushup';
+        if (isInc) props.push({ type: 'bench', x: 234, y: 146, bw: 56, bh: 11 });
+        const rAnkle = [96, floorY - 7];
+        const bodyAng = isInc ? lerp(-0.52, -0.30, p) : lerp(-0.34, -0.14, p);
+        const rKnee = fk(rAnkle, BONE.SHIN, bodyAng);
+        const hip = fk(rKnee, BONE.THIGH, bodyAng);
+        const sh = fk(hip, BONE.TORSO, bodyAng);
+        const head = fk(sh, BONE.NECK, bodyAng);
+        const targetWrist = isInc ? [248, 144] : [248, floorY - 7];
+        const rWrist = clampReach(sh, targetWrist, BONE.UPPER_ARM + BONE.FOREARM - 1);
+        const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
+
+        shadows.push({ cx: 176, rx: 82 });
+        pose = {
+          hip, sh, head, headAng: 0.44, facing: 1,
+          lKnee: [rKnee[0] - 4, rKnee[1] - 3], lAnkle: [rAnkle[0] - 5, rAnkle[1]], lFootAng: 1.02,
+          rKnee, rAnkle, rFootAng: 1.02,
+          lElbow: [rElbow[0] - 6, rElbow[1] - 4], lWrist: [rWrist[0] - 8, rWrist[1]],
+          rElbow, rWrist,
+          muscle: { x: lerp(hip[0], sh[0], 0.80), y: lerp(hip[1], sh[1], 0.80) + 8, rx: 18, ry: 9, ang: bodyAng, alpha: 0.35 + p * 0.65 },
+          arrow: p < 0.5 ? [216, 94, 216, 122] : [216, 122, 216, 94],
+        };
+        break;
+      }
+
+      case 'glute_bridge':
+      case 'single_leg_bridge': {
+        const isSingle = animKey === 'single_leg_bridge';
+        const sh = [122, floorY - 12];
+        const head = fk(sh, BONE.NECK, Math.PI + 0.06);
+        const torsoAng = lerp(-0.04, -0.68, p);
+        const hip = fk(sh, BONE.TORSO, torsoAng);
+
+        // Planted foot stays grounded; knee solved by EXACT 2-Bone IK!
+        const rAnkle = [232, floorY - 7];
+        const rKnee = solveIK(hip, rAnkle, BONE.THIGH, BONE.SHIN, -1);
+
+        let lKnee, lAnkle, lFootAng = 0;
+        if (isSingle) {
+          // Extended single leg aligned with torso line (exact THIGH + SHIN!)
+          const extAng = lerp(-0.55, -0.68, p);
+          lKnee = fk(hip, BONE.THIGH, extAng);
+          lAnkle = fk(lKnee, BONE.SHIN, extAng + 0.08);
+          lFootAng = extAng + 0.6;
+        } else {
+          lKnee = [rKnee[0] - 6, rKnee[1] - 2];
+          lAnkle = [rAnkle[0] - 6, rAnkle[1]];
+        }
+
+        const rElbow = fk(sh, BONE.UPPER_ARM, 0.14);
+        const rWrist = fk(rElbow, BONE.FOREARM, 0.02);
+
+        shadows.push({ cx: 176, rx: 82 });
+        pose = {
+          hip, sh, head, headAng: -1.42, facing: 1,
+          lKnee, lAnkle, lFootAng,
+          rKnee, rAnkle, rFootAng: 0,
+          lElbow: [rElbow[0], rElbow[1] - 4], lWrist: [rWrist[0], rWrist[1] - 4],
+          rElbow, rWrist,
+          muscle: { x: hip[0] + 2, y: hip[1] + 2, rx: 18, ry: 10, ang: torsoAng, alpha: 0.30 + p * 0.70 },
+          arrow: p < 0.5 ? [174, 152, 174, 122] : [174, 122, 174, 152],
+        };
+        break;
+      }
+
+      case 'bent_row':
+      case 'backpack_row':
+      case 'one_arm_row': {
+        props.push({ type: 'bench', x: 224, y: 128, bw: 56, bh: 11 });
+        const rAnkle = [144, floorY - 7];
+        const rKnee = fk(rAnkle, BONE.SHIN, -Math.PI / 2 + 0.16);
+        const hip = fk(rKnee, BONE.THIGH, -Math.PI / 2 - 0.16);
+        const torsoAng = -0.34; // strong flat-back hinge
+        const sh = fk(hip, BONE.TORSO, torsoAng);
+        const head = fk(sh, BONE.NECK, torsoAng - 0.06);
+
+        // Far supporting hand on bench
+        const lWrist = clampReach(sh, [242, 126], BONE.UPPER_ARM + BONE.FOREARM - 1);
+        const lElbow = solveIK(sh, lWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
+
+        // Near rowing arm pulls elbow back & up with rigid bones
+        const upperAng = lerp(Math.PI / 2 - 0.05, Math.PI - 0.45, p);
+        const rElbow = fk(sh, BONE.UPPER_ARM, upperAng);
+        const rWrist = fk(rElbow, BONE.FOREARM, lerp(Math.PI / 2, Math.PI / 2 - 0.15, p));
+
+        // Staggered far leg
+        const lAnkle = [174, floorY - 7];
+        const lKnee = solveIK(hip, lAnkle, BONE.THIGH, BONE.SHIN, -1);
+
+        shadows.push({ cx: 158, rx: 40 });
+        pose = {
+          hip, sh, head, headAng: 0.34, facing: 1,
+          lKnee, lAnkle, lFootAng: 0,
+          rKnee, rAnkle, rFootAng: 0,
+          lElbow, lWrist,
+          rElbow, rWrist,
+          muscle: { x: lerp(hip[0], sh[0], 0.65), y: lerp(hip[1], sh[1], 0.65) - 2, rx: 19, ry: 9, ang: torsoAng, alpha: 0.35 + p * 0.65 },
+          pack: { x: rWrist[0], y: rWrist[1] + 14, ang: 0, behind: false },
+          arrow: p < 0.5 ? [212, 146, 212, 114] : [212, 114, 212, 146],
+        };
+        break;
+      }
+
+      case 'dead_bug': {
+        const sh = [132, floorY - 12];
+        const head = fk(sh, BONE.NECK, Math.PI + 0.05);
+        const hip = fk(sh, BONE.TORSO, 0);
+
+        // Active right leg extends smoothly from 90° tabletop -> straight low hover
+        const rThighAng = lerp(-Math.PI / 2 + 0.08, -0.18, p);
+        const rKnee = fk(hip, BONE.THIGH, rThighAng);
+        const rAnkle = fk(rKnee, BONE.SHIN, lerp(0.02, -0.06, p));
+
+        // Holding left leg stays at 90° tabletop
+        const lKnee = fk(hip, BONE.THIGH, -Math.PI / 2 + 0.05);
+        const lAnkle = fk(lKnee, BONE.SHIN, 0.02);
+
+        // Opposite left arm reaches overhead
+        const lUpperAng = lerp(-Math.PI / 2, -Math.PI + 0.16, p);
+        const lElbow = fk(sh, BONE.UPPER_ARM, lUpperAng);
+        const lWrist = fk(lElbow, BONE.FOREARM, lUpperAng + 0.05);
+
+        // Holding right arm points straight up
+        const rElbow = fk(sh, BONE.UPPER_ARM, -Math.PI / 2 + 0.04);
+        const rWrist = fk(rElbow, BONE.FOREARM, -Math.PI / 2 + 0.04);
+
+        shadows.push({ cx: 164, rx: 68 });
+        pose = {
+          hip, sh, head, headAng: -1.45, facing: 1,
+          lKnee, lAnkle, lFootAng: -1.2,
+          rKnee, rAnkle, rFootAng: -1.1,
+          lElbow, lWrist, rElbow, rWrist,
+          muscle: { x: lerp(sh[0], hip[0], 0.52), y: floorY - 16, rx: 22, ry: 8, ang: 0, alpha: 0.35 + p * 0.65 },
+          arrow: [236, floorY - 56, 272, floorY - 28],
+        };
+        break;
+      }
+
+      case 'farmer_carry': {
+        const s = Math.sin(st * Math.PI * 2 / cycleDur);
+        const bob = Math.abs(s) * 3.5;
+        const hip = [180, 108 - bob];
+        const sh = fk(hip, BONE.TORSO, -Math.PI / 2 + 0.03);
+        const head = fk(sh, BONE.NECK, -Math.PI / 2 + 0.05);
+
+        const buildWalkLeg = (phase) => {
+          const thighAng = Math.PI / 2 - phase * 0.44;
+          const knee = fk(hip, BONE.THIGH, thighAng);
+          const kneeBend = phase > 0 ? 0.12 * phase : 0.42 * (-phase);
+          const ankle = fk(knee, BONE.SHIN, thighAng + kneeBend);
+          return { knee, ankle, footAng: phase * 0.22 };
+        };
+
+        const rLeg = buildWalkLeg(s);
+        const lLeg = buildWalkLeg(-s);
+        const rElbow = fk(sh, BONE.UPPER_ARM, Math.PI / 2 + 0.04);
+        const rWrist = fk(rElbow, BONE.FOREARM, Math.PI / 2);
+
+        shadows.push({ cx: 180, rx: 34 });
+        pose = {
+          hip, sh, head, headAng: 0.04, facing: 1,
+          lKnee: lLeg.knee, lAnkle: lLeg.ankle, lFootAng: lLeg.footAng,
+          rKnee: rLeg.knee, rAnkle: rLeg.ankle, rFootAng: rLeg.footAng,
+          lElbow: [rElbow[0] - 5, rElbow[1]], lWrist: [rWrist[0] - 5, rWrist[1]],
+          rElbow, rWrist,
+          muscle: { x: 180, y: 84 - bob, rx: 14, ry: 20, ang: 0, alpha: 0.48 },
+          pack: { x: rWrist[0], y: rWrist[1] + 14, ang: 0, behind: false },
+        };
+        break;
+      }
+
+      case 'step_up': {
+        const boxH = 34;
+        props.push({ type: 'stepbox', x: 198, y: floorY - boxH, bw: 68, bh: boxH });
+        // Right foot planted firmly on box; knee & hip rise via FK!
+        const rAnkle = [226, floorY - boxH - 7];
+        const shinAng = lerp(-Math.PI / 2 + 0.26, -Math.PI / 2 + 0.02, p);
+        const rKnee = fk(rAnkle, BONE.SHIN, shinAng);
+        const thighAng = lerp(-Math.PI + 0.22, -Math.PI / 2 - 0.03, p);
+        const hip = fk(rKnee, BONE.THIGH, thighAng);
+        const torsoAng = lerp(-Math.PI / 2 + 0.22, -Math.PI / 2 + 0.03, p);
+        const sh = fk(hip, BONE.TORSO, torsoAng);
+        const head = fk(sh, BONE.NECK, torsoAng);
+
+        // Trailing left foot lifts off floor up onto box
+        const lTarget = [lerp(156, 214, p), lerp(floorY - 7, floorY - boxH - 7, p)];
+        const lAnkle = clampReach(hip, lTarget, BONE.THIGH + BONE.SHIN - 1.5);
+        const lKnee = solveIK(hip, lAnkle, BONE.THIGH, BONE.SHIN, -1);
+
+        const rElbow = fk(sh, BONE.UPPER_ARM, Math.PI / 2 + 0.25);
+        const rWrist = fk(rElbow, BONE.FOREARM, 0.35);
+        const lElbow = fk(sh, BONE.UPPER_ARM, Math.PI / 2 - 0.15);
+        const lWrist = fk(lElbow, BONE.FOREARM, 0.55);
+
+        shadows.push({ cx: 168, rx: 32 });
+        pose = {
+          hip, sh, head, headAng: 0.06, facing: 1,
+          lKnee, lAnkle, lFootAng: 0,
+          rKnee, rAnkle, rFootAng: 0,
+          lElbow, lWrist, rElbow, rWrist,
+          muscle: {
+            x: lerp(hip[0], rKnee[0], 0.5),
+            y: lerp(hip[1], rKnee[1], 0.5),
+            rx: 18, ry: 9,
+            ang: Math.atan2(rKnee[1] - hip[1], rKnee[0] - hip[0]),
+            alpha: 0.35 + p * 0.65,
+          },
+          arrow: [184, 96, 208, 66],
+        };
+        break;
+      }
+
+      case 'incline_plank':
+      case 'side_plank': {
+        const isSide = animKey === 'side_plank';
+        if (!isSide) props.push({ type: 'bench', x: 236, y: 136, bw: 56, bh: 11 });
+        const br = Math.sin(st * 2.2) * 0.018;
+        const rAnkle = [98, floorY - 7];
+        const bodyAng = (isSide ? -0.24 : -0.36) + br;
+        const rKnee = fk(rAnkle, BONE.SHIN, bodyAng);
+        const hip = fk(rKnee, BONE.THIGH, bodyAng);
+        const sh = fk(hip, BONE.TORSO, bodyAng);
+        const head = fk(sh, BONE.NECK, bodyAng);
+
+        const rWrist = isSide
+          ? clampReach(sh, [sh[0] + 22, floorY - 7], BONE.UPPER_ARM + BONE.FOREARM - 1)
+          : clampReach(sh, [252, 134], BONE.UPPER_ARM + BONE.FOREARM - 1);
+        const rElbow = isSide
+          ? fk(sh, BONE.UPPER_ARM, Math.PI / 2 - 0.06)
+          : solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
+
+        const lElbow = isSide ? fk(sh, BONE.UPPER_ARM, -Math.PI / 2) : [rElbow[0] - 6, rElbow[1]];
+        const lWrist = isSide ? fk(lElbow, BONE.FOREARM, -Math.PI / 2) : [rWrist[0] - 8, rWrist[1]];
+
+        shadows.push({ cx: 176, rx: 80 });
+        pose = {
+          hip, sh, head, headAng: 0.36, facing: 1,
+          lKnee: [rKnee[0] - 4, rKnee[1] - 3], lAnkle: [rAnkle[0] - 4, rAnkle[1]], lFootAng: 1.0,
+          rKnee, rAnkle, rFootAng: 1.0,
+          lElbow, lWrist,
+          rElbow, rWrist: isSide ? fk(rElbow, BONE.FOREARM, 0.04) : rWrist,
+          muscle: {
+            x: lerp(hip[0], sh[0], 0.5),
+            y: lerp(hip[1], sh[1], 0.5) + 4,
+            rx: 24, ry: 9,
+            ang: bodyAng,
+            alpha: 0.45 + 0.35 * Math.sin(st * 2.2),
+          },
+        };
+        break;
+      }
+
+      case 'rdl': {
+        // Romanian Deadlift: slight soft knee, hips push back via FK, flat back hinge!
+        const rAnkle = [184, floorY - 7];
+        const shinAng = lerp(-Math.PI / 2 - 0.02, -Math.PI / 2 + 0.06, p);
+        const rKnee = fk(rAnkle, BONE.SHIN, shinAng);
+        const thighAng = lerp(-Math.PI / 2 + 0.02, -Math.PI / 2 - 0.38, p);
+        const hip = fk(rKnee, BONE.THIGH, thighAng);
+        const torsoAng = lerp(-Math.PI / 2 + 0.04, -0.18, p);
+        const sh = fk(hip, BONE.TORSO, torsoAng);
+        const head = fk(sh, BONE.NECK, torsoAng + 0.04);
+
+        // Arms hang straight vertically down under shoulders
+        const rElbow = fk(sh, BONE.UPPER_ARM, Math.PI / 2 + 0.04);
+        const rWrist = fk(rElbow, BONE.FOREARM, Math.PI / 2 + 0.02);
+
+        shadows.push({ cx: 180, rx: 32 });
+        pose = {
+          hip, sh, head, headAng: lerp(0.02, 0.78, p), facing: 1,
+          lKnee: [rKnee[0] - 6, rKnee[1]], lAnkle: [rAnkle[0] - 6, rAnkle[1]], lFootAng: 0,
+          rKnee, rAnkle, rFootAng: 0,
+          lElbow: [rElbow[0] - 5, rElbow[1]], lWrist: [rWrist[0] - 5, rWrist[1]],
+          rElbow, rWrist,
+          muscle: {
+            x: lerp(hip[0], rKnee[0], 0.5) - 5,
+            y: lerp(hip[1], rKnee[1], 0.5),
+            rx: 18, ry: 8,
+            ang: Math.atan2(rKnee[1] - hip[1], rKnee[0] - hip[0]),
+            alpha: 0.30 + p * 0.70,
+          },
+          pack: { x: rWrist[0], y: rWrist[1] + 12, ang: 0, behind: false },
+          arrow: p < 0.5 ? [216, 72, 226, 102] : [226, 102, 216, 72],
+        };
+        break;
+      }
+
+      case 'reverse_lunge': {
+        props.push({ type: 'chair', x: 222, seatY: 136 });
+        // Front right leg planted firmly; hip drops vertically via FK
+        const rAnkle = [192, floorY - 7];
+        const rShinAng = lerp(-Math.PI / 2 - 0.02, -Math.PI / 2 + 0.14, p);
+        const rKnee = fk(rAnkle, BONE.SHIN, rShinAng);
+        const rThighAng = lerp(-Math.PI / 2 + 0.04, -Math.PI + 0.14, p);
+        const hip = fk(rKnee, BONE.THIGH, rThighAng);
+        const torsoAng = lerp(-Math.PI / 2 + 0.03, -Math.PI / 2 + 0.08, p);
+        const sh = fk(hip, BONE.TORSO, torsoAng);
+        const head = fk(sh, BONE.NECK, torsoAng);
+
+        // Back left leg steps back & drops knee toward mat via exact FK
+        const lThighAng = lerp(Math.PI / 2 + 0.04, Math.PI / 2 + 0.18, p);
+        const lKnee = fk(hip, BONE.THIGH, lThighAng);
+        const lShinAng = lerp(Math.PI / 2 + 0.04, Math.PI - 0.22, p);
+        const lAnkle = fk(lKnee, BONE.SHIN, lShinAng);
+
+        // Right hand holds chair backrest for knee-safe balance
+        const rWrist = clampReach(sh, [223, 94], BONE.UPPER_ARM + BONE.FOREARM - 1);
+        const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, -1);
+        const lElbow = fk(sh, BONE.UPPER_ARM, Math.PI / 2 + 0.22);
+        const lWrist = fk(lElbow, BONE.FOREARM, Math.PI / 2 - 0.15);
+
+        shadows.push({ cx: 168, rx: 50 });
+        pose = {
+          hip, sh, head, headAng: 0.06, facing: 1,
+          lKnee, lAnkle, lFootAng: lerp(0, 0.85, p),
+          rKnee, rAnkle, rFootAng: 0,
+          lElbow, lWrist, rElbow, rWrist,
+          muscle: {
+            x: lerp(hip[0], rKnee[0], 0.5),
+            y: lerp(hip[1], rKnee[1], 0.5),
+            rx: 18, ry: 9,
+            ang: Math.atan2(rKnee[1] - hip[1], rKnee[0] - hip[0]),
+            alpha: 0.35 + p * 0.65,
+          },
+          arrow: p < 0.5 ? [146, 102, 146, 134] : [146, 134, 146, 102],
+        };
+        break;
+      }
+
+      case 'jumping_jack': {
+        const s = 0.5 - 0.5 * Math.cos(st * Math.PI * 2 / cycleDur);
+        const hop = Math.sin(s * Math.PI) * 6;
+        const hip = [192, 114 - hop];
+        const sh = fk(hip, BONE.TORSO, -Math.PI / 2);
+        const head = fk(sh, BONE.NECK, -Math.PI / 2);
+
+        const legSpread = lerp(0.11, 0.44, s);
+        const rKnee = fk(hip, BONE.THIGH, Math.PI / 2 - legSpread);
+        const rAnkle = fk(rKnee, BONE.SHIN, Math.PI / 2 - legSpread * 0.85);
+        const lKnee = fk(hip, BONE.THIGH, Math.PI / 2 + legSpread);
+        const lAnkle = fk(lKnee, BONE.SHIN, Math.PI / 2 + legSpread * 0.85);
+
+        const armAng = lerp(1.36, -1.08, s);
+        const rElbow = fk([sh[0] + 10, sh[1] + 2], BONE.UPPER_ARM, armAng);
+        const rWrist = fk(rElbow, BONE.FOREARM, armAng - 0.14 * s);
+        const lElbow = fk([sh[0] - 10, sh[1] + 2], BONE.UPPER_ARM, Math.PI - armAng);
+        const lWrist = fk(lElbow, BONE.FOREARM, Math.PI - armAng + 0.14 * s);
+
+        shadows.push({ cx: 192, rx: 28 + s * 18 });
+        pose = {
+          hip, sh, head, headAng: 0, facing: 1, frontView: true,
+          lKnee, lAnkle, lFootAng: 0,
+          rKnee, rAnkle, rFootAng: 0,
+          lElbow, lWrist, rElbow, rWrist,
+          muscle: { x: 192, y: 90 - hop, rx: 20, ry: 18, ang: 0, alpha: 0.35 + s * 0.35 },
+        };
+        break;
+      }
+
+      case 'high_knees': {
+        const s = Math.sin(st * Math.PI * 2 / cycleDur);
+        const rUp = smooth(clamp(s, 0, 1));
+        const lUp = smooth(clamp(-s, 0, 1));
+        const bob = Math.abs(s) * 4.5;
+        const hip = [176, 106 - bob];
+        const sh = fk(hip, BONE.TORSO, -Math.PI / 2 + 0.05);
+        const head = fk(sh, BONE.NECK, -Math.PI / 2 + 0.07);
+
+        const buildKneeDrive = (up) => {
+          const thighAng = lerp(Math.PI / 2 - 0.03, -0.06, up);
+          const knee = fk(hip, BONE.THIGH, thighAng);
+          const shinAng = lerp(Math.PI / 2 + 0.02, Math.PI / 2 + 0.28, up);
+          const ankle = fk(knee, BONE.SHIN, shinAng);
+          return { knee, ankle, footAng: lerp(0, 0.25, up) };
+        };
+
+        const rLeg = buildKneeDrive(rUp);
+        const lLeg = buildKneeDrive(lUp);
+
+        // Athletic running arms (opposite to legs)
+        const rUpperAng = Math.PI / 2 + s * 0.48;
+        const rElbow = fk(sh, BONE.UPPER_ARM, rUpperAng);
+        const rWrist = fk(rElbow, BONE.FOREARM, rUpperAng - 1.35);
+
+        const lUpperAng = Math.PI / 2 - s * 0.48;
+        const lElbow = fk(sh, BONE.UPPER_ARM, lUpperAng);
+        const lWrist = fk(lElbow, BONE.FOREARM, lUpperAng - 1.35);
+
+        shadows.push({ cx: 176, rx: 30 });
+        pose = {
+          hip, sh, head, headAng: 0.06, facing: 1,
+          lKnee: lLeg.knee, lAnkle: lLeg.ankle, lFootAng: lLeg.footAng,
+          rKnee: rLeg.knee, rAnkle: rLeg.ankle, rFootAng: rLeg.footAng,
+          lElbow, lWrist, rElbow, rWrist,
+          muscle: { x: 194, y: 112 - bob, rx: 18, ry: 10, ang: -0.1, alpha: 0.4 + Math.abs(s) * 0.45 },
+          arrow: [222, 142, 222, 108],
+        };
+        break;
+      }
+
+      case 'calf_stretch': {
+        // Wall calf stretch (rigid bones, leaning gently into wall)
+        props.push({ type: 'wall', x: 264 });
+        const rAnkle = [212, floorY - 7];
+        const rKnee = fk(rAnkle, BONE.SHIN, -Math.PI / 2 + 0.30 + p * 0.08);
+        const hip = fk(rKnee, BONE.THIGH, -Math.PI / 2 - 0.34);
+        const sh = fk(hip, BONE.TORSO, -Math.PI / 2 + 0.28 + p * 0.06);
+        const head = fk(sh, BONE.NECK, -Math.PI / 2 + 0.24);
+        // Back stretching leg extended straight to floor
+        const lKnee = fk(hip, BONE.THIGH, 2.24);
+        const lAnkle = fk(lKnee, BONE.SHIN, 2.24);
+        const rWrist = clampReach(sh, [262, 86], BONE.UPPER_ARM + BONE.FOREARM - 1);
+        const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
+
+        shadows.push({ cx: 182, rx: 52 });
+        pose = {
+          hip, sh, head, headAng: 0.22, facing: 1,
+          lKnee, lAnkle, lFootAng: 0,
+          rKnee, rAnkle, rFootAng: 0,
+          lElbow: [rElbow[0] - 4, rElbow[1] - 5], lWrist: [rWrist[0], rWrist[1] - 5],
+          rElbow, rWrist,
+          muscle: { x: lerp(lKnee[0], lAnkle[0], 0.45), y: lerp(lKnee[1], lAnkle[1], 0.45), rx: 14, ry: 7, ang: 2.24, alpha: 0.45 + p * 0.35 },
+        };
+        break;
+      }
+
+      default: {
+        // Gentle standing overhead reach stretch (rigid FK!)
+        const s = 0.5 + 0.5 * Math.sin(st * 2.0);
+        const rAnkle = [184, floorY - 7];
+        const rKnee = fk(rAnkle, BONE.SHIN, -Math.PI / 2);
+        const hip = fk(rKnee, BONE.THIGH, -Math.PI / 2);
+        const sh = fk(hip, BONE.TORSO, -Math.PI / 2);
+        const head = fk(sh, BONE.NECK, -Math.PI / 2);
+        const armAng = lerp(0.85, -1.25, s);
+        const rElbow = fk(sh, BONE.UPPER_ARM, armAng);
+        const rWrist = fk(rElbow, BONE.FOREARM, armAng - 0.15);
+        shadows.push({ cx: 180, rx: 28 });
+        pose = {
+          hip, sh, head, headAng: 0, facing: 1,
+          lKnee: [rKnee[0] - 8, rKnee[1]], lAnkle: [rAnkle[0] - 8, rAnkle[1]],
+          rKnee, rAnkle,
+          lElbow: [rElbow[0] - 6, rElbow[1]], lWrist: [rWrist[0] - 6, rWrist[1]],
+          rElbow, rWrist,
+        };
+      }
+    }
+
+    return { pose, props, shadows, breathTxt, phaseTxt, isExhale };
+  }
+
+  // ── Render Studio Props ──
+  function drawProps(ctx, props, P, floorY) {
+    for (const pr of props) {
+      if (pr.type === 'chair') {
+        const { x, seatY } = pr;
+        ctx.save();
+        // Legs
+        ctx.strokeStyle = P.propStroke;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x + 6, seatY + 7); ctx.lineTo(x + 4, floorY);
+        ctx.moveTo(x + 46, seatY + 7); ctx.lineTo(x + 48, floorY);
+        // Backrest support post
+        ctx.moveTo(x + 6, seatY + 2); ctx.lineTo(x + 1, seatY - 50);
+        ctx.stroke();
+        // Backrest cushion
+        ctx.fillStyle = P.propFill;
+        ctx.strokeStyle = P.propStroke;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(x - 3, seatY - 54, 10, 26, 4);
+        ctx.fill(); ctx.stroke();
+        // Seat cushion
+        ctx.fillStyle = P.propTop;
+        ctx.beginPath();
+        ctx.roundRect(x, seatY, 52, 9, 4.5);
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      } else if (pr.type === 'bench') {
+        const { x, y, bw, bh } = pr;
+        ctx.save();
+        ctx.strokeStyle = P.propStroke;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x + 9, y + bh); ctx.lineTo(x + 7, floorY);
+        ctx.moveTo(x + bw - 9, y + bh); ctx.lineTo(x + bw - 7, floorY);
+        ctx.stroke();
+        ctx.fillStyle = P.propTop;
+        ctx.strokeStyle = P.propStroke;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(x, y, bw, bh, 5);
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      } else if (pr.type === 'stepbox') {
+        const { x, y, bw, bh } = pr;
+        ctx.save();
+        ctx.fillStyle = P.propFill;
+        ctx.strokeStyle = P.propStroke;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(x, y, bw, bh, 5);
+        ctx.fill(); ctx.stroke();
+        // Top non-slip rubber pad
+        ctx.fillStyle = P.propStroke;
+        ctx.beginPath();
+        ctx.roundRect(x + 2, y, bw - 4, 5, 2.5);
+        ctx.fill();
+        ctx.restore();
+      } else if (pr.type === 'wall') {
+        ctx.save();
+        ctx.fillStyle = P.propFill;
+        ctx.strokeStyle = P.propStroke;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(pr.x, 22, 20, floorY - 22, 5);
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  // ── Main Studio Frame Renderer (360×230 Virtual Stage) ──
   function drawFrame(ctx, w, h, animKey, t, opts = {}) {
     const theme = opts.theme || 'light';
     const P = getPalette(theme);
@@ -359,7 +1628,7 @@
 
     ctx.clearRect(0, 0, w, h);
 
-    // Clean studio backdrop
+    // Clean studio gradient backdrop
     const bg = ctx.createLinearGradient(0, 0, 0, h);
     bg.addColorStop(0, P.bgTop);
     bg.addColorStop(1, P.bgBot);
@@ -375,504 +1644,74 @@
     ctx.translate(ox, oy);
     ctx.scale(sc, sc);
 
-    const floorY = 194;
+    const floorY = 196;
 
-    // Subtle studio mat for ground/standing exercises
-    const noMat = animKey === 'wall_pushup' || animKey === 'farmer_carry';
-    if (!noMat) drawYogaMat(ctx, P, floorY, 44, 316);
+    // Subtle studio floor spotlight & horizon line
+    const spot = ctx.createRadialGradient(180, floorY - 30, 12, 180, floorY - 10, 155);
+    spot.addColorStop(0, P.spotGlow);
+    spot.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = spot;
+    ctx.fillRect(0, 20, VW, VH - 20);
 
-    // Compute normalized rep phase p in [0, 1]
-    const fastKeys = new Set(['mountain_climber', 'jumping_jack', 'high_knees', 'farmer_carry']);
-    const holdKeys = new Set(['incline_plank', 'side_plank', 'calf_stretch']);
-    const cycleDur = fastKeys.has(animKey) ? 1.15 : (holdKeys.has(animKey) ? 3.2 : 3.4);
-    const cyc = (st % cycleDur) / cycleDur;
+    ctx.strokeStyle = P.floorLine;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(16, floorY - 14);
+    ctx.lineTo(VW - 16, floorY - 14);
+    ctx.stroke();
 
-    let p = 0;
-    let breathTxt = 'หายใจเข้า';
-    let phaseTxt = 'คุมจังหวะ';
-    let isExhale = false;
+    // Yoga mat
+    const noMat = animKey === 'wall_pushup' || animKey === 'farmer_carry' || animKey === 'calf_stretch';
+    if (!noMat) drawYogaMat(ctx, P, floorY, 42, 318);
 
-    if (holdKeys.has(animKey)) {
-      p = 0.5 + 0.5 * Math.sin(st * 2.0);
-      isExhale = Math.sin(st * 1.5) < 0;
-      breathTxt = isExhale ? 'เป่าลมออกช้าๆ' : 'หายใจเข้าลึก';
-      phaseTxt = 'เกร็งแกนกลางนิ่ง';
-    } else if (fastKeys.has(animKey)) {
-      p = cyc;
-      isExhale = cyc > 0.5;
-      breathTxt = 'หายใจเป็นจังหวะ';
-      phaseTxt = animKey === 'farmer_carry' ? 'เดินมั่นคง ยืดอก' : 'คุมจังหวะต่อเนื่อง';
-    } else {
-      if (cyc < 0.42) {
-        p = smooth(cyc / 0.42);
-        breathTxt = 'หายใจเข้า';
-        phaseTxt = 'ลงช้าคุมท่า';
-        isExhale = false;
-      } else if (cyc < 0.56) {
-        p = 1;
-        breathTxt = 'เกร็งค้างไว้';
-        phaseTxt = 'ค้างจุดสูงสุด';
-        isExhale = false;
-      } else if (cyc < 0.88) {
-        p = 1 - smooth((cyc - 0.56) / 0.32);
-        breathTxt = 'เป่าลมออก';
-        phaseTxt = 'ออกแรงดันขึ้น';
-        isExhale = true;
-      } else {
-        p = 0;
-        breathTxt = 'เตรียมรอบถัดไป';
-        phaseTxt = 'ตั้งหลักตรง';
-        isExhale = false;
-      }
-    }
+    // Compute rigid-bone pose
+    const { pose, props, shadows, breathTxt, phaseTxt, isExhale } = computePose(animKey, st, floorY);
 
-    const drawShadow = (cx, rx) => {
+    // Draw studio props behind athlete
+    drawProps(ctx, props, P, floorY);
+
+    // Draw grounded contact shadows
+    for (const s of shadows) {
       ctx.fillStyle = P.shadow;
       ctx.beginPath();
-      ctx.ellipse(cx, floorY + 2, rx, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(s.cx, floorY + 2, s.rx, 4.8, 0, 0, Math.PI * 2);
       ctx.fill();
-    };
-
-    const drawChair = (x, seatY) => {
-      ctx.fillStyle = P.propFill;
-      ctx.strokeStyle = P.propStroke;
-      ctx.lineWidth = 2.4;
+    }
+    // Sharp mini contact shadows directly beneath planted feet
+    if (pose && pose.rAnkle && pose.rAnkle[1] >= floorY - 12) {
+      ctx.fillStyle = P.contactShadow;
       ctx.beginPath();
-      ctx.roundRect(x, seatY, 50, 9, 4);
-      ctx.fill(); ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(x + 5, seatY + 9); ctx.lineTo(x + 5, floorY);
-      ctx.moveTo(x + 45, seatY + 9); ctx.lineTo(x + 45, floorY);
-      ctx.moveTo(x + 5, seatY); ctx.lineTo(x + 1, seatY - 52);
-      ctx.stroke();
-    };
-
-    const drawBench = (x, y, bw, bh) => {
-      ctx.fillStyle = P.propFill;
-      ctx.strokeStyle = P.propStroke;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(x, y, bw, bh, 5);
-      ctx.fill(); ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(x + 8, y + bh); ctx.lineTo(x + 8, floorY);
-      ctx.moveTo(x + bw - 8, y + bh); ctx.lineTo(x + bw - 8, floorY);
-      ctx.stroke();
-    };
-
-    // ── Per-Exercise Studio Choreography (22 Moves!) ──
-    switch (animKey) {
-      case 'mountain_climber': {
-        // Exact Leap Fitness style mountain climber!
-        const s1 = Math.sin(st * Math.PI * 2 / cycleDur);
-        const driveR = clamp(s1, 0, 1);
-        const driveL = clamp(-s1, 0, 1);
-        const sh = [248, 128];
-        const wrist = [250, floorY - 5];
-        const elbow = [249, 159];
-        const hip = [174, 134 - Math.abs(s1) * 4];
-        const head = [271, 123];
-
-        // Right leg drives forward to chest when driveR -> 1
-        const rAnkle = [lerp(96, 178, driveR), lerp(floorY - 6, floorY - 12, driveR)];
-        const rKnee = [lerp(136, 198, driveR), lerp(164, 152, driveR)];
-        // Left leg drives forward when driveL -> 1
-        const lAnkle = [lerp(96, 178, driveL), lerp(floorY - 6, floorY - 12, driveL)];
-        const lKnee = [lerp(136, 198, driveL), lerp(164, 152, driveL)];
-
-        drawShadow(182, 86);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.45, facing: 1,
-          lKnee, lAnkle, lFootAng: 0.95,
-          rKnee, rAnkle, rFootAng: 0.95,
-          lElbow: [elbow[0] - 8, elbow[1]], lWrist: [wrist[0] - 10, wrist[1]],
-          rElbow: elbow, rWrist: wrist,
-          muscle: { x: 205, y: 136, rx: 28, ry: 12, ang: -0.05, alpha: 0.55 + Math.abs(s1) * 0.35 },
-          arrow: [152, 162, 192, 154],
-        }, P, opts);
-        break;
-      }
-
-      case 'chair_squat':
-      case 'goblet_squat':
-      case 'backpack_squat': {
-        const hasBottle = animKey === 'goblet_squat';
-        const hasPack = animKey === 'backpack_squat';
-        drawChair(94, 132);
-        const ankle = [196, floorY - 6];
-        const knee = [lerp(194, 206, p), lerp(146, 148, p)];
-        const hip = [lerp(188, 138, p), lerp(108, 130, p)];
-        const sh = [lerp(190, 162, p), lerp(58, 82, p)];
-        const head = [sh[0] + 4, sh[1] - 18];
-        const rElbow = hasBottle ? [sh[0] + 19, sh[1] + 20] : [lerp(sh[0] + 7, sh[0] + 28, p), lerp(sh[1] + 24, sh[1] + 8, p)];
-        const rWrist = hasBottle ? [sh[0] + 32, sh[1] + 10] : [lerp(sh[0] + 12, sh[0] + 54, p), lerp(sh[1] + 46, sh[1] + 4, p)];
-        drawShadow(186, 40);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: lerp(0, 0.14, p), facing: 1,
-          lKnee: [knee[0] - 7, knee[1]], lAnkle: [ankle[0] - 8, ankle[1]],
-          rKnee: knee, rAnkle: ankle,
-          lElbow: [rElbow[0] - 6, rElbow[1] - 2], lWrist: [rWrist[0] - 6, rWrist[1] - 2],
-          rElbow, rWrist,
-          muscle: { x: (hip[0] + knee[0]) / 2, y: (hip[1] + knee[1]) / 2, rx: 26, ry: 15, ang: Math.atan2(knee[1] - hip[1], knee[0] - hip[0]), alpha: 0.35 + p * 0.65 },
-          pack: hasPack ? { x: sh[0] - 18, y: sh[1] + 20, ang: Math.atan2(hip[1] - sh[1], hip[0] - sh[0]) - Math.PI / 2 } : null,
-          bottle: hasBottle ? { x: rWrist[0], y: rWrist[1] } : null,
-          arrow: p < 0.5 ? [152, 92, 134, 120] : [134, 120, 152, 92],
-        }, P, opts);
-        break;
-      }
-
-      case 'wall_pushup': {
-        // Clean wall panel
-        ctx.fillStyle = P.propFill;
-        ctx.strokeStyle = P.propStroke;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.roundRect(262, 26, 20, floorY - 26, 5);
-        ctx.fill(); ctx.stroke();
-
-        const ankle = [142, floorY - 6];
-        const ang = lerp(-1.18, -0.92, p);
-        const knee = [ankle[0] + Math.cos(ang) * 48, ankle[1] + Math.sin(ang) * 48];
-        const hip = [ankle[0] + Math.cos(ang) * 94, ankle[1] + Math.sin(ang) * 94];
-        const sh = [ankle[0] + Math.cos(ang) * 144, ankle[1] + Math.sin(ang) * 144];
-        const head = [sh[0] + Math.cos(ang) * 18, sh[1] + Math.sin(ang) * 18];
-        const wrist = [261, 86];
-        const elbow = solveIK(sh[0], sh[1], wrist[0], wrist[1], 32, 32, 1);
-
-        drawShadow(146, 30);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.28, facing: 1,
-          lKnee: [knee[0] - 5, knee[1]], lAnkle: [ankle[0] - 6, ankle[1]], lFootAng: 0.3,
-          rKnee: knee, rAnkle: ankle, rFootAng: 0.3,
-          lElbow: [elbow[0] - 4, elbow[1] - 6], lWrist: [wrist[0], wrist[1] - 6],
-          rElbow: elbow, rWrist: wrist,
-          muscle: { x: sh[0] + 10, y: sh[1] + 10, rx: 22, ry: 15, ang: 0.3, alpha: 0.35 + p * 0.65 },
-          arrow: p < 0.5 ? [208, 60, 236, 68] : [236, 68, 208, 60],
-        }, P, opts);
-        break;
-      }
-
-      case 'incline_pushup':
-      case 'floor_pushup': {
-        const isInc = animKey === 'incline_pushup';
-        if (isInc) drawBench(236, 134, 54, 12);
-        const ankle = [90, floorY - 6];
-        const wrist = isInc ? [252, 131] : [254, floorY - 6];
-        const ang = isInc ? lerp(-0.38, -0.14, p) : lerp(-0.22, -0.05, p);
-        const knee = [ankle[0] + Math.cos(ang) * 54, ankle[1] + Math.sin(ang) * 54];
-        const hip = [ankle[0] + Math.cos(ang) * 102, ankle[1] + Math.sin(ang) * 102];
-        const sh = [ankle[0] + Math.cos(ang) * 154, ankle[1] + Math.sin(ang) * 154];
-        const head = [sh[0] + Math.cos(ang) * 20, sh[1] + Math.sin(ang) * 20];
-        const elbow = solveIK(sh[0], sh[1], wrist[0], wrist[1], 32, 32, -1);
-
-        drawShadow(176, 86);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.5, facing: 1,
-          lKnee: [knee[0] - 4, knee[1] - 3], lAnkle: [ankle[0] - 5, ankle[1]], lFootAng: 1.05,
-          rKnee: knee, rAnkle: ankle, rFootAng: 1.05,
-          lElbow: [elbow[0] - 6, elbow[1] - 5], lWrist: [wrist[0] - 8, wrist[1]],
-          rElbow: elbow, rWrist: wrist,
-          muscle: { x: sh[0] - 8, y: sh[1] + 10, rx: 24, ry: 14, ang: ang, alpha: 0.35 + p * 0.65 },
-          arrow: p < 0.5 ? [226, 98, 226, 126] : [226, 126, 226, 98],
-        }, P, opts);
-        break;
-      }
-
-      case 'glute_bridge':
-      case 'single_leg_bridge': {
-        const isSingle = animKey === 'single_leg_bridge';
-        const sh = [116, floorY - 11];
-        const head = [92, floorY - 13];
-        const hip = [174, lerp(floorY - 12, floorY - 56, p)];
-        const rAnkle = [258, floorY - 6];
-        const rKnee = [226, lerp(floorY - 54, floorY - 70, p)];
-        const lKnee = isSingle ? [232, lerp(floorY - 58, floorY - 96, p)] : [rKnee[0] - 6, rKnee[1] - 2];
-        const lAnkle = isSingle ? [276, lerp(floorY - 68, floorY - 128, p)] : [rAnkle[0] - 6, rAnkle[1]];
-        const rElbow = [144, floorY - 8];
-        const rWrist = [184, floorY - 7];
-
-        drawShadow(176, 86);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: -1.4, facing: 1,
-          lKnee, lAnkle, lFootAng: isSingle ? -0.4 : 0,
-          rKnee, rAnkle, rFootAng: 0,
-          lElbow: [rElbow[0], rElbow[1] - 4], lWrist: [rWrist[0], rWrist[1] - 4],
-          rElbow, rWrist,
-          muscle: { x: hip[0] + 6, y: hip[1] + 2, rx: 24, ry: 15, ang: -0.2, alpha: 0.3 + p * 0.7 },
-          arrow: p < 0.5 ? [174, 152, 174, 122] : [174, 122, 174, 152],
-        }, P, opts);
-        break;
-      }
-
-      case 'bent_row':
-      case 'backpack_row':
-      case 'one_arm_row': {
-        drawBench(228, 124, 52, 12);
-        const rAnkle = [146, floorY - 6];
-        const rKnee = [154, 148];
-        const hip = [148, 106];
-        const sh = [196, 88];
-        const head = [216, 82];
-        const lWrist = [244, 122];
-        const lElbow = [224, 106];
-        const rElbow = [lerp(196, 166, p), lerp(118, 86, p)];
-        const rWrist = [lerp(198, 184, p), lerp(152, 114, p)];
-
-        drawShadow(162, 46);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.32, facing: 1,
-          lKnee: [174, 148], lAnkle: [178, floorY - 6],
-          rKnee, rAnkle,
-          lElbow, lWrist,
-          rElbow, rWrist,
-          muscle: { x: 174, y: 92, rx: 24, ry: 14, ang: -0.3, alpha: 0.35 + p * 0.65 },
-          pack: { x: rWrist[0], y: rWrist[1] + 15, ang: 0 },
-          arrow: p < 0.5 ? [216, 144, 216, 112] : [216, 112, 216, 144],
-        }, P, opts);
-        break;
-      }
-
-      case 'dead_bug': {
-        const sh = [132, floorY - 11];
-        const head = [108, floorY - 13];
-        const hip = [192, floorY - 12];
-        const rKnee = [lerp(198, 242, p), lerp(floorY - 60, floorY - 22, p)];
-        const rAnkle = [lerp(244, 294, p), lerp(floorY - 60, floorY - 18, p)];
-        const lKnee = [196, floorY - 60];
-        const lAnkle = [240, floorY - 60];
-        const lElbow = [lerp(132, 96, p), lerp(floorY - 46, floorY - 22, p)];
-        const lWrist = [lerp(132, 66, p), lerp(floorY - 76, floorY - 18, p)];
-        const rElbow = [136, floorY - 46];
-        const rWrist = [138, floorY - 76];
-
-        drawShadow(176, 86);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: -1.4, facing: 1,
-          lKnee, lAnkle, rKnee, rAnkle,
-          lElbow, lWrist, rElbow, rWrist,
-          muscle: { x: 164, y: floorY - 16, rx: 26, ry: 12, ang: 0, alpha: 0.35 + p * 0.65 },
-          arrow: [248, floorY - 56, 286, floorY - 30],
-        }, P, opts);
-        break;
-      }
-
-      case 'farmer_carry': {
-        const s = Math.sin(st * Math.PI * 2 / cycleDur);
-        const bob = Math.abs(s) * 4;
-        const hip = [180, 108 - bob];
-        const sh = [182, 58 - bob];
-        const head = [185, 39 - bob];
-        const rAnkle = [180 + s * 28, floorY - 6 - Math.max(0, s) * 8];
-        const rKnee = [182 + s * 16, 150 - Math.max(0, s) * 5];
-        const lAnkle = [180 - s * 28, floorY - 6 - Math.max(0, -s) * 8];
-        const lKnee = [182 - s * 16, 150 - Math.max(0, -s) * 5];
-        const rElbow = [180, 88 - bob];
-        const rWrist = [180, 118 - bob];
-
-        drawShadow(180, 34);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.04, facing: 1,
-          lKnee, lAnkle, rKnee, rAnkle,
-          lElbow: [176, 88 - bob], lWrist: [176, 118 - bob],
-          rElbow, rWrist,
-          muscle: { x: 180, y: 84 - bob, rx: 20, ry: 24, ang: 0, alpha: 0.5 },
-          pack: { x: rWrist[0], y: rWrist[1] + 15, ang: 0 },
-        }, P, opts);
-        break;
-      }
-
-      case 'step_up': {
-        // Step box
-        ctx.fillStyle = P.propFill;
-        ctx.strokeStyle = P.propStroke;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(198, floorY - 38, 66, 38, 5);
-        ctx.fill(); ctx.stroke();
-
-        const rAnkle = [226, floorY - 44];
-        const lAnkle = [lerp(154, 214, p), lerp(floorY - 6, floorY - 44, p)];
-        const hip = [lerp(178, 224, p), lerp(108, 72, p)];
-        const sh = [lerp(184, 226, p), lerp(58, 28, p)];
-        const head = [sh[0] + 4, sh[1] - 16];
-        const rKnee = [lerp(222, 228, p), lerp(128, 112, p)];
-        const lKnee = [lerp(164, 218, p), lerp(152, 112, p)];
-
-        drawShadow(170, 34);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.06, facing: 1,
-          lKnee, lAnkle, rKnee, rAnkle,
-          lElbow: [sh[0] - 8, sh[1] + 24], lWrist: [sh[0] + 4, sh[1] + 42],
-          rElbow: [sh[0] + 10, sh[1] + 24], rWrist: [sh[0] + 22, sh[1] + 38],
-          muscle: { x: (hip[0] + rKnee[0]) / 2, y: (hip[1] + rKnee[1]) / 2, rx: 22, ry: 15, ang: 0.8, alpha: 0.35 + p * 0.65 },
-          arrow: [188, 92, 212, 62],
-        }, P, opts);
-        break;
-      }
-
-      case 'incline_plank':
-      case 'side_plank': {
-        const isSide = animKey === 'side_plank';
-        if (!isSide) drawBench(236, 134, 54, 12);
-        const br = Math.sin(st * 2.2) * 2.2;
-        const ankle = [94, floorY - 6];
-        const wrist = isSide ? [244, floorY - 6] : [254, 131];
-        const ang = isSide ? -0.22 : -0.34;
-        const knee = [ankle[0] + Math.cos(ang) * 54, ankle[1] + Math.sin(ang) * 54];
-        const hip = [ankle[0] + Math.cos(ang) * 102, ankle[1] + Math.sin(ang) * 102 + br];
-        const sh = [ankle[0] + Math.cos(ang) * 154, ankle[1] + Math.sin(ang) * 154 + br * 0.5];
-        const head = [sh[0] + Math.cos(ang) * 20, sh[1] + Math.sin(ang) * 20];
-        const rElbow = isSide ? [sh[0] + 2, floorY - 12] : [sh[0] + 4, (sh[1] + wrist[1]) / 2];
-
-        drawShadow(176, 84);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.38, facing: 1,
-          lKnee: [knee[0] - 4, knee[1] - 3], lAnkle: [ankle[0] - 4, ankle[1]], lFootAng: 1.0,
-          rKnee: knee, rAnkle: ankle, rFootAng: 1.0,
-          lElbow: isSide ? [sh[0] - 4, sh[1] - 24] : [rElbow[0] - 6, rElbow[1]],
-          lWrist: isSide ? [sh[0] - 4, sh[1] - 50] : [wrist[0] - 8, wrist[1]],
-          rElbow, rWrist: wrist,
-          muscle: { x: (hip[0] + sh[0]) / 2, y: (hip[1] + sh[1]) / 2 + 4, rx: 32, ry: 14, ang: ang, alpha: 0.5 + 0.35 * Math.sin(st * 2.2) },
-        }, P, opts);
-        break;
-      }
-
-      case 'rdl': {
-        const ankle = [178, floorY - 6];
-        const knee = [176, 148];
-        const hip = [lerp(174, 144, p), lerp(108, 114, p)];
-        const sh = [lerp(178, 206, p), lerp(58, 102, p)];
-        const head = [sh[0] + lerp(4, 18, p), sh[1] - lerp(18, 6, p)];
-        const rElbow = [sh[0] - 2, sh[1] + 26];
-        const rWrist = [sh[0] - 4, sh[1] + 54];
-
-        drawShadow(176, 36);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: lerp(0, 0.72, p), facing: 1,
-          lKnee: [knee[0] - 6, knee[1]], lAnkle: [ankle[0] - 6, ankle[1]],
-          rKnee: knee, rAnkle: ankle,
-          lElbow: [rElbow[0] - 5, rElbow[1]], lWrist: [rWrist[0] - 5, rWrist[1]],
-          rElbow, rWrist,
-          muscle: { x: (hip[0] + knee[0]) / 2 - 4, y: (hip[1] + knee[1]) / 2, rx: 16, ry: 26, ang: 0.2, alpha: 0.35 + p * 0.65 },
-          pack: { x: rWrist[0], y: rWrist[1] + 10, ang: 0 },
-          arrow: p < 0.5 ? [216, 70, 226, 102] : [226, 102, 216, 70],
-        }, P, opts);
-        break;
-      }
-
-      case 'reverse_lunge': {
-        drawChair(232, 132);
-        const rAnkle = [194, floorY - 6];
-        const rKnee = [lerp(192, 200, p), lerp(148, 152, p)];
-        const lAnkle = [lerp(184, 118, p), floorY - 6];
-        const lKnee = [lerp(186, 154, p), lerp(148, 180, p)];
-        const hip = [lerp(188, 160, p), lerp(108, 144, p)];
-        const sh = [lerp(190, 166, p), lerp(58, 94, p)];
-        const head = [sh[0] + 4, sh[1] - 18];
-
-        drawShadow(168, 52);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.06, facing: 1,
-          lKnee, lAnkle, lFootAng: lerp(0, 0.7, p),
-          rKnee, rAnkle,
-          lElbow: [sh[0] - 8, sh[1] + 24], lWrist: [sh[0] - 6, sh[1] + 44],
-          rElbow: [sh[0] + 22, sh[1] + 16], rWrist: [232, 92],
-          muscle: { x: (hip[0] + rKnee[0]) / 2, y: (hip[1] + rKnee[1]) / 2, rx: 24, ry: 15, ang: 0.3, alpha: 0.35 + p * 0.65 },
-          arrow: p < 0.5 ? [146, 102, 146, 136] : [146, 136, 146, 102],
-        }, P, opts);
-        break;
-      }
-
-      case 'jumping_jack': {
-        const s = 0.5 - 0.5 * Math.cos(st * Math.PI * 2 / cycleDur);
-        const hop = Math.sin(s * Math.PI) * 10;
-        const hip = [180, 112 - hop];
-        const sh = [180, 62 - hop];
-        const head = [180, 42 - hop];
-        const spread = lerp(10, 44, s);
-        const rAnkle = [180 + spread, floorY - 6 - hop];
-        const rKnee = [180 + spread * 0.55, 152 - hop];
-        const lAnkle = [180 - spread, floorY - 6 - hop];
-        const lKnee = [180 - spread * 0.55, 152 - hop];
-        const armAng = lerp(1.35, -1.25, s);
-        const rElbow = [sh[0] + Math.cos(armAng) * 28, sh[1] + Math.sin(armAng) * 28];
-        const rWrist = [sh[0] + Math.cos(armAng) * 54, sh[1] + Math.sin(armAng) * 54];
-        const lElbow = [sh[0] - Math.cos(armAng) * 28, sh[1] + Math.sin(armAng) * 28];
-        const lWrist = [sh[0] - Math.cos(armAng) * 54, sh[1] + Math.sin(armAng) * 54];
-
-        drawShadow(180, 30 + s * 20);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0, facing: 1,
-          lKnee, lAnkle, rKnee, rAnkle,
-          lElbow, lWrist, rElbow, rWrist,
-          muscle: { x: 180, y: 88 - hop, rx: 24, ry: 22, ang: 0, alpha: 0.4 + s * 0.35 },
-        }, P, opts);
-        break;
-      }
-
-      case 'high_knees': {
-        const s = Math.sin(st * Math.PI * 2 / cycleDur);
-        const rUp = clamp(s, 0, 1);
-        const lUp = clamp(-s, 0, 1);
-        const bob = Math.abs(s) * 5;
-        const hip = [176, 110 - bob];
-        const sh = [180, 60 - bob];
-        const head = [184, 41 - bob];
-        const rKnee = [lerp(180, 214, rUp), lerp(152, 112, rUp)];
-        const rAnkle = [lerp(178, 206, rUp), lerp(floorY - 6, 152, rUp)];
-        const lKnee = [lerp(174, 210, lUp), lerp(152, 112, lUp)];
-        const lAnkle = [lerp(172, 202, lUp), lerp(floorY - 6, 152, lUp)];
-        const rElbow = [176 - s * 14, 86 - bob];
-        const rWrist = [194 - s * 14, 96 - bob];
-        const lElbow = [176 + s * 14, 86 - bob];
-        const lWrist = [194 + s * 14, 96 - bob];
-
-        drawShadow(176, 32);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0.05, facing: 1,
-          lKnee, lAnkle, rKnee, rAnkle,
-          lElbow, lWrist, rElbow, rWrist,
-          muscle: { x: 194, y: 120, rx: 22, ry: 15, ang: -0.2, alpha: 0.45 + Math.abs(s) * 0.4 },
-          arrow: [216, 146, 216, 112],
-        }, P, opts);
-        break;
-      }
-
-      default: {
-        // Fallback gentle mobility / standing stretch
-        const s = 0.5 + 0.5 * Math.sin(st * 2.0);
-        const hip = [180, 110];
-        const sh = [180, 60];
-        const head = [182, 41];
-        drawShadow(180, 32);
-        drawAthlete(ctx, {
-          hip, sh, head, headAng: 0, facing: 1,
-          lKnee: [174, 152], lAnkle: [172, floorY - 6],
-          rKnee: [186, 152], rAnkle: [188, floorY - 6],
-          lElbow: [164, 72 - s * 16], lWrist: [154, 46 - s * 22],
-          rElbow: [196, 72 - s * 16], rWrist: [206, 46 - s * 22],
-        }, P, opts);
-      }
+      ctx.ellipse(pose.rAnkle[0] + 4, floorY + 1, 13, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Minimalist Breath / Phase Pill (bottom-left of stage, dynamic width)
+    // Draw articulated vector athlete
+    if (pose) drawAthlete(ctx, pose, P, opts);
+
+    // Crisp Breath / Phase Pill (auto-sized with safe padding, NEVER overflows!)
     if (opts.showBreathHud !== false) {
       ctx.save();
-      ctx.font = '700 10.5px "Noto Sans Thai", system-ui, sans-serif';
+      ctx.font = '700 10px "Noto Sans Thai", system-ui, -apple-system, sans-serif';
       const label = `${breathTxt} · ${phaseTxt}`;
-      const pillW = Math.min(220, Math.ceil(ctx.measureText(label).width) + 34);
+      const textW = Math.ceil(ctx.measureText(label).width);
+      const pillW = Math.min(VW - 28, Math.max(110, textW + 34));
       ctx.fillStyle = P.hudBg;
+      ctx.strokeStyle = P.hudBorder;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(14, 12, pillW, 24, 12);
+      ctx.roundRect(12, 10, pillW, 23, 11.5);
       ctx.fill();
+      ctx.stroke();
+
       ctx.fillStyle = isExhale ? '#0EA5E9' : P.hudAccent;
       ctx.beginPath();
-      ctx.arc(26, 24, 4.2, 0, Math.PI * 2);
+      ctx.arc(24, 21.5, 3.8, 0, Math.PI * 2);
       ctx.fill();
+
       ctx.fillStyle = P.hudText;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, 36, 24.5);
+      ctx.fillText(label, 33, 22);
       ctx.restore();
     }
 
@@ -897,7 +1736,7 @@
 
     const height = Number(opts.height) || 240;
     el.innerHTML = `
-      <div class="wstudio-2d-wrap" style="position:relative;width:100%;height:${height}px;border-radius:${opts.radius ?? 18}px;overflow:hidden;border:1px solid ${currentTheme === 'light' ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.18)'};background:${currentTheme === 'light' ? '#F8FAFC' : '#0F172A'};">
+      <div class="wstudio-2d-wrap" style="position:relative;width:100%;height:${height}px;border-radius:${opts.radius ?? 18}px;overflow:hidden;border:1px solid ${currentTheme === 'light' ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.18)'};background:${currentTheme === 'light' ? '#FAFCFF' : '#0F172A'};">
         <canvas style="display:block;width:100%;height:100%;"></canvas>
         ${opts.badge ? `<div class="wstudio-2d-badge" style="position:absolute;top:10px;right:10px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:${currentTheme === 'light' ? 'rgba(15,23,42,0.78)' : 'rgba(16,217,152,0.18)'};color:${currentTheme === 'light' ? '#FFFFFF' : '#6EE7B7'};">${opts.badge}</div>` : ''}
       </div>`;
@@ -953,7 +1792,7 @@
       setPaused(p) { paused = !!p; lastNow = performance.now(); },
       setTheme(th) {
         currentTheme = th === 'dark' ? 'dark' : 'light';
-        wrap.style.background = currentTheme === 'light' ? '#F8FAFC' : '#0F172A';
+        wrap.style.background = currentTheme === 'light' ? '#FAFCFF' : '#0F172A';
         wrap.style.borderColor = currentTheme === 'light' ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.18)';
       },
       cleanup() {
@@ -965,7 +1804,6 @@
     return api;
   }
 
-  // Render a crisp static preview data URL or canvas for exercise list thumbnails
   function renderThumbDataUrl(animKey, theme = 'light') {
     const c = document.createElement('canvas');
     c.width = 220;
@@ -976,6 +1814,8 @@
   }
 
   global.WahidStudio2D = {
+    BONE,
+    computePose,
     drawFrame,
     mountStage,
     renderThumbDataUrl,

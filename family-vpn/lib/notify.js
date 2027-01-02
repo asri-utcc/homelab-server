@@ -42,7 +42,64 @@ function sendMail(to, subject, html) {
     return run('python3', ['-I', '-c', MAIL_PY], { FV_TO: to, FV_SUBJECT: subject, FV_BODY: html }, 30000);
 }
 
-function telegram(html) {
+const TG_BTN_PY = `
+import json, os, re, time, urllib.request
+
+env = {}
+for line in open('/home/dev/projects/.telegram.env', encoding='utf-8'):
+    line = line.strip()
+    if line and not line.startswith('#') and '=' in line:
+        k, v = line.split('=', 1)
+        env[k.strip()] = v.strip().strip('"').strip("'")
+
+token = env['TELEGRAM_BOT_TOKEN']
+chat_id = env['TELEGRAM_CHAT_ID']
+text = os.environ['FV_TG_TEXT']
+buttons = json.loads(os.environ['FV_TG_BUTTONS'])
+payload = json.dumps({
+    'chat_id': chat_id,
+    'text': text[:4000],
+    'parse_mode': 'HTML',
+    'disable_web_page_preview': True,
+    'reply_markup': {'inline_keyboard': buttons},
+}).encode('utf-8')
+req = urllib.request.Request(
+    f'https://api.telegram.org/bot{token}/sendMessage',
+    data=payload,
+    headers={'Content-Type': 'application/json'},
+    method='POST',
+)
+ok = False
+try:
+    with urllib.request.urlopen(req, timeout=15) as r:
+        res = json.loads(r.read().decode('utf-8'))
+    ok = bool(res.get('ok'))
+    if not ok:
+        raise RuntimeError(str(res))
+finally:
+    try:
+        audit = '/home/dev/.gemini/telegram-audit.jsonl'
+        preview = re.sub(r'<[^>]+>', '', text).replace('\\n', ' ').strip()[:100]
+        rec = json.dumps({
+            'ts': int(time.time()),
+            'iso': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+            'via': 'family-vpn:button',
+            'caller': 'family-vpn/lib/notify.js',
+            'ok': ok,
+            'preview': preview,
+        }, ensure_ascii=False)
+        lines = [ln.rstrip('\\n') for ln in open(audit, encoding='utf-8', errors='ignore') if ln.strip()] if os.path.exists(audit) else []
+        lines.append(rec)
+        open(audit, 'w', encoding='utf-8').write('\\n'.join(lines[-500:]) + '\\n')
+    except Exception:
+        pass
+print('sent')
+`;
+
+function telegram(html, buttons) {
+    if (Array.isArray(buttons) && buttons.length) {
+        return run('python3', ['-I', '-c', TG_BTN_PY], { FV_TG_TEXT: html, FV_TG_BUTTONS: JSON.stringify(buttons) }, 20000);
+    }
     return run('python3', ['/home/dev/projects/notify-telegram.py', html], {}, 20000);
 }
 

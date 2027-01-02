@@ -31,7 +31,7 @@ HELP = """🤖 <b>Homelab Life OS</b> — สั่งได้เลย
 <b>ระบบ</b>  /status · /backup · /drill · /canary
 <b>บ้าน</b>  /energy · /cam [ชม.] [คำค้น] · /camnow · /away · /home
 <b>ชีวิต</b>  /review · /prayer · /car … · /pay 120 ข้าว · /income 500 ขายของ · /money
-<b>งาน</b>  /trades [วัน] · /kids · /comments · /clip tech|health|history|islamic|tazkiyah
+<b>งาน</b>  /trades [วัน] · /kids · /comments · /clip tech|health|history|islamic|tazkiyah · /vpn
 <b>สมอง</b>  /ask คำถาม (หรือพิมพ์ถามมาเฉยๆ)
 <b>ท่องจำ</b>  /hifz 1:1-7 แล้วส่งเสียงอ่าน
 🎙️ ส่งข้อความเสียง → โน้ต Obsidian + Keep
@@ -279,6 +279,152 @@ def cmd_hifz(args):
           f'(เสียงถัดไปจะถูกตรวจท่องจำ ไม่ใช่ทำโน้ต)')
 
 
+def fv_internal(method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
+    """Call family-vpn loopback internal API authenticated with HMAC(cfg.secret, 'fv-tg-internal')."""
+    import hashlib
+    import hmac as _hmac
+    import urllib.error
+    import urllib.request
+    cfg_path = Path.home() / '.config' / 'family-vpn' / 'config.json'
+    cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+    secret = cfg.get('secret', '')
+    port = int(cfg.get('port', 8112))
+    sig = _hmac.new(secret.encode('utf-8'), b'fv-tg-internal', hashlib.sha256).hexdigest()
+    url = f'http://127.0.0.1:{port}/vpn/internal/telegram{path}'
+    data = json.dumps(payload).encode('utf-8') if payload is not None else None
+    headers = {'X-FV-Internal': sig}
+    if data is not None:
+        headers['Content-Type'] = 'application/json'
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode('utf-8', errors='replace')
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {'ok': False, 'error': raw[:200]}
+
+
+def _fv_buttons(req: dict, admin_url: str) -> list:
+    rid = req['id']
+    rtype = req.get('type')
+    if rtype == 'user':
+        ok_lbl = '✅ อนุมัติเข้าวง'
+    elif rtype == 'internet':
+        days = req.get('days')
+        ok_lbl = f"✅ อนุมัติ ({f'{days} วัน' if days else 'ถาวร'})"
+    else:
+        ok_lbl = '✅ อนุมัติสิทธิ์'
+    return [
+        [{'text': ok_lbl, 'callback_data': f'fva:{rid}'},
+         {'text': '❌ ไม่อนุมัติ', 'callback_data': f'fvd:{rid}'}],
+        [{'text': '⏸️ ข้ามไว้ก่อน', 'callback_data': f'fvs:{rid}'},
+         {'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url}],
+    ]
+
+
+def cmd_vpn(_):
+    try:
+        code, res = fv_internal('GET', '/requests')
+    except Exception as e:
+        reply(f'❌ ติดต่อ family-vpn ไม่ได้: <code>{L.esc(str(e)[:200])}</code>')
+        return
+    if code != 200 or not res.get('ok'):
+        reply(f'❌ อ่านคิว Family VPN ไม่สำเร็จ: <code>{L.esc(res.get("error", code))}</code>')
+        return
+    reqs = res.get('requests', [])
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:10000/vpn/#admin')
+    if not reqs:
+        TG.call('sendMessage', {
+            'chat_id': OWNER,
+            'text': '✅ <b>Family VPN</b> ไม่มีคำขอค้างอนุมัติ',
+            'parse_mode': 'HTML',
+            'disable_web_page_preview': True,
+            'reply_markup': {'inline_keyboard': [[{'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url}]]},
+        })
+        return
+    for r in reqs:
+        name = L.esc(r.get('userName') or r.get('email', ''))
+        email = L.esc(r.get('email', ''))
+        if r.get('type') == 'user':
+            via = L.esc(r.get('userVia') or '-')
+            text = f'🔐 <b>Family VPN</b> คำขอเข้าวง (ค้างอยู่)\n👤 {name} &lt;{email}&gt;\nผ่าน: {via}\n\nกดตัดสินจากด้านล่างได้เลย:'
+        elif r.get('type') == 'internet':
+            days = r.get('days')
+            dlabel = f'{days} วัน' if days else 'ถาวร'
+            text = (f'🔔 <b>Family VPN</b> {name} &lt;{email}&gt;\n'
+                    f'🌐 ขอออกเน็ตผ่านบ้าน เครื่อง <b>{L.esc(r.get("deviceName", ""))}</b> ({dlabel})\n'
+                    f'เหตุผล: {L.esc(r.get("reason") or "-")}\n\nกดตัดสินจากด้านล่างได้เลย:')
+        else:
+            text = (f'🔔 <b>Family VPN</b> {name} &lt;{email}&gt;\n'
+                    f'🧩 ขอสิทธิ์ <b>{L.esc(r.get("serviceName", ""))}</b>\n'
+                    f'เหตุผล: {L.esc(r.get("reason") or "-")}\n\nกดตัดสินจากด้านล่างได้เลย:')
+        TG.call('sendMessage', {
+            'chat_id': OWNER,
+            'text': text,
+            'parse_mode': 'HTML',
+            'disable_web_page_preview': True,
+            'reply_markup': {'inline_keyboard': _fv_buttons(r, admin_url)},
+        })
+
+
+def _fv_edit_card(cb: dict, suffix_html: str, admin_url: str = 'https://homelab.tail285279.ts.net:10000/vpn/#admin'):
+    msg = cb.get('message') or {}
+    chat_id = msg.get('chat', {}).get('id')
+    msg_id = msg.get('message_id')
+    if not chat_id or not msg_id:
+        return
+    base = L.esc(msg.get('text') or '')
+    base = base.replace('\n\nกดตัดสินจากด้านล่างได้เลย:', '')
+    try:
+        TG.call('editMessageText', {
+            'chat_id': chat_id,
+            'message_id': msg_id,
+            'text': f'{base}\n\n{suffix_html}'[:4000],
+            'parse_mode': 'HTML',
+            'disable_web_page_preview': True,
+            'reply_markup': {'inline_keyboard': [[{'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url}]]},
+        })
+    except Exception as e:
+        L.log('fv editMessageText failed', e)
+
+
+def _fv_callback(cb: dict, kind: str, rid: str):
+    now_hm = L.now().strftime('%H:%M')
+    if kind == 'fvs':
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '⏸️ ข้ามไว้ก่อน (พิมพ์ /vpn ดูใหม่ได้)'})
+        _fv_edit_card(cb, f'⏸️ <b>ข้ามไว้ก่อน</b> · {now_hm}\n<i>(ยังค้างอยู่ในคิว · พิมพ์ /vpn หรือเปิดหน้าแอดมินมาตัดสินทีหลังได้)</i>')
+        return
+    approve = (kind == 'fva')
+    try:
+        code, res = fv_internal('POST', f'/requests/{rid}/decide', {'approve': approve})
+    except Exception as e:
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'ติดต่อ family-vpn ไม่ได้', 'show_alert': True})
+        reply(f'❌ ติดต่อ family-vpn ไม่ได้: <code>{L.esc(str(e)[:200])}</code>')
+        return
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:10000/vpn/#admin')
+    if code == 409:
+        st = res.get('status', '')
+        st_th = {'approved': 'อนุมัติแล้ว', 'denied': 'ไม่อนุมัติแล้ว', 'cancelled': 'ผู้ขอยกเลิกแล้ว'}.get(st, st or 'จัดการไปแล้ว')
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'รายการนี้{st_th}', 'show_alert': True})
+        _fv_edit_card(cb, f'ℹ️ <b>จัดการไปแล้ว:</b> {L.esc(st_th)}', admin_url)
+        return
+    if code != 200 or not res.get('ok'):
+        err = str(res.get('error', code))
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'ผิดพลาด: {err[:120]}', 'show_alert': True})
+        return
+    req = res.get('request', {})
+    who = L.esc(res.get('userName') or req.get('email', ''))
+    if approve:
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '✅ อนุมัติเรียบร้อย!'})
+        _fv_edit_card(cb, f'✅ <b>อนุมัติแล้ว</b> · {now_hm} (ทาง Telegram)\n📧 ส่งอีเมลแจ้ง {who} เรียบร้อย', admin_url)
+    else:
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '❌ ไม่อนุมัติแล้ว'})
+        _fv_edit_card(cb, f'❌ <b>ไม่อนุมัติ</b> · {now_hm} (ทาง Telegram)\n📧 ส่งอีเมลแจ้ง {who} เรียบร้อย', admin_url)
+
+
 COMMANDS = {
     'start': lambda a: reply(HELP), 'help': lambda a: reply(HELP), 'status': cmd_status, 'energy': cmd_energy,
     'ไฟ': cmd_energy, 'backup': cmd_backup, 'drill': cmd_drill, 'canary': cmd_canary, 'cam': cmd_cam,
@@ -286,6 +432,7 @@ COMMANDS = {
     'car': cmd_car, 'pay': cmd_pay, 'จ่าย': cmd_pay, 'income': lambda a: cmd_pay(a, 'in'),
     'รับ': lambda a: cmd_pay(a, 'in'), 'money': cmd_money, 'trades': cmd_trades, 'kids': cmd_kids,
     'comments': cmd_comments, 'ytauth': cmd_ytauth, 'clip': cmd_clip, 'ask': cmd_ask, 'hifz': cmd_hifz,
+    'vpn': cmd_vpn,
 }
 
 
@@ -338,8 +485,11 @@ def on_photo(msg):
 # ── callbacks ───────────────────────────────────────────────────────────────
 def on_callback(cb):
     data = cb.get('data', '')
-    TG.call('answerCallbackQuery', {'callback_query_id': cb['id']})
     kind, _, arg = data.partition(':')
+    if kind in ('fva', 'fvd', 'fvs'):
+        _fv_callback(cb, kind, arg)
+        return
+    TG.call('answerCallbackQuery', {'callback_query_id': cb['id']})
     if kind == 'haoff':
         import presence_watch
         ok = presence_watch.turn_off(arg)
@@ -429,6 +579,7 @@ def set_commands():
             ('review', 'Weekly Life Review'), ('cam', 'เหตุการณ์กล้อง'), ('camnow', 'ภาพกล้องตอนนี้'),
             ('money', 'กระแสเงินสด'), ('pay', 'จดรายจ่าย'), ('car', 'สมุดรถ'), ('trades', 'สมุดเทรด'),
             ('kids', 'สมุดฝึกเด็ก'), ('prayer', 'เวลาละหมาด'), ('hifz', 'ตรวจท่องจำ'), ('comments', 'คอมเมนต์ YouTube'),
+            ('vpn', 'คำขอเข้า Family VPN'),
             ('clip', 'สั่งทำคลิป'), ('backup', 'สถานะ backup'), ('drill', 'ทดสอบกู้ backup'), ('canary', 'ตรวจไฟล์เพี้ยน'),
             ('away', 'โหมดเฝ้าบ้าน'), ('home', 'กลับบ้าน'), ('help', 'คำสั่งทั้งหมด')]
     TG.call('setMyCommands', {'commands': [{'command': c, 'description': d} for c, d in cmds]})

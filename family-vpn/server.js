@@ -206,9 +206,10 @@ async function signIn(email, name, via, inviteCode, ip) {
         store.audit(email, 'user.signup', { via, invite: invOk ? inviteCode : null, ip });
         if (u.status === 'pending') {
             const id = store.newId('req');
-            S.requests[id] = { id, type: 'user', email, status: 'pending', createdAt: Date.now(), reason: '' };
+            const reqObj = { id, type: 'user', email, status: 'pending', createdAt: Date.now(), reason: '' };
+            S.requests[id] = reqObj;
             if (!limited('tg:signup', 20, 3600000)) {
-                telegram(`🔐 <b>Family VPN</b> มีคนขอเข้าวง\n👤 ${esc(u.name)} &lt;${esc(email)}&gt;\nผ่าน: ${esc(via)} · IP ${esc(ip)}\n👉 อนุมัติ: ${esc(link('#admin'))}`);
+                telegram(`🔐 <b>Family VPN</b> มีคนขอเข้าวง\n👤 ${esc(u.name)} &lt;${esc(email)}&gt;\nผ่าน: ${esc(via)} · IP ${esc(ip)}\n\nกดตัดสินจากด้านล่างได้เลย:`, requestButtons(reqObj));
             }
         }
     }
@@ -446,6 +447,34 @@ function notifyUser(email, subject, html) {
     if (S.users[email]) sendMail(email, subject, `${html}<p><a href="${esc(link())}">${esc(link())}</a></p>`);
 }
 
+function requestButtons(r) {
+    const approveLabel = r.type === 'user'
+        ? '✅ อนุมัติเข้าวง'
+        : r.type === 'internet'
+            ? `✅ อนุมัติ (${r.days ? `${r.days} วัน` : 'ถาวร'})`
+            : '✅ อนุมัติสิทธิ์';
+    return [
+        [
+            { text: approveLabel, callback_data: `fva:${r.id}` },
+            { text: '❌ ไม่อนุมัติ', callback_data: `fvd:${r.id}` },
+        ],
+        [
+            { text: '⏸️ ข้ามไว้ก่อน', callback_data: `fvs:${r.id}` },
+            { text: '🔗 เปิดหน้าแอดมิน', url: link('#admin') },
+        ],
+    ];
+}
+
+function isLoopbackInternal(req) {
+    const remote = req.socket.remoteAddress || '';
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) return false;
+    if (req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers['forwarded'] || req.headers['tailscale-user-login']) return false;
+    const got = String(req.headers['x-fv-internal'] || '');
+    const want = hmac('fv-tg-internal');
+    if (got.length !== want.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+}
+
 function decideRequest(r, approve, admin, body) {
     if (r.status !== 'pending') throw new HttpError(409, 'คำขอนี้ถูกตัดสินไปแล้ว');
     r.status = approve ? 'approved' : 'denied';
@@ -616,7 +645,7 @@ async function handleApi(req, res, p, u, ip) {
         S.requests[id] = r;
         store.audit(u.email, 'request.create', { id, type: r.type, deviceId: r.deviceId, serviceId: r.serviceId });
         const what = r.type === 'internet' ? `🌐 ขอออกเน็ตผ่านบ้าน เครื่อง <b>${esc(r.deviceName)}</b> (${r.days ? `${r.days} วัน` : 'ถาวร'})` : `🧩 ขอสิทธิ์ <b>${esc(r.serviceName)}</b>`;
-        telegram(`🔔 <b>Family VPN</b> ${esc(u.name)} &lt;${esc(u.email)}&gt;\n${what}\nเหตุผล: ${esc(reason || '-')}\n👉 ${esc(link('#admin'))}`);
+        telegram(`🔔 <b>Family VPN</b> ${esc(u.name)} &lt;${esc(u.email)}&gt;\n${what}\nเหตุผล: ${esc(reason || '-')}\n\nกดตัดสินจากด้านล่างได้เลย:`, requestButtons(r));
         return send(res, 200, { ok: true, request: r });
     }
 
@@ -754,6 +783,35 @@ async function handle(req, res) {
 
     try {
         if (p === '/healthz') return send(res, 200, { ok: true, firewall: fwStatus.ok, dns: !!dns.listening });
+
+        if (p.startsWith('/internal/telegram/')) {
+            if (!isLoopbackInternal(req)) throw new HttpError(403, 'forbidden');
+            if (req.method === 'GET' && p === '/internal/telegram/requests') {
+                const pending = Object.values(S.requests)
+                    .filter((r) => r.status === 'pending')
+                    .sort((a, b) => a.createdAt - b.createdAt)
+                    .map((r) => {
+                        const usr = S.users[r.email];
+                        return { ...r, userName: usr ? usr.name : r.email, userVia: usr ? (usr.via || '') : '' };
+                    });
+                return send(res, 200, { ok: true, requests: pending, adminUrl: link('#admin') });
+            }
+            const dm = p.match(/^\/internal\/telegram\/requests\/([\w]+)\/decide$/);
+            if (req.method === 'POST' && dm) {
+                const r = S.requests[dm[1]];
+                if (!r) throw new HttpError(404, 'ไม่พบคำขอ');
+                if (r.status !== 'pending') {
+                    return send(res, 409, { ok: false, error: 'คำขอนี้ถูกตัดสินไปแล้ว', status: r.status, decidedBy: r.decidedBy || '', decidedAt: r.decidedAt || 0 });
+                }
+                const body = await readBody(req);
+                const adminEmail = cfg.adminEmails[0] || 'telegram-admin';
+                decideRequest(r, !!body.approve, { email: adminEmail }, { note: body.note || '', days: body.days });
+                await reconcile('request.decide.telegram');
+                const usr = S.users[r.email];
+                return send(res, 200, { ok: true, request: r, userName: usr ? usr.name : r.email, adminUrl: link('#admin') });
+            }
+            throw new HttpError(404, 'not found');
+        }
 
         if (p === '/' || p === '/index.html') {
             res.writeHead(200, {

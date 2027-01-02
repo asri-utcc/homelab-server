@@ -3,8 +3,11 @@
 Twenty features on top of the existing lab. All Python stdlib (plus PIL), with state in
 `~/.gemini/life-os/` (`life-os.db`, `brain.db`, JSON reports) and outputs in
 `~/.gemini/outputs/life-os/`. Heavy work goes to Agent Hub workers: STT through
-`stt-offload`, ffmpeg mixing through `agent-ctl run`. Cloud calls use Gemini flash-lite or
-embeddings and load no local model.
+`stt-offload`, ffmpeg mixing through `agent-ctl run`, face models through `agent-ctl run`.
+Text/vision AI calls (`L.gemini_text`) go through the homelab AI Gateway (`127.0.0.1:8097`, key
+`life-os` in `~/.gemini/life-os/.gateway.env`, no paid models) on subscription quota:
+vision → gemini-web-hydrogen → gemini-web-acc2-hydrogen → claude-haiku; text → gemini-hydrogen first.
+The pay-per-use Gemini API key is only used for brain embeddings, or as a fallback when `LIFEOS_ALLOW_PAID=1`.
 
 | # | Feature | File | Runs |
 |---|---|---|---|
@@ -12,7 +15,8 @@ embeddings and load no local model.
 | 2 | Weekly Life Review PDF, plus a วาฮิด phone summary | `weekly_review.py` | Sun 20:00 |
 | 3 | One-brain semantic search (Obsidian, memories, calls, photo OCR, PhD) | `semantic_search.py` | index hourly :45 |
 | 4 | Presence: leave/arrive cards, Away Mode, one-tap switch-off (whitelist) | `presence_watch.py` | inside the bot, every 60 s |
-| 5 | AI cameras — live Xiaomi P2P frames (diff → Gemini vision, event log, night/parcel/suspicious alerts) | `camera_watch.py`, `xiaomi_cam.py` | PM2 `lifeos-camwatch` + `go2rtc` |
+| 5 | AI cameras — live Xiaomi P2P frames (diff → Gateway vision, event log, night/parcel/suspicious alerts) | `camera_watch.py`, `xiaomi_cam.py` | PM2 `lifeos-camwatch` + `go2rtc` |
+| 5b | Known people: face scan on a worker (SCRFD + ArcFace) → clusters → /who names profiles, /enroll photo, /seen | `people.py`, `face/face_job.py` | scan hourly :17 + /faces |
 | 6 | Monthly restore drill (real extract + sqlite integrity + pg_restore) | `restore_drill.py` | 2nd of month 04:50 |
 | 7 | Integrity canary (dpkg -V, page-cache vs O_DIRECT, kernel errors) | `integrity_canary.py` | daily 04:20 |
 | 8 | omsin DB secrets moved to `omsin/.env` (600), HA token 640 | — | — |
@@ -47,4 +51,10 @@ Safety notes
 - Alert rules assume the family is home all day: no alert for people in daytime or just because the owner is away;
   alert on people outside 22:00–05:00, parcels 07:00–21:00 (gate), Gemini `suspicious` at any time; nothing within 15 min
   of the owner arriving home. Tune in `~/.gemini/life-os/cameras.json` → `camera_rules`.
+- Faces (`people.py`): models never run on homelab; exit 3 (no worker) just skips the scan. Quality gate before
+  matching/clustering: face ≥ 24 px, det ≥ 0.5, frontal ≥ 0.35 (0.5 = 3/4 view), sharpness ≥ 20. Match a profile at
+  cosine ≥ 0.45, join an unnamed cluster at ≥ 0.42; cluster numbers are stable (kv `face_cluster_seq`). Unnamed faces
+  are purged after 30 days; `/forget` deletes a profile with all its faces (PDPA). Only ร้าน/C301 (father's house) give
+  usable faces; own-house cams are wide angle. Profile fields (places, hours, alert never|unusual|always) are stored
+  but not yet used by camwatch alerts.
 - PDFs come from `lab-browser pdf`, which only accepts http(s), so `L.html_to_pdf` serves the folder on a throwaway loopback port.

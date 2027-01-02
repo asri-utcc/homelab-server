@@ -30,12 +30,14 @@ INBOX.mkdir(exist_ok=True)
 HELP = """🤖 <b>Homelab Life OS</b> — สั่งได้เลย
 <b>ระบบ</b>  /status · /backup · /drill · /canary
 <b>บ้าน</b>  /energy · /cam [ชม.] [คำค้น] · /camnow · /away · /home
+<b>คน</b>  /faces · /who 3 ชื่อ [กลุ่ม] [เป็นอะไร] · /merge 3 7 · /junk 5 · /people · /person ชื่อ [ที่=ร้าน เวลา=8-18 แจ้ง=ผิดปกติ] · /seen [ชื่อ] · /forget ชื่อ
 <b>ชีวิต</b>  /review · /prayer · /car … · /pay 120 ข้าว · /income 500 ขายของ · /money
 <b>งาน</b>  /trades [วัน] · /kids · /comments · /clip tech|health|history|islamic|tazkiyah · /vpn · /vpnlist · /vpnwol · /vpnlogin
 <b>สมอง</b>  /ask คำถาม (หรือพิมพ์ถามมาเฉยๆ)
 <b>ท่องจำ</b>  /hifz 1:1-7 แล้วส่งเสียงอ่าน
 🎙️ ส่งข้อความเสียง → โน้ต Obsidian + Keep
-🧾 ส่งรูปสลิป → ลงบัญชี (กดยืนยันก่อน)"""
+🧾 ส่งรูปสลิป → ลงบัญชี (กดยืนยันก่อน)
+🙂 ส่งรูปหน้าตรง + แคปชัน <code>/enroll ชื่อ [กลุ่ม]</code> → ลงทะเบียนหน้า"""
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -716,6 +718,81 @@ def _fv_wol_callback(cb: dict, target_id: str):
     reply(f"⚡ ส่ง Magic Packet ปลุก <b>{L.esc(res.get('name', ''))}</b> (<code>{L.esc(res.get('mac', ''))}</code> → {L.esc(res.get('target', ''))}:{res.get('port', 9)}) เรียบร้อย!")
 
 
+# ── people / faces ──────────────────────────────────────────────────────────
+def cmd_faces(args):
+    def job():
+        import people
+        if not (args and args[0] == 'noscan'):
+            reply('🔍 สแกนหน้าใหม่บนเครื่องลูกข่าย…')
+            st = people.scan()
+            if st['events']:
+                reply(f"เจอ {st['faces']} หน้า (ชัดพอ {st['good']}) · จับคู่คนที่รู้จัก {st['matched']} · กลุ่มใหม่ {st['new_clusters']}")
+        cls = people.clusters()
+        f = people.sheet(cls)
+        if f:
+            TG.send_file(f, caption='❓ หน้าที่รอตั้งชื่อ', method='sendPhoto', field='photo', chat_id=OWNER)
+        reply(people.cluster_text(cls))
+    bg(job, label='faces')
+
+
+def cmd_who(args):
+    import people
+    if len(args) < 2 or not args[0].lstrip('#').isdigit():
+        reply('ใช้แบบนี้: <code>/who 3 ชื่อ [ครอบครัว|ญาติ|ลูกจ้าง|เพื่อน] [เป็นอะไร]</code>')
+        return
+    grp = args[2] if len(args) > 2 and args[2] in people.GROUP_ALIASES else None
+    rel = ' '.join(args[3:] if grp else args[2:]) or None
+    reply(people.name_cluster(int(args[0].lstrip('#')), args[1], grp, rel))
+
+
+def cmd_merge(args):
+    import people
+    if len(args) != 2 or not all(a.lstrip('#').isdigit() for a in args):
+        reply('ใช้แบบนี้: <code>/merge 3 7</code> (รวม #7 เข้า #3)')
+        return
+    reply(people.merge(int(args[0].lstrip('#')), int(args[1].lstrip('#'))))
+
+
+def cmd_junk(args):
+    import people
+    if not args or not args[0].lstrip('#').isdigit():
+        reply('ใช้แบบนี้: <code>/junk 5</code>')
+        return
+    reply(people.junk(int(args[0].lstrip('#'))))
+
+
+def cmd_people(_):
+    import people
+    reply(people.list_people())
+
+
+def cmd_person(args):
+    import people
+    if not args:
+        reply('ใช้แบบนี้: <code>/person ชื่อ</code> หรือ <code>/person ชื่อ ที่=ร้าน เวลา=8-18 แจ้ง=ผิดปกติ|ไม่แจ้ง|ทุกครั้ง ยินยอม=ใช่</code>')
+        return
+    kv = dict(a.split('=', 1) for a in args[1:] if '=' in a)
+    reply(people.set_fields(args[0], kv) if kv else people.show(args[0]))
+
+
+def cmd_seen(args):
+    import people
+    hours = 48.0
+    if args and re.fullmatch(r'\d+(\.\d+)?', args[-1]):
+        hours, args = float(args[-1]), args[:-1]
+    reply(people.seen(args[0] if args else None, hours))
+
+
+def cmd_forget(args):
+    import people
+    r = people.get_person(people.db(), args[0]) if args else None
+    if not r:
+        reply('ใช้แบบนี้: <code>/forget ชื่อ</code> (ลบโปรไฟล์และข้อมูลใบหน้าทั้งหมดของคนนั้น)')
+        return
+    reply(f"ลบโปรไฟล์ <b>{L.esc(r['name'])}</b> และข้อมูลใบหน้าทั้งหมด? ย้อนกลับไม่ได้",
+          [[('🧹 ลบเลย', f"pforget:{r['id']}"), ('ยกเลิก', 'pforget:0')]])
+
+
 COMMANDS = {
     'start': lambda a: reply(HELP), 'help': lambda a: reply(HELP), 'status': cmd_status, 'energy': cmd_energy,
     'ไฟ': cmd_energy, 'backup': cmd_backup, 'drill': cmd_drill, 'canary': cmd_canary, 'cam': cmd_cam,
@@ -724,6 +801,8 @@ COMMANDS = {
     'รับ': lambda a: cmd_pay(a, 'in'), 'money': cmd_money, 'trades': cmd_trades, 'kids': cmd_kids,
     'comments': cmd_comments, 'ytauth': cmd_ytauth, 'clip': cmd_clip, 'ask': cmd_ask, 'hifz': cmd_hifz,
     'vpn': cmd_vpn, 'vpnlist': cmd_vpnlist, 'vpnstatus': cmd_vpnstatus, 'vpnlogin': cmd_vpnlogin, 'vpnwol': cmd_vpnwol,
+    'faces': cmd_faces, 'who': cmd_who, 'merge': cmd_merge, 'junk': cmd_junk, 'people': cmd_people,
+    'person': cmd_person, 'seen': cmd_seen, 'forget': cmd_forget,
 }
 
 
@@ -752,6 +831,19 @@ def on_voice(msg):
 def on_photo(msg):
     ph = msg['photo'][-1]
     f = download(ph['file_id'], '.jpg')
+    cap = (msg.get('caption') or '').split()
+    if cap and cap[0].split('@')[0].lower() == '/enroll':
+        if len(cap) < 2:
+            reply('ใส่ชื่อด้วย: แคปชัน <code>/enroll ชื่อ [กลุ่ม] [เป็นอะไร]</code>')
+            return
+        def enroll_job():
+            import people
+            grp = cap[2] if len(cap) > 2 and cap[2] in people.GROUP_ALIASES else None
+            rel = ' '.join(cap[3:] if grp else cap[2:]) or None
+            reply('🙂 กำลังอ่านหน้าบนเครื่องลูกข่าย…')
+            reply(people.enroll(cap[1], f, grp, rel))
+        bg(enroll_job, label='enroll')
+        return
     def job():
         import ledger
         d = ledger.slip_vision(str(f))
@@ -828,6 +920,13 @@ def on_callback(cb):
         import yt_comments
         yt_comments.dismiss(arg)
         reply('🗑️ ข้ามคอมเมนต์นี้')
+    elif kind == 'pforget':
+        if arg != '0':
+            import people
+            r = people.db().execute('SELECT name FROM people WHERE id=?', (int(arg),)).fetchone()
+            reply(people.forget(r['name']) if r else 'ลบไปแล้ว')
+        else:
+            reply('ยกเลิก')
     elif kind == 'clip' and arg in CLIP_SLOTS:
         run_clip(arg)
 
@@ -892,7 +991,7 @@ def set_commands():
             ('vpnwol', 'ปลุกคอมผ่าน Wake-on-LAN'),
             ('vpnlogin', 'ลิงก์เข้าหน้าแอดมิน VPN ด่วน (3 นาที)'),
             ('clip', 'สั่งทำคลิป'), ('backup', 'สถานะ backup'), ('drill', 'ทดสอบกู้ backup'), ('canary', 'ตรวจไฟล์เพี้ยน'),
-            ('away', 'โหมดเฝ้าบ้าน'), ('home', 'กลับบ้าน'), ('help', 'คำสั่งทั้งหมด')]
+            ('faces', 'หน้าที่รอตั้งชื่อ'), ('people', 'คนที่รู้จัก'), ('seen', 'เห็นใครบ้าง'), ('away', 'โหมดเฝ้าบ้าน'), ('home', 'กลับบ้าน'), ('help', 'คำสั่งทั้งหมด')]
     TG.call('setMyCommands', {'commands': [{'command': c, 'description': d} for c, d in cmds]})
 
 

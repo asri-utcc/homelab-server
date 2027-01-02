@@ -3,7 +3,7 @@
 
 Loop (PM2 `lifeos-camwatch`): every INTERVAL s grab a small frame per camera, compare with the
 previous one (tiny grayscale diff, timestamp watermark masked) → only frames that changed go to
-Gemini flash-lite vision (cloud, no local model), using a full-res frame. Each event is stored
+AI Gateway vision (Gemini Web Hydrogen → Claude Haiku, subscription quota, no local model), using a full-res frame. Each event is stored
 (description, people/vehicles/packages/animals) in life-os.db + the JPEG.
 
 Camera sources (cameras.json → "cameras"):

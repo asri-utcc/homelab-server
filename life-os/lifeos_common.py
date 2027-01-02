@@ -229,7 +229,7 @@ def ha_states() -> list[dict]:
     return ha_api('/api/states')
 
 
-# ── Gemini (cheap cloud calls only: flash-lite text/vision, embeddings) ─────
+# ── AI calls: text/vision via AI Gateway (subscription); embeddings via Gemini API ─────
 def gemini_key() -> str:
     for f, pat in ((HOME / 'projects/.tts.env', r'^(?:GEMINI_TTS_API_KEY|GEMINI_API_KEY)=["\']?([^"\'\s#]+)'),
                    (GEMINI_DIR / '.env', r'^GEMINI_API_KEY=["\']?([^"\'\s#]+)')):
@@ -246,7 +246,79 @@ GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta'
 TEXT_MODELS = ['gemini-2.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash']
 
 
+# Text/vision goes through the homelab AI Gateway (subscription quota: Gemini Web / Antigravity / Claude Pro)
+# so it costs nothing extra. The pay-per-use Gemini API key is only a fallback when LIFEOS_ALLOW_PAID=1.
+GATEWAY_URL = os.environ.get('LIFEOS_GATEWAY_URL', 'http://127.0.0.1:8097/v1/chat/completions')
+GATEWAY_ENV = STATE_DIR / '.gateway.env'
+VISION_MODELS = ['gemini-web-hydrogen', 'gemini-web-acc2-hydrogen', 'claude-haiku']
+GATEWAY_TEXT_MODELS = ['gemini-hydrogen', 'gemini-web-hydrogen', 'claude-haiku']
+
+
+def gateway_key() -> str:
+    try:
+        m = re.search(r'^LIFEOS_GATEWAY_KEY=(\S+)', GATEWAY_ENV.read_text(), re.M)
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    return os.environ.get('LIFEOS_GATEWAY_KEY', '')
+
+
+def _json_only(raw: str) -> str:
+    """Gateway models have no JSON mode — strip fences/prose so callers can json.loads()."""
+    t = raw.strip()
+    t = re.sub(r'^```(?:json)?\s*|\s*```$', '', t).strip()
+    if t[:1] in '{[':
+        return t
+    m = re.search(r'(\{.*\}|\[.*\])', t, re.S)
+    return m.group(1) if m else t
+
+
+def _gateway_text(prompt: str, parts: list, json_mode: bool, timeout: int) -> str:
+    key = gateway_key()
+    if not key:
+        raise RuntimeError('no LIFEOS_GATEWAY_KEY')
+    content: list = []
+    for p in parts:
+        if 'inline_data' in p:
+            d = p['inline_data']
+            content.append({'type': 'image_url', 'image_url': {'url': f"data:{d['mime_type']};base64,{d['data']}"}})
+        elif 'text' in p:
+            content.append({'type': 'text', 'text': p['text']})
+    images = any(c['type'] == 'image_url' for c in content)
+    text = prompt + ('\n\nตอบเป็น JSON ล้วนเท่านั้น ไม่มีคำอธิบาย ไม่มี ``` ' if json_mode else '')
+    content.insert(0, {'type': 'text', 'text': text})
+    last = None
+    for model in (VISION_MODELS if images else GATEWAY_TEXT_MODELS):
+        body = {'model': model, 'messages': [{'role': 'user', 'content': content if images else text}]}
+        try:
+            req = urllib.request.Request(GATEWAY_URL, data=json.dumps(body).encode(),
+                                         headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {key}'})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                d = json.loads(r.read())
+            out = d['choices'][0]['message']['content'] or ''
+            if isinstance(out, list):
+                out = ''.join(c.get('text', '') for c in out if isinstance(c, dict))
+            if not out.strip():
+                raise RuntimeError('empty reply')
+            if json_mode:
+                out = _json_only(out)
+                json.loads(out)  # unparseable → try the next model
+            return out
+        except urllib.error.HTTPError as e:
+            last = f'{model} HTTP {e.code} {e.read()[:200]!r}'
+        except Exception as e:
+            last = f'{model} {e}'
+    raise RuntimeError(f'gateway failed: {last}')
+
+
 def gemini_text(prompt: str, parts: list | None = None, json_mode: bool = False, timeout: int = 90) -> str:
+    try:
+        return _gateway_text(prompt, parts or [], json_mode, timeout)
+    except Exception as e:
+        if os.environ.get('LIFEOS_ALLOW_PAID') != '1':
+            raise
+        log('gateway failed, paid Gemini API fallback:', e)
     key = gemini_key()
     if not key:
         raise RuntimeError('no GEMINI_API_KEY')

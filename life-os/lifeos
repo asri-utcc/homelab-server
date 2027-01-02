@@ -14,6 +14,7 @@ case "$1" in
   kids)     shift; exec python3 "$D/bs_mistakes.py" "$@" ;;
   voice)    shift; exec python3 "$D/voice_note.py" "$@" ;;
   cam)      shift; exec python3 "$D/camera_watch.py" "$@" ;;
+  people)   shift; exec python3 "$D/people.py" "$@" ;;
   presence) shift; exec python3 "$D/presence_watch.py" "$@" ;;
   comments) shift; exec python3 "$D/yt_comments.py" "$@" ;;
   podcast)  shift; exec python3 "$D/podcast_feed.py" "$@" ;;
@@ -21,5 +22,5 @@ case "$1" in
   dub)      shift; exec python3 "$D/dub.py" "$@" ;;
   thumbs)   shift; exec python3 "$D/thumb_ab.py" "$@" ;;
   hifz)     shift; exec python3 "$D/hifz_coach.py" "$@" ;;
-  *) echo "usage: lifeos {drill|canary|energy|prayer|ledger|car|brain|ask|trades|kids|voice|cam|presence|comments|podcast|review|dub|thumbs|hifz} ..."; exit 2 ;;
+  *) echo "usage: lifeos {drill|canary|energy|prayer|ledger|car|brain|ask|trades|kids|voice|cam|people|presence|comments|podcast|review|dub|thumbs|hifz} ..."; exit 2 ;;
 esac

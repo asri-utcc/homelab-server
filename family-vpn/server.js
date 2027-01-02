@@ -80,6 +80,8 @@ const store = new Store(path.join(CONF_DIR, 'state.json'));
 const wg = new WgEasy({ envFile: cfg.labEnvFile });
 const S = store.data;
 const INDEX_HTML = path.join(__dirname, 'public', 'index.html');
+const GUIDE_HTML = path.join(__dirname, 'public', 'guide.html');
+const GUIDE_ASSETS_DIR = path.join(__dirname, 'public', 'guide');
 
 let fwStatus = { ok: null, at: 0, error: '' };
 let lastStats = {};
@@ -762,6 +764,38 @@ async function handle(req, res) {
                 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
             });
             return fs.createReadStream(INDEX_HTML).pipe(res);
+        }
+
+        if (p === '/admin/guide' || p === '/admin/guide/') {
+            if (!isAdmin(u)) {
+                const msg = !u
+                    ? 'กรุณาเข้าสู่ระบบด้วยบัญชีแอดมินก่อนเปิดคู่มือนี้'
+                    : 'หน้านี้สำหรับแอดมินเท่านั้น';
+                const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ต้องเข้าสู่ระบบแอดมิน · Family VPN</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1117;color:#e6edf3;font:15px/1.6 "Noto Sans Thai",system-ui,sans-serif;padding:20px}.box{max-width:440px;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:24px;text-align:center}a{display:inline-block;margin-top:14px;background:#2f81f7;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:10px}p{color:#8b949e}</style></head><body><div class="box"><h2>🔐 คู่มือแอดมิน Family VPN</h2><p>${esc(msg)}</p><a href="${cfg.basePath}/#admin">ไปหน้าเข้าสู่ระบบแอดมิน</a></div></body></html>`;
+                res.writeHead(u ? 403 : 401, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' });
+                return res.end(html);
+            }
+            res.writeHead(200, {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'no-store',
+                'X-Frame-Options': 'DENY',
+                'Referrer-Policy': 'same-origin',
+                'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'",
+            });
+            return fs.createReadStream(GUIDE_HTML).pipe(res);
+        }
+
+        const assetMatch = p.match(/^\/admin\/guide-assets\/([a-z0-9_-]+\.png)$/i);
+        if (assetMatch) {
+            if (!isAdmin(u)) throw new HttpError(u ? 403 : 401, 'เฉพาะแอดมิน');
+            const full = path.join(GUIDE_ASSETS_DIR, assetMatch[1]);
+            if (!full.startsWith(GUIDE_ASSETS_DIR + path.sep) || !fs.existsSync(full)) throw new HttpError(404, 'not found');
+            res.writeHead(200, {
+                'Content-Type': 'image/png',
+                'Cache-Control': 'private, max-age=300',
+                'X-Content-Type-Options': 'nosniff',
+            });
+            return fs.createReadStream(full).pipe(res);
         }
 
         if (p === '/auth/google/start') {

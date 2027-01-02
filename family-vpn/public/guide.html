@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>คู่มือแอดมิน · Family VPN</title>
+<style>
+:root{
+  --bg:#0d1117;
+  --surface:#161b22;
+  --surface2:#1c232d;
+  --line:#30363d;
+  --fg:#e6edf3;
+  --mut:#8b949e;
+  --acc:#2f81f7;
+  --pin:#ff6b35;
+  --ok:#3fb950;
+  --warn:#d29922;
+  --bad:#f85149;
+  --pur:#a371f7;
+  --r:14px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 "Noto Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:#79c0ff;text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:var(--mono);font-size:13px;background:#21262d;padding:1px 6px;border-radius:6px;color:#e6edf3;border:1px solid #30363d}
+kbd{font-family:var(--mono);font-size:12px;background:#0d1117;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 6px}
+
+/* Header */
+header{
+  position:sticky;top:0;z-index:20;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:12px 16px;border-bottom:1px solid var(--line);
+  background:rgba(13,17,23,.94);backdrop-filter:blur(10px);
+}
+header .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;margin-right:auto}
+.hbtn{
+  display:inline-flex;align-items:center;gap:6px;
+  background:#21262d;border:1px solid var(--line);color:var(--fg);
+  border-radius:10px;padding:7px 12px;font:inherit;font-size:13.5px;font-weight:600;
+  cursor:pointer;text-decoration:none;white-space:nowrap;
+}
+.hbtn:hover{background:#2d333b;text-decoration:none}
+.hbtn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.hbtn.pri:hover{background:#388bfd}
+#searchBox{
+  background:#0d1117;border:1px solid var(--line);color:var(--fg);
+  border-radius:10px;padding:7px 12px;font:inherit;font-size:13.5px;width:240px;max-width:100%;
+}
+#searchBox:focus{outline:2px solid var(--acc);outline-offset:1px}
+#tocToggle{display:none}
+
+/* Layout */
+.shell{max-width:1340px;margin:0 auto;display:grid;grid-template-columns:264px minmax(0,1fr);gap:24px;padding:22px 18px 80px}
+aside.toc{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 96px);overflow:auto;padding-right:6px}
+.toc-group{margin-bottom:18px}
+.toc-title{font-size:12px;font-weight:700;color:var(--mut);padding:4px 10px;margin-bottom:4px}
+aside.toc a{
+  display:block;padding:6px 10px;border-radius:8px;color:#c9d1d9;font-size:13.5px;line-height:1.35;
+  border-left:2px solid transparent;
+}
+aside.toc a:hover{background:#161b22;text-decoration:none;color:#fff}
+aside.toc a.active{background:#132035;color:#79c0ff;border-left-color:var(--acc);font-weight:600}
+
+main{min-width:0}
+.hero{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  padding:22px 24px;margin-bottom:20px;
+}
+.hero h1{margin:0 0 8px;font-size:24px;line-height:1.3}
+.hero p{margin:0 0 14px;color:#c9d1d9;max-width:74ch}
+.quick-stats{display:flex;flex-wrap:wrap;gap:8px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12.5px;border:1px solid var(--line);background:#0d1117;color:#c9d1d9}
+.pill.ok{border-color:#238636;color:var(--ok)}
+.pill.blue{border-color:#1f6feb;color:#79c0ff}
+.pill.org{border-color:#9e4a27;color:#ffa657}
+
+/* Sections */
+section{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  padding:22px 24px;margin-bottom:20px;
+}
+section.hidden-by-search{display:none!important}
+section h2{margin:0 0 6px;font-size:20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+section .lead{margin:0 0 16px;color:var(--mut);font-size:14px;max-width:76ch}
+section h3{margin:18px 0 8px;font-size:15.5px;color:#e6edf3}
+p{max-width:76ch;margin:0 0 10px}
+ul,ol{padding-left:22px;margin:6px 0 12px;max-width:76ch}
+li{margin-bottom:6px}
+
+/* Screenshot Figure */
+figure.shot{
+  margin:14px 0 18px;background:#0a0e14;border:1px solid var(--line);
+  border-radius:12px;overflow:hidden;
+}
+figure.shot img{
+  display:block;width:100%;height:auto;cursor:zoom-in;transition:opacity .15s ease;
+}
+figure.shot img:hover{opacity:.94}
+figure.shot figcaption{
+  padding:10px 14px;border-top:1px solid var(--line);background:#12171f;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  font-size:13px;color:var(--mut);
+}
+figure.shot figcaption span.hint{color:#79c0ff;font-size:12px}
+
+/* Pointer legend */
+.legend-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin:12px 0 6px;
+}
+.lg-item{
+  display:flex;gap:10px;align-items:flex-start;
+  background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13.5px;
+}
+.num{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:24px;height:24px;border-radius:999px;font-weight:800;font-size:12.5px;color:#fff;
+  background:var(--pin);flex-shrink:0;margin-top:1px;
+}
+.num.g{background:var(--ok)}.num.b{background:var(--acc)}.num.y{background:var(--warn)}.num.r{background:var(--bad)}.num.p{background:var(--pur)}
+
+/* Callout alerts */
+.callout{
+  border-left:4px solid var(--acc);background:#111a26;
+  border-radius:0 10px 10px 0;padding:12px 14px;margin:12px 0;font-size:14px;max-width:78ch;
+}
+.callout.warn{border-left-color:var(--warn);background:#211c11}
+.callout.bad{border-left-color:var(--bad);background:#241416}
+.callout.ok{border-left-color:var(--ok);background:#112017}
+.callout b{display:inline}
+
+/* Code / Template Copy Blocks */
+.codeblock{
+  position:relative;background:#0a0e14;border:1px solid var(--line);border-radius:12px;
+  margin:10px 0 14px;overflow:hidden;
+}
+.codeblock .bar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 12px;border-bottom:1px solid var(--line);background:#12171f;
+  font-size:12.5px;color:var(--mut);
+}
+.codeblock pre{
+  margin:0;padding:12px 14px;overflow-x:auto;font-family:var(--mono);font-size:13px;line-height:1.55;color:#e6edf3;
+  white-space:pre-wrap;word-break:break-word;
+}
+.codeblock.msg pre{font-family:"Noto Sans Thai",system-ui,sans-serif;font-size:14px}
+.copy-btn{
+  background:#21262d;border:1px solid var(--line);color:var(--fg);
+  border-radius:8px;padding:4px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;
+}
+.copy-btn:hover{background:#2d333b}
+.copy-btn.done{background:#238636;border-color:#238636;color:#fff}
+
+/* Tables */
+.scroll{overflow-x:auto;margin:10px 0}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600;background:#12171f}
+
+/* Troubleshooting Accordions */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.chip{
+  background:#0d1117;border:1px solid var(--line);color:#c9d1d9;border-radius:999px;
+  padding:5px 12px;font:inherit;font-size:12.5px;cursor:pointer;text-decoration:none;
+}
+.chip:hover{border-color:var(--acc);color:#fff;text-decoration:none}
+details.ts{
+  background:#0d1117;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden;
+}
+details.ts[open]{border-color:#444c56}
+details.ts summary{
+  list-style:none;cursor:pointer;padding:13px 16px;font-weight:600;font-size:14.5px;
+  display:flex;align-items:center;gap:10px;
+}
+details.ts summary::-webkit-details-marker{display:none}
+details.ts summary::after{content:"▸";margin-left:auto;color:var(--mut);transition:transform .15s}
+details.ts[open] summary::after{transform:rotate(90deg);color:var(--acc)}
+details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px}
+.sev{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;flex-shrink:0}
+.sev.high{background:#3a1619;color:#ff7b72;border:1px solid #da3633}
+.sev.mid{background:#332611;color:#e3b341;border:1px solid #9e6a03}
+.sev.low{background:#122a1b;color:#56d364;border:1px solid #238636}
+
+/* Two-col mobile preview */
+.split-mobile{display:grid;grid-template-columns:340px minmax(0,1fr);gap:20px;align-items:start}
+
+/* Lightbox */
+#lightbox{
+  position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.9);
+  display:none;align-items:center;justify-content:center;padding:16px;
+}
+#lightbox.on{display:flex}
+#lightbox img{max-width:96vw;max-height:92vh;border-radius:10px;border:1px solid #30363d;box-shadow:0 16px 60px rgba(0,0,0,.8)}
+#lightbox .close{
+  position:fixed;top:16px;right:18px;background:#21262d;border:1px solid #444c56;color:#fff;
+  border-radius:999px;width:40px;height:40px;font-size:20px;cursor:pointer;
+}
+#noResult{display:none;text-align:center;padding:30px;color:var(--mut)}
+
+/* Responsive */
+@media (max-width:920px){
+  .shell{grid-template-columns:1fr;padding:14px 12px 70px}
+  #tocToggle{display:inline-flex}
+  aside.toc{
+    position:fixed;left:0;top:56px;bottom:0;width:280px;max-height:none;z-index:19;
+    background:#0d1117;border-right:1px solid var(--line);padding:16px 12px;
+    transform:translateX(-105%);transition:transform .2s ease;box-shadow:12px 0 36px rgba(0,0,0,.6);
+  }
+  aside.toc.open{transform:translateX(0)}
+  .split-mobile{grid-template-columns:1fr}
+  section,.hero{padding:16px}
+  #searchBox{width:100%;order:10}
+}
+
+/* Print */
+@media print{
+  header,aside.toc,#lightbox,.copy-btn,.chips,figure.shot figcaption .hint{display:none!important}
+  body{background:#fff;color:#111}
+  .shell{display:block;padding:0}
+  section,.hero,figure.shot,details.ts{background:#fff;border-color:#ccc;color:#111;break-inside:avoid}
+  details.ts > *:not(summary){display:block!important}
+  code{background:#eee;color:#111;border-color:#ccc}
+  .lg-item,.codeblock{background:#f6f8fa;border-color:#ccc;color:#111}
+  .codeblock pre{color:#111}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <button id="tocToggle" class="hbtn" type="button">☰ สารบัญ</button>
+  <div class="brand">📘 คู่มือแอดมิน Family VPN</div>
+  <input id="searchBox" type="search" placeholder="ค้นหา เช่น DNS, OTP, 4G, 8123…">
+  <a class="hbtn pri" href="../#admin">← กลับหน้าแอดมิน</a>
+  <button class="hbtn" id="printBtn" type="button">🖨️ พิมพ์/PDF</button>
+</header>
+
+<div class="shell">
+  <aside class="toc" id="toc">
+    <div class="toc-group">
+      <div class="toc-title">ภาพรวม</div>
+      <a href="#sec-overview">แผนผังการทำงานของระบบ</a>
+      <a href="#sec-urls">ลิงก์และพอร์ตสำคัญ</a>
+    </div>
+    <div class="toc-group">
+      <div class="toc-title">เริ่มต้นใช้งาน</div>
+      <a href="#sec-login">เข้าสู่ระบบด้วยอีเมล OTP</a>
+      <a href="#sec-quickstart">ทดสอบกับมือถือตัวเอง (และสอนญาติ)</a>
+      <a href="#sec-req-inet">วิธีขอออกเน็ตผ่านบ้าน</a>
+    </div>
+    <div class="toc-group">
+      <div class="toc-title">งานประจำวันแอดมิน</div>
+      <a href="#sec-approvals">สถานะระบบ & คิวรออนุมัติ</a>
+      <a href="#sec-users">จัดการสมาชิก & เปิดพอร์ตเพิ่ม</a>
+      <a href="#sec-devices">จัดการเครื่อง โปรไฟล์ & ออกเน็ต</a>
+      <a href="#sec-invites">สร้างและยกเลิกลิงก์เชิญ</a>
+      <a href="#sec-legacy">Peer เดิม (นอกระบบ family)</a>
+      <a href="#sec-audit">การอ่าน Audit log</a>
+      <a href="#sec-mobile">ใช้งานแอดมินผ่านมือถือ</a>
+    </div>
+    <div class="toc-group">
+      <div class="toc-title">ตั้งค่าเพิ่มเติม</div>
+      <a href="#sec-google">เปิดปุ่ม Login ด้วย Google</a>
+      <a href="#sec-iot">เพิ่มอุปกรณ์ IoT / ESP32</a>
+    </div>
+    <div class="toc-group">
+      <div class="toc-title">กู้ชีพเวลาติดขัด</div>
+      <a href="#sec-troubleshoot">แก้ปัญหาตามอาการ (10 เคส)</a>
+      <a href="#sec-templates">ข้อความก๊อปส่งให้ญาติ</a>
+      <a href="#sec-cli">รวมคำสั่งตรวจระบบบน homelab</a>
+    </div>
+  </aside>
+
+  <main id="content">
+    <div class="hero">
+      <h1>คู่มือแอดมิน · Family VPN (บ้านเรา)</h1>
+      <p>รวมทุกขั้นตอนการใช้งานพร้อมภาพแคปหน้าจอจริงและพอยเตอร์ชี้ตรงจุด ไว้เปิดดูเวลาลืมขั้นตอน ชวนญาติเข้าวง หรือแก้ปัญหาเฉพาะหน้าตอน VPN ติดขัด กดที่รูปภาพเพื่อซูมเต็มจอได้ทุกภาพ</p>
+      <div class="quick-stats">
+        <span class="pill ok">✅ พอร์ต WireGuard: UDP 51820</span>
+        <span class="pill blue">🌐 พอร์ทัลนอกบ้าน: Funnel :10000/vpn/</span>
+        <span class="pill org">🧱 บังคับสิทธิ์ฝั่ง Server (iptables)</span>
+        <span class="pill">🔄 Auto-sync ทุก 30 วิ</span>
+      </div>
+    </div>
+
+    <div id="noResult">ไม่พบหัวข้อที่ตรงกับคำค้นหา ลองพิมพ์คำอื่น เช่น <code>DNS</code>, <code>QR</code>, <code>OTP</code>, <code>4G</code></div>
+
+    <!-- ═══ OVERVIEW ═══ -->
+    <section id="sec-overview" data-keywords="โครงสร้าง แผนผัง architecture control plane data plane firewall dns vip split tunnel exit node">
+      <h2>🗺️ แผนผังการทำงานของระบบ</h2>
+      <p class="lead">เข้าใจภาพใหญ่ใน 10 วินาที เวลาเกิดปัญหาจะได้รู้ทันทีว่าต้องไปไล่เช็กที่จุดไหน</p>
+      <figure class="shot">
+        <img src="guide-assets/09-architecture-flow.png" alt="แผนผังการทำงานจริงของ Family VPN">
+        <figcaption><span>โครงสร้างจริง: <code>family-vpn</code> เป็นสมองคุม <code>lab-wireguard</code> (wg-easy) + DNS ภายใน</span><span class="hint">คลิกที่ภาพเพื่อซูมเต็มจอ</span></figcaption>
+      </figure>
+      <div class="callout ok">
+        <b>จำให้แม่น 2 Tunnel:</b> ค่าเริ่มต้นของญาติทุกคนคือ <b><code>บ้าน-แอป</code></b> (เข้าได้เฉพาะแอปบ้าน เว็บ 80/443 เน็ตทั่วไปยังวิ่งออกทางเน็ตมือถือญาติเอง) ส่วน <b><code>บ้าน-ออกเน็ต</code></b> จะโผล่ให้สแกนเฉพาะเครื่องที่แอดมินอนุมัติแล้วเท่านั้น
+      </div>
+    </section>
+
+    <!-- ═══ URLS ═══ -->
+    <section id="sec-urls" data-keywords="url ลิงก์ พอร์ต endpoint config path 8112 51820 51821 5454 10.10.10.1">
+      <h2>🔗 ลิงก์ ค่าสำคัญ และที่เก็บไฟล์</h2>
+      <p class="lead">เซฟไว้ใช้เวลาต้องเปิดหน้าพอร์ทัลหรือเข้าไปแก้ config บนเครื่อง <code>homelab</code></p>
+      <div class="scroll">
+        <table>
+          <tr><th>รายการ</th><th>ค่า / ที่อยู่</th><th>หมายเหตุ</th></tr>
+          <tr><td><b>พอร์ทัล (นอกบ้าน / ส่งให้ญาติ)</b></td><td><code>https://homelab.tail285279.ts.net:10000/vpn/</code></td><td>ผ่าน Tailscale Funnel</td></tr>
+          <tr><td><b>พอร์ทัล (ในบ้าน / ต่อ VPN อยู่)</b></td><td><code>https://homelab.tail285279.ts.net/vpn/</code></td><td>ผ่าน Caddy proxy</td></tr>
+          <tr><td><b>อีเมลแอดมินหลัก</b></td><td><code>asri.utcc@gmail.com</code></td><td>กำหนดใน <code>adminEmails</code> ของ config.json</td></tr>
+          <tr><td><b>Endpoint WireGuard</b></td><td><code>asri-minipc.thaiddns.com:51820/udp</code></td><td>Router forward เปิดถึงข้างนอกแล้ว</td></tr>
+          <tr><td><b>ช่วง IP เครื่องญาติ (family)</b></td><td><code>10.10.10.129 – 10.10.10.254</code></td><td>Subnet <code>10.10.10.128/25</code> แยกจาก peer เดิม</td></tr>
+          <tr><td><b>VIP แอปบ้าน & DNS ภายใน</b></td><td><code>10.10.10.1</code></td><td>DNAT ไป <code>192.168.1.123</code> / DNS <code>172.19.0.1:5454</code></td></tr>
+          <tr><td><b>PM2 / พอร์ตแอป</b></td><td><code>family-vpn</code> · <code>:8112</code></td><td>รันอยู่ที่ <code>/home/dev/projects/homelab-server/family-vpn</code></td></tr>
+          <tr><td><b>ไฟล์ Config & ข้อมูลผู้ใช้</b></td><td><code>~/.config/family-vpn/</code></td><td><code>config.json</code> & <code>state.json</code> (ห้าม commit เข้า git)</td></tr>
+          <tr><td><b>API wg-easy (ภายใน)</b></td><td><code>http://127.0.0.1:51821</code></td><td>บล็อกไม่ให้ญาติเข้าถึงจากวง VPN</td></tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══ LOGIN ═══ -->
+    <section id="sec-login" data-keywords="login เข้าสู่ระบบ otp อีเมล gmail สแปม spam รหัส 6 หลัก">
+      <h2>🔑 ขั้นที่ 1: เข้าสู่ระบบด้วยอีเมล OTP</h2>
+      <p class="lead">ใช้ได้ทั้งแอดมินและญาติ ไม่บังคับ Gmail (แต่ใครมี Gmail จะรับรหัสเร็วสุด)</p>
+      <figure class="shot">
+        <img src="guide-assets/01-login-otp.png" alt="หน้าเข้าสู่ระบบ Family VPN ขั้นที่ 1 และ 2 พร้อมพอยเตอร์">
+        <figcaption><span>ขั้นตอนการขอและกรอกรหัส OTP 6 หลัก (หน้าจริง)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num">1</span><div><b>ใส่อีเมล:</b> แอดมินต้องใช้ <code>asri.utcc@gmail.com</code> เท่านั้นถึงจะได้แท็บแอดมิน</div></div>
+        <div class="lg-item"><span class="num b">2</span><div><b>กดส่งรหัส OTP:</b> ระบบส่งรหัส 6 หลักผ่าน SMTP (ขอซ้ำได้หลังรอ 1 นาที)</div></div>
+        <div class="lg-item"><span class="num g">3</span><div><b>กรอกรหัส 6 หลัก:</b> รหัสหมดอายุใน 10 นาที พิมพ์ผิดได้ไม่เกิน 5 ครั้ง · <b>อย่าลืมดูโฟลเดอร์สแปม/Junk</b></div></div>
+        <div class="lg-item"><span class="num y">4</span><div><b>ชื่อที่แสดงในบ้าน:</b> เช่น "ป้าแดง" เพื่อให้อ่านง่ายในตารางแอดมินและ Telegram</div></div>
+        <div class="lg-item"><span class="num b">5</span><div><b>เข้าสู่ระบบ:</b> เบราว์เซอร์จะจำ session ไว้ 30 วัน</div></div>
+      </div>
+      <div class="callout warn">
+        <b>ข้อควรระวัง:</b> ถ้าคนใหม่ล็อกอินโดย <b>ไม่ได้กดผ่านลิงก์เชิญ</b> บัญชีจะติดสถานะ <code>pending</code> (รออนุมัติ) และมีแจ้งเตือนเด้งเข้า Telegram ของแอดมินทันที
+      </div>
+    </section>
+
+    <!-- ═══ QUICKSTART ═══ -->
+    <section id="sec-quickstart" data-keywords="เพิ่มเครื่อง qr conf มือถือ android iphone wireguard ทดสอบ 4g สอนญาติ ต่ออายุ">
+      <h2>📱 ขั้นที่ 2: เพิ่มเครื่อง สแกน QR และทดสอบจริง</h2>
+      <p class="lead">หน้า <b>"ของฉัน"</b> เป็นหน้าที่ญาติใช้บ่อยที่สุด และแอดมินก็ใช้ทดสอบกับมือถือตัวเองก่อนเปิดให้ญาติใช้</p>
+      <figure class="shot">
+        <img src="guide-assets/02-member-devices.png" alt="หน้าของฉัน รายการเครื่อง และปุ่มเพิ่มเครื่องพร้อมพอยเตอร์">
+        <figcaption><span>หน้า "ของฉัน" แสดงสถานะเครื่อง ปุ่ม QR และช่องเพิ่มเครื่องใหม่</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num b">1</span><div><b>ปุ่มคู่มือแอดมิน:</b> กดเปิดคู่มือนี้ได้จากทุกหน้า (เห็นเฉพาะแอดมิน)</div></div>
+        <div class="lg-item"><span class="num g">2</span><div><b>สถานะออนไลน์:</b> ขึ้นสีเขียวเมื่อมี Handshake ภายใน 3 นาทีล่าสุด</div></div>
+        <div class="lg-item"><span class="num">3</span><div><b>QR บ้าน-แอป (ค่าเริ่มต้น):</b> สแกนเข้าแอป WireGuard ตั้งชื่อว่า <code>บ้าน-แอป</code></div></div>
+        <div class="lg-item"><span class="num p">4</span><div><b>QR บ้าน-ออกเน็ต:</b> จะโผล่ก็ต่อเมื่อแอดมินอนุมัติแล้วเท่านั้น ให้เพิ่มเป็นอีก tunnel</div></div>
+        <div class="lg-item"><span class="num y">5</span><div><b>ขอออกเน็ตผ่านบ้าน:</b> กดส่งคำขอแยกรายเครื่องได้จากตรงนี้</div></div>
+        <div class="lg-item"><span class="num g">6</span><div><b>เพิ่มเครื่องใหม่:</b> ตั้งชื่อให้จำง่าย เช่น <code>มือถือป้าแดง</code> เลือกประเภท แล้วกด <b>เพิ่ม</b></div></div>
+      </div>
+
+      <h3>เช็กลิสต์ทดสอบมือถือตัวเอง (5 ข้อผ่าน = พร้อมชวนญาติ)</h3>
+      <ol>
+        <li>ลงแอป <b>WireGuard</b> บนมือถือ (<b>สำคัญ:</b> บน Android เปิด VPN ได้ทีละตัว ถ้าเปิด Tailscale อยู่ให้ปิดก่อน)</li>
+        <li>เปิดพอร์ทัลบนคอม → กด <b>📷 QR บ้าน-แอป</b> แล้วใช้มือถือสแกนตั้งชื่อว่า <code>บ้าน-แอป</code> (ถ้ามีมือถือเครื่องเดียว ให้กด <b>⬇️ .conf</b> แล้ว Import จากไฟล์)</li>
+        <li><b>ปิด Wi-Fi ให้เหลือแค่ 4G/5G</b> เพื่อพิสูจน์ว่าวิ่งมาจากนอกบ้านจริง</li>
+        <li>เปิดสวิตช์ <code>บ้าน-แอป</code> → กดเปิดแอปในบ้าน 1 ตัว (เช่น BrightSpeak) ต้องโหลดขึ้น</li>
+        <li>ลองเปิด Google/YouTube ทั่วไป ต้องเร็วปกติ และในพอร์ทัลเครื่องต้องขึ้น <b>● ออนไลน์</b></li>
+      </ol>
+      <div class="callout">
+        <b>เรื่องอายุเครื่อง:</b> เครื่องทั่วไปหมดอายุใน <b>180 วัน</b> เมื่อเหลือ &lt;14 วัน (หรือหมดอายุแล้ว) ปุ่ม <b>🔄 ต่ออายุ</b> จะโผล่ให้ญาติกดเองได้ ไม่ต้องรบกวนแอดมิน
+      </div>
+    </section>
+
+    <!-- ═══ REQUEST INTERNET ═══ -->
+    <section id="sec-req-inet" data-keywords="ขอออกเน็ต ผ่านบ้าน exit node modal วัน ถาวร whatismyip 171.4.201.43">
+      <h2>🌐 วิธีขอออกเน็ตผ่านบ้าน (Exit Node)</h2>
+      <p class="lead">เมื่อญาติไปต่างประเทศหรือใช้ Wi-Fi สาธารณะแล้วอยากมุดกลับ IP บ้าน (<code>171.4.201.43</code>) ต้องขออนุมัติแยกต่างหาก</p>
+      <figure class="shot">
+        <img src="guide-assets/03-request-internet-modal.png" alt="หน้าต่างขอออกเน็ตผ่านบ้านพร้อมพอยเตอร์">
+        <figcaption><span>หน้าต่าง "ขอออกเน็ตผ่านบ้าน" หลังจากกดปุ่ม 🌐 ที่การ์ดเครื่อง</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num">1</span><div><b>เลือกระยะเวลา:</b> 1 วัน / 3 วัน / 7 วัน / 30 วัน หรือถาวร (แอดมินปรับลด-เพิ่มวันตอนอนุมัติได้)</div></div>
+        <div class="lg-item"><span class="num y">2</span><div><b>เหตุผล:</b> ข้อความนี้จะเด้งเข้า Telegram ให้แอดมินอ่านก่อนตัดสินใจ</div></div>
+        <div class="lg-item"><span class="num g">3</span><div><b>ส่งคำขอ:</b> พอแอดมินกดอนุมัติ ระบบส่งอีเมลแจ้ง และปุ่ม <b>QR บ้าน-ออกเน็ต</b> จะโผล่ทันที</div></div>
+      </div>
+      <div class="callout warn">
+        <b>เตือนญาติเรื่องหมดเวลา:</b> พอครบกำหนด สิทธิ์ออกเน็ตจะตัดอัตโนมัติและมีอีเมลแจ้งเตือน <b>ให้ญาติสลับสวิตช์ในแอป WireGuard กลับไปที่ <code>บ้าน-แอป</code></b> (ถ้ายังเปิด <code>บ้าน-ออกเน็ต</code> ค้างไว้จะเล่นเน็ตไม่ได้เลย)
+      </div>
+    </section>
+
+    <!-- ═══ ADMIN STATUS & APPROVALS ═══ -->
+    <section id="sec-approvals" data-keywords="สถานะระบบ firewall dns sync reconcile อนุมัติ ปฏิเสธ คิว คำขอ pending">
+      <h2>🩺 หน้าแอดมิน: สถานะระบบ & คิวรออนุมัติ</h2>
+      <p class="lead">จุดแรกที่ควรเช็กทุกครั้งที่เปิดหน้า <code>#admin</code> หรือได้รับแจ้งเตือนจาก Telegram</p>
+      <figure class="shot">
+        <img src="guide-assets/04-admin-status-approvals.png" alt="หน้าแอดมินส่วนสถานะระบบและคิวรออนุมัติพร้อมพอยเตอร์">
+        <figcaption><span>การ์ดสถานะระบบ (Firewall/DNS) และคิวคำขอรออนุมัติทั้งหมด</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num g">1</span><div><b>Firewall OK:</b> ต้องเป็นสีเขียวเสมอ ถ้าขึ้นสีแดง <b>FAIL</b> กดปุ่ม Sync แล้วดูวิธีแก้ที่ <a href="#ts-fw">#ts-fw</a></div></div>
+        <div class="lg-item"><span class="num b">2</span><div><b>DNS OK:</b> ตัวนับ <code>local</code> = ชื่อในบ้าน / <code>fwd</code> = ออก 1.1.1.1 / <code>fail</code> ถ้าพุ่งสูงให้เช็ก <a href="#ts-dns">#ts-dns</a></div></div>
+        <div class="lg-item"><span class="num">3</span><div><b>Sync ตอนนี้:</b> บังคับอัปเดต wg-easy + เขียน rules iptables ใหม่ทันที (ปกติทำเองทุก 30 วิ)</div></div>
+        <div class="lg-item"><span class="num y">4</span><div><b>ปรับวันก่อนอนุมัติ:</b> เช่นญาติขอ 30 วัน แต่แอดมินอยากให้แค่ 7 วัน เลือกเปลี่ยนตรงนี้ก่อนกดอนุมัติได้</div></div>
+        <div class="lg-item"><span class="num g">5</span><div><b>✅ อนุมัติ:</b> มีผลทันที ส่งอีเมลแจ้งผู้ขอ และสั่ง reconcile อัตโนมัติ</div></div>
+        <div class="lg-item"><span class="num r">6</span><div><b>✖ ไม่อนุมัติ:</b> จะเด้งถามเหตุผลเพื่อส่งกลับทางอีเมลให้ผู้ขอรู้</div></div>
+      </div>
+    </section>
+
+    <!-- ═══ ADMIN USERS & DEVICES ═══ -->
+    <section id="sec-users" data-keywords="สมาชิก user ระงับ suspended แก้ บทบาท role deviceLimit พอร์ตเพิ่ม extraPorts 8123 home assistant">
+      <h2>👥 หน้าแอดมิน: จัดการสมาชิก & เปิดพอร์ตพิเศษ</h2>
+      <p class="lead">ควบคุมบัญชีญาติทุกคน ระงับสิทธิ์ทันทีเมื่อจำเป็น และเปิดสิทธิ์เข้าบริการพิเศษเช่น Home Assistant (8123)</p>
+      <figure class="shot">
+        <img src="guide-assets/05-admin-users-devices.png" alt="ตารางสมาชิกและเครื่องในวง family พร้อมพอยเตอร์">
+        <figcaption><span>ตารางสมาชิก (บน) และตารางเครื่องในวง family (ล่าง)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num r">1</span><div><b>ระงับ / เปิด:</b> กด <b>ระงับ</b> แล้วระบบลบ session + ปิด peer ทุกเครื่องของคนนั้นทันที (ใช้ตอนมือถือหาย)</div></div>
+        <div class="lg-item"><span class="num b">2</span><div><b>แก้:</b> เปิดหน้าต่างแก้ไขชื่อ บทบาท จำนวนเครื่องสูงสุด และพอร์ตเพิ่ม</div></div>
+        <div class="lg-item"><span class="num p">3</span><div><b>โปรไฟล์เครื่อง:</b> สลับระหว่าง <code>apps</code> (เว็บบ้าน) / <code>iot</code> (MQTT) / <code>full</code> (LAN บ้าน+เน็ต — ใช้เฉพาะแอดมิน!)</div></div>
+        <div class="lg-item"><span class="num">4</span><div><b>ออกเน็ต:</b> เปิด/ปิดสิทธิ์ออกเน็ตผ่านบ้านรายเครื่องได้ทันทีโดยไม่ต้องรอญาติขอ</div></div>
+        <div class="lg-item"><span class="num g">5</span><div><b>+180 วัน:</b> ต่ออายุให้เครื่องนั้นทันที (แก้ปัญหาเครื่องขึ้น <code>device-expired</code>)</div></div>
+        <div class="lg-item"><span class="num y">6</span><div><b>ปิด / เปิด:</b> ระงับเฉพาะเครื่องเดียว (เช่น แท็บเล็ตเลิกใช้) โดยที่เครื่องอื่นของญาติยังใช้ได้</div></div>
+      </div>
+
+      <h3 id="sec-devices">หน้าต่าง "แก้สมาชิก" (วิธีเปิดสิทธิ์ Home Assistant หรือเพิ่มเครื่อง)</h3>
+      <figure class="shot">
+        <img src="guide-assets/07-admin-edit-user-modal.png" alt="หน้าต่างแก้สมาชิกพร้อมพอยเตอร์ชี้พอร์ตพิเศษและบันทึก">
+        <figcaption><span>หน้าต่างเปิดขึ้นเมื่อกดปุ่ม <b>แก้</b> ที่แถวของสมาชิก</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num b">1</span><div><b>บทบาท:</b> <code>member</code> สำหรับญาติ · <code>admin</code> เข้าหน้าจัดการทั้งหมดได้ (ตั้งเฉพาะคนที่ไว้ใจสุดๆ)</div></div>
+        <div class="lg-item"><span class="num y">2</span><div><b>จำนวนเครื่องสูงสุด:</b> ค่าเริ่มต้น 5 เครื่อง ปรับได้ 0–50 เครื่อง</div></div>
+        <div class="lg-item"><span class="num">3</span><div><b>พอร์ตบน homelab เพิ่ม:</b> ใส่เลขพอร์ตคั่นด้วยจุลภาค เช่น <code>8123</code> (Home Assistant)</div></div>
+        <div class="lg-item"><span class="num g">4</span><div><b>บันทึก:</b> ระบบอัปเดต iptables + DNAT บน VIP <code>10.10.10.1</code> ให้อัตโนมัติทันที</div></div>
+      </div>
+      <div class="callout bad">
+        <b>กฎความปลอดภัย:</b> อย่าให้โปรไฟล์ <code>full</code> กับเครื่องญาติเด็ดขาด เพราะมันเปิดทางเข้าวง LAN บ้าน (192.168.1.x), router, docker และหน้าจัดการทั้งหมด
+      </div>
+    </section>
+
+    <!-- ═══ INVITES & LEGACY ═══ -->
+    <section id="sec-invites" data-keywords="ลิงก์เชิญ invite คัดลอก ยกเลิก revoke peer เดิม legacy lab-dashboard audit">
+      <h2>🎟️ ลิงก์เชิญ · Peer เดิม · Audit log</h2>
+      <p class="lead">วิธีชวนญาติแบบปลอดภัยไม่ต้องมานั่งรออนุมัติทีละคน พร้อมจุดดูประวัติการใช้งานทั้งหมด</p>
+      <figure class="shot">
+        <img src="guide-assets/06-admin-invites-legacy.png" alt="ส่วนลิงก์เชิญ Peer เดิม และ Audit log พร้อมพอยเตอร์">
+        <figcaption><span>ส่วนสร้างลิงก์เชิญ (บน) · ตาราง Peer เดิม (กลาง) · Audit log (ล่าง)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num">1</span><div><b>ล็อกอีเมล:</b> ถ้าระบุอีเมล ลิงก์นี้ใช้ได้เฉพาะอีเมลนั้น (ปลอดภัยสุด) · เว้นว่างถ้าจะโยนเข้ากลุ่มไลน์</div></div>
+        <div class="lg-item"><span class="num y">2</span><div><b>อายุลิงก์:</b> แนะนำ <b>7 วัน</b> เพื่อลดความเสี่ยงลิงก์เก่าหลุด</div></div>
+        <div class="lg-item"><span class="num b">3</span><div><b>จำนวนคนใช้:</b> ส่งส่วนตัวเลือก <b>1 คน</b> · ส่งกลุ่มไลน์ครอบครัวเลือก <b>5</b> หรือ <b>20 คน</b></div></div>
+        <div class="lg-item"><span class="num g">4</span><div><b>สร้างลิงก์:</b> กดปุ๊บระบบคัดลอกลิงก์ลง Clipboard ให้อัตโนมัติ (ติ๊กส่งอีเมลเชิญได้ถ้าใส่ช่องอีเมล)</div></div>
+        <div class="lg-item"><span class="num r">5</span><div><b>ยกเลิก:</b> กดทันทีถ้าส่งผิดกลุ่มหรือลิงก์หลุดออกไปข้างนอก</div></div>
+      </div>
+
+      <h3 id="sec-legacy">🔑 Peer เดิม (นอกระบบ family)</h3>
+      <p>ตารางนี้แสดง peer เก่าของเจ้าของบ้านที่ IP ต่ำกว่า <code>10.10.10.128</code> (เช่น <code>Poco-Asri-Pc</code>, <code>Asri-Pc</code>) ระบบ <code>family-vpn</code> <b>อ่านอย่างเดียว ไม่ไปยุ่งหรือลบ</b> — หากต้องการแก้ไขต้องไปจัดการใน <code>lab-dashboard</code> (<code>WG_CLIENT_POLICIES</code>)</p>
+
+      <h3 id="sec-audit">📜 การอ่าน Audit log (ย้อนหลัง 200 รายการ)</h3>
+      <div class="scroll">
+        <table>
+          <tr><th>action</th><th>แปลว่าอะไร</th></tr>
+          <tr><td><code>otp.sent</code></td><td>มีการขอรหัส OTP ทางอีเมล (เช็ก IP ต้นทางได้ถ้าเจอสแปม)</td></tr>
+          <tr><td><code>login</code> / <code>user.signup</code></td><td>ล็อกอินสำเร็จ / มีสมาชิกใหม่สมัครเข้ามา (ดู <code>via</code> และ <code>invite</code>)</td></tr>
+          <tr><td><code>device.create</code> / <code>device.remove</code></td><td>เพิ่มหรือลบเครื่องในวง family</td></tr>
+          <tr><td><code>device.config</code></td><td>มีการกดเปิดดู QR หรือดาวน์โหลดไฟล์ <code>.conf</code> (ระวังถ้าคนอื่นมากดดูบ่อย)</td></tr>
+          <tr><td><code>request.approved</code> / <code>request.denied</code></td><td>แอดมินตัดสินคำขอแล้ว</td></tr>
+          <tr><td><code>device.expired</code> / <code>internet.expired</code></td><td>ระบบตัดอายุเครื่องหรือสิทธิ์ออกเน็ตอัตโนมัติ</td></tr>
+          <tr><td><code>device.vanished</code></td><td>มีใครไปลบ peer ใน wg-easy ตรงๆ จนหายไป ระบบเลยซิงก์เป็น <code>removed</code></td></tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══ MOBILE ADMIN ═══ -->
+    <section id="sec-mobile" data-keywords="มือถือ mobile telegram ลิงก์ แอดมิน">
+      <h2>📲 ใช้งานหน้าแอดมินผ่านมือถือ</h2>
+      <p class="lead">เวลาแจ้งเตือนเด้งใน Telegram แล้วกดลิงก์ <code>#admin</code> จากมือถือนอกบ้าน หน้าจอจะจัดเรียงให้อ่านง่ายแบบนี้</p>
+      <div class="split-mobile">
+        <figure class="shot" style="margin:0">
+          <img src="guide-assets/08-mobile-admin-overview.png" alt="มุมมองหน้าแอดมินบนมือถือ 390px พร้อมพอยเตอร์">
+          <figcaption><span>มุมมองมือถือ (410px)</span><span class="hint">ซูม</span></figcaption>
+        </figure>
+        <div>
+          <div class="legend-grid" style="grid-template-columns:1fr">
+            <div class="lg-item"><span class="num b">1</span><div><b>ปุ่มคู่มือแอดมิน:</b> อยู่แถวแท็บบนสุด เปิดดูวิธีแก้ปัญหาจากมือถือได้ตลอดเวลา</div></div>
+            <div class="lg-item"><span class="num">2</span><div><b>กด Sync ตอนนี้:</b> สั่งซิงก์ iptables จากมือถือได้ทันทีถ้า Firewall ขึ้นแดง</div></div>
+            <div class="lg-item"><span class="num g">3</span><div><b>กดอนุมัติในคลิกเดียว:</b> คำขอที่ค้างอยู่จะเรียงจากใหม่สุดลงมาข้างล่าง ตารางกว้างๆ เลื่อนซ้าย-ขวาได้</div></div>
+          </div>
+          <div class="callout">
+            <b>ทริก:</b> กด "เพิ่มลงหน้าจอหลัก" (Add to Home Screen) บน Chrome/Safari ที่หน้า <code>https://homelab.tail285279.ts.net:10000/vpn/#admin</code> จะเปิดได้เหมือนแอปส่วนตัว
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ GOOGLE LOGIN ═══ -->
+    <section id="sec-google" data-keywords="google oauth login clientId clientSecret redirect uri เปิดปุ่ม">
+      <h2>🔵 ตั้งค่าเพิ่ม: เปิดปุ่ม Login ด้วย Google</h2>
+      <p class="lead">ตอนนี้ระบบใช้รหัส OTP ทางอีเมลได้ครบ 100% อยู่แล้ว แต่ถ้าอยากได้ปุ่ม "เข้าด้วยบัญชี Google" ทีเดียวจบ ให้ทำตามนี้</p>
+      <ol>
+        <li>เข้า <b>Google Cloud Console</b> → สร้างโปรเจกต์ใหม่ (หรือเลือกที่มีอยู่) → เมนู <b>APIs & Services → OAuth consent screen</b> ตั้งเป็น External แล้วเพิ่มอีเมลทดสอบหรือเผยแพร่แอป</li>
+        <li>ไปที่ <b>Credentials → Create Credentials → OAuth client ID</b> เลือกชนิด <b>Web application</b></li>
+        <li>ช่อง <b>Authorized redirect URIs</b> ใส่ค่านี้เป๊ะๆ:
+          <div class="codeblock">
+            <div class="bar"><span>Redirect URI</span><button class="copy-btn" data-copy="https://homelab.tail285279.ts.net:10000/vpn/auth/google/callback">คัดลอก</button></div>
+            <pre>https://homelab.tail285279.ts.net:10000/vpn/auth/google/callback</pre>
+          </div>
+        </li>
+        <li>นำ <code>clientId</code> และ <code>clientSecret</code> ใส่ใน <code>~/.config/family-vpn/config.json</code> ภายใต้คีย์ <code>"google"</code> แล้วสั่ง <code>pm2 restart family-vpn</code></li>
+      </ol>
+      <div class="codeblock">
+        <div class="bar"><span>ตัวอย่างบางส่วนของ ~/.config/family-vpn/config.json</span><button class="copy-btn" data-copy='"google": {\n  "clientId": "XXXX.apps.googleusercontent.com",\n  "clientSecret": "GOCSPX-XXXX"\n}'>คัดลอก</button></div>
+        <pre>"google": {
+  "clientId": "XXXX.apps.googleusercontent.com",
+  "clientSecret": "GOCSPX-XXXX"
+}</pre>
+      </div>
+    </section>
+
+    <!-- ═══ IOT ═══ -->
+    <section id="sec-iot" data-keywords="iot esp32 mqtt 1883 8883 rf ir เซนเซอร์ โปรไฟล์">
+      <h2>📡 ตั้งค่าเพิ่ม: อุปกรณ์ IoT / ESP32 (โปรไฟล์ <code>iot</code>)</h2>
+      <p class="lead">เตรียมไว้สำหรับบอร์ด ESP32 ที่ต่อ RF/IR วางไว้นอกบ้าน ให้ส่งข้อมูลกลับ MQTT ที่บ้านอย่างปลอดภัย</p>
+      <ul>
+        <li>มีเฉพาะ <b>แอดมิน</b> เท่านั้นที่เลือกประเภทเครื่อง <code>📡 IoT</code> ได้</li>
+        <li>ระบบตั้งโปรไฟล์เป็น <code>iot</code> ให้อัตโนมัติ → คุยได้เฉพาะพอร์ต <b>MQTT 1883 / 8883</b> กับเครื่อง homelab เท่านั้น <b>ออกเน็ตไม่ได้และเข้าเว็บ/LAN บ้านไม่ได้</b></li>
+        <li>อายุคีย์ตั้งไว้ <b>10 ปี (3,650 วัน)</b> จะได้ไม่ต้องปีนขึ้นไปแฟลชไฟล์ config บ่อยๆ</li>
+        <li>บนบอร์ด ESP32 ให้ตั้ง MQTT Broker ไปที่ <code>10.10.10.1:1883</code></li>
+      </ul>
+    </section>
+
+    <!-- ═══ TROUBLESHOOTING ═══ -->
+    <section id="sec-troubleshoot" data-keywords="แก้ปัญหา ติดขัด troubleshoot error firewall fail dns down handshake ต่อไม่ติด qr otp email 4g ช้า">
+      <h2>🛠️ แก้ปัญหาเวลาติดขัด (10 อาการที่เจอบ่อย)</h2>
+      <p class="lead">กดเลือกอาการด้านล่างเพื่อดูสาเหตุ ขั้นตอนไล่เช็ก และคำสั่งแก้จริงบนเครื่อง <code>homelab</code></p>
+      <div class="chips">
+        <a class="chip" href="#ts-fw">Firewall FAIL</a>
+        <a class="chip" href="#ts-dns">DNS DOWN</a>
+        <a class="chip" href="#ts-nohandshake">เปิดสวิตช์แล้วไม่ขึ้นออนไลน์</a>
+        <a class="chip" href="#ts-noapp">ออนไลน์แต่เปิดแอปบ้านไม่ขึ้น</a>
+        <a class="chip" href="#ts-noinet">ออกเน็ตผ่านบ้านไม่ได้</a>
+        <a class="chip" href="#ts-otp">ไม่ได้รับรหัส OTP</a>
+        <a class="chip" href="#ts-tailscale">Android เตะ Tailscale หลุด</a>
+        <a class="chip" href="#ts-expired">เครื่องหมดอายุ / ถูกปิด</a>
+        <a class="chip" href="#ts-portal">เปิดหน้าพอร์ทัลไม่ขึ้น</a>
+        <a class="chip" href="#ts-ipchange">DDNS / IP บ้านเปลี่ยน</a>
+      </div>
+
+      <details class="ts" id="ts-fw">
+        <summary><span class="sev high">ด่วน</span> 1. ป้าย <code>Firewall FAIL</code> ขึ้นสีแดง</summary>
+        <div class="body">
+          <p><b>สาเหตุที่พบบ่อย:</b> คอนเทนเนอร์ <code>lab-wireguard</code> เพิ่ง restart หรือหยุดทำงาน ทำให้ <code>iptables-restore</code> เข้าไปใส่ chain <code>FV_FWD / FV_IN / FV_DNAT</code> ไม่สำเร็จ (ถ้าเป็นแบบนี้ระบบจะกันไม่ให้เครื่องใหม่เปิดใช้งานจนกว่า firewall จะกลับมากันพลาด)</p>
+          <ol>
+            <li>กดปุ่ม <b>🔁 Sync ตอนนี้</b> ในหน้าแอดมินก่อน รอ 5 วินาที</li>
+            <li>ถ้ายังแดง ให้รันคำสั่งเช็กสถานะคอนเทนเนอร์และ log:</li>
+          </ol>
+          <div class="codeblock">
+            <div class="bar"><span>เช็กคอนเทนเนอร์ + log firewall</span><button class="copy-btn" data-copy="docker ps -a --filter name=lab-wireguard && pm2 logs family-vpn --lines 40 --nostream">คัดลอก</button></div>
+            <pre>docker ps -a --filter name=lab-wireguard && pm2 logs family-vpn --lines 40 --nostream</pre>
+          </div>
+          <p>ถ้าคอนเทนเนอร์หยุดอยู่ ให้สั่ง <code>docker start lab-wireguard</code> แล้วรอ ~5 วินาที <code>watchDockerEvents</code> จะใส่ rules คืนให้อัตโนมัติ</p>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-dns">
+        <summary><span class="sev high">ด่วน</span> 2. ป้าย <code>DNS DOWN</code> ขึ้นสีแดง หรือ <code>fail</code> พุ่งสูง</summary>
+        <div class="body">
+          <p><b>สาเหตุที่พบบ่อย:</b> พอร์ต <code>172.19.0.1:5454</code> bind ไม่ขึ้น (เช่น docker bridge IP เปลี่ยน) หรือ ufw บล็อกทราฟฟิกจากวง docker <code>172.16.0.0/12</code></p>
+          <div class="codeblock">
+            <div class="bar"><span>ตรวจพอร์ต DNS + ufw</span><button class="copy-btn" data-copy="ss -tulnp | grep 5454 && sudo ufw status | grep 5454">คัดลอก</button></div>
+            <pre>ss -tulnp | grep 5454 && sudo ufw status | grep 5454</pre>
+          </div>
+          <p>ถ้าไม่เห็นพอร์ต 5454 ให้สั่ง <code>pm2 restart family-vpn</code> แล้วดู log ว่า bind IP ไหน (แก้ได้ที่ <code>dnsBind</code> ใน <code>config.json</code>)</p>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-nohandshake">
+        <summary><span class="sev high">พบบ่อย</span> 3. ญาติเปิดสวิตช์ WireGuard แล้ว แต่ไม่ขึ้น <code>● ออนไลน์</code></summary>
+        <div class="body">
+          <p><b>ไล่เช็กตามลำดับ:</b></p>
+          <ol>
+            <li><b>ญาติต่อ Wi-Fi เดียวกับบ้านอยู่หรือเปล่า?</b> Router บางรุ่นไม่ทำ Hairpin NAT → ให้ลอง<b>ปิด Wi-Fi ใช้ 4G/5G</b></li>
+            <li><b>สแกน QR เก่า / ลบเครื่องไปแล้ว?</b> ถ้าแอดมินเคยลบแล้วเพิ่มใหม่ QR เก่าจะใช้ไม่ได้ ต้องให้ลบ tunnel เดิมในแอปแล้วสแกนอันใหม่</li>
+            <li><b>เช็กสถานะฝั่งเซิร์ฟเวอร์:</b> มี handshake วิ่งเข้า UDP 51820 หรือไม่ และ DDNS ชี้ IP บ้านถูกหรือเปล่า</li>
+          </ol>
+          <div class="codeblock">
+            <div class="bar"><span>เช็ก Handshake จริง + IP บ้าน vs DDNS</span><button class="copy-btn" data-copy="docker exec lab-wireguard wg show && echo '--- IP บ้าน ---' && curl -sS --max-time 5 ifconfig.me && echo '' && getent hosts asri-minipc.thaiddns.com">คัดลอก</button></div>
+            <pre>docker exec lab-wireguard wg show && echo '--- IP บ้าน ---' && curl -sS --max-time 5 ifconfig.me && echo '' && getent hosts asri-minipc.thaiddns.com</pre>
+          </div>
+          <p>ถ้า <code>wg show</code> เห็น rx เพิ่มแต่ tx = 0 หรือไม่เห็นเลย เช็ก port forward UDP <code>51820</code> ที่ router บ้าน</p>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-noapp">
+        <summary><span class="sev mid">พบบ่อย</span> 4. ขึ้นออนไลน์แล้ว แต่กดเปิดแอปในบ้านไม่ขึ้น</summary>
+        <div class="body">
+          <ol>
+            <li>ลองพิมพ์ตรงๆ ในเบราว์เซอร์มือถือ: <code>https://homelab.tail285279.ts.net/brightspeak/</code> หรือ <code>http://10.10.10.1/</code> เพื่อแยกปัญหาว่า DNS พังหรือ Caddy พัง</li>
+            <li>ถ้าเป็น <b>Home Assistant (พอร์ต 8123)</b> ต้องมั่นใจว่าแอดมินเปิดพอร์ต <code>8123</code> ให้สมาชิกคนนั้นแล้ว (ดู <a href="#sec-devices">หน้าต่างแก้สมาชิก</a>)</li>
+            <li>เช็กว่า <b>Private DNS</b> บนมือถือ Android/iCloud Private Relay บน iPhone ไม่ไปแย่ง DNS ไปทางอื่น (ลองปิดชั่วคราวแล้วรีเฟรช)</li>
+          </ol>
+          <div class="codeblock">
+            <div class="bar"><span>ทดสอบ DNS ภายในจากเครื่อง homelab</span><button class="copy-btn" data-copy="dig @172.19.0.1 -p 5454 homelab.tail285279.ts.net +short">คัดลอก</button></div>
+            <pre>dig @172.19.0.1 -p 5454 homelab.tail285279.ts.net +short</pre>
+          </div>
+          <p>ค่าที่ถูกต้องต้องตอบกลับว่า <code>10.10.10.1</code></p>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-noinet">
+        <summary><span class="sev mid">พบบ่อย</span> 5. ญาติบ่นว่า "เปิด VPN แล้วเน็ตหายทั้งเครื่อง"</summary>
+        <div class="body">
+          <ol>
+            <li><b>90% เกิดจากสิทธิ์ <code>บ้าน-ออกเน็ต</code> หมดอายุ</b> แต่ญาติยังเปิด tunnel <code>บ้าน-ออกเน็ต</code> ค้างไว้ → บอกให้สลับสวิตช์กลับไปเปิด <code>บ้าน-แอป</code> แทน (หรือแอดมินกดขยายวันให้ในตารางเครื่อง)</li>
+            <li>ถ้าเพิ่งกดอนุมัติแล้วใช้ไม่ได้ ให้ญาติ<b>ปิด-เปิดสวิตช์ WireGuard 1 ครั้ง</b> และเช็กว่าสแกน QR ตัว <code>บ้าน-ออกเน็ต</code> (ไม่ใช่ <code>บ้าน-แอป</code>)</li>
+            <li>เช็กในหน้าแอดมินว่าช่อง <code>ออกเน็ต</code> ของเครื่องนั้นยังไม่ได้ขึ้นคำว่า <code>ปิด</code></li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-otp">
+        <summary><span class="sev mid">ปานกลาง</span> 6. ไม่ได้รับอีเมลรหัส OTP 6 หลัก</summary>
+        <div class="body">
+          <ol>
+            <li>ให้เช็กโฟลเดอร์ <b>จดหมายขยะ (Spam / Junk)</b> และรอประมาณ 30–60 วินาที</li>
+            <li>ระบบจำกัดการขอรหัส <b>1 ครั้ง/นาที</b>, สูงสุด <b>5 ครั้ง/ชม. ต่ออีเมล</b> และ <b>10 ครั้ง/ชม. ต่อ IP</b> (ถ้ากดรัวๆ จะโดน 429)</li>
+            <li>ถ้าขึ้น error <code>ส่งอีเมลไม่สำเร็จ</code> ให้เช็กไฟล์ <code>/home/dev/projects/.gmail.env</code> และ App Password</li>
+          </ol>
+          <div class="codeblock">
+            <div class="bar"><span>เช็ก log การส่ง OTP</span><button class="copy-btn" data-copy="pm2 logs family-vpn --lines 30 --nostream | grep -iE 'otp|mail|smtp|error'">คัดลอก</button></div>
+            <pre>pm2 logs family-vpn --lines 30 --nostream | grep -iE 'otp|mail|smtp|error'</pre>
+          </div>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-tailscale">
+        <summary><span class="sev low">ข้อจำกัด OS</span> 7. บนมือถือ Android เปิด WireGuard แล้ว Tailscale หลุด</summary>
+        <div class="body">
+          <p>Android และ iOS อนุญาตให้เปิด VPN ที่ทำงานระดับระบบได้ <b>ทีละ 1 ตัวเท่านั้น</b> เป็นปกติ ไม่ใช่บั๊ก — สำหรับเครื่องแอดมินให้ปิด Tailscale เฉพาะตอนทดสอบ WireGuard เสร็จแล้วสลับเปิด Tailscale กลับได้ ส่วนมือถือญาติไม่ต้องลง Tailscale อยู่แล้ว</p>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-expired">
+        <summary><span class="sev low">ทั่วไป</span> 8. เครื่องขึ้นป้ายแดง <code>device-expired</code> / <code>device-disabled</code> / <code>user-not-active</code></summary>
+        <div class="body">
+          <ul>
+            <li><code>device-expired</code> → เครื่องหมดอายุ 180 วัน ให้ญาติกด <b>🔄 ต่ออายุ</b> เอง หรือแอดมินกด <b>+180 วัน</b> ในตารางเครื่อง</li>
+            <li><code>device-disabled</code> → แอดมินเคยกดปิดเครื่องไว้ กดปุ่ม <b>เปิด</b> สีเขียวในตารางเครื่อง</li>
+            <li><code>user-not-active</code> → บัญชีเจ้าของยังเป็น <code>pending</code> หรือถูก <code>suspended</code> ไปกด <b>เปิด</b> ในตารางสมาชิก</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-portal">
+        <summary><span class="sev high">ด่วน</span> 9. เปิดหน้าพอร์ทัล <code>:10000/vpn/</code> จากข้างนอกไม่ขึ้น</summary>
+        <div class="body">
+          <p>พอร์ทัลสาธารณะวิ่งผ่าน Tailscale Funnel ไปที่ <code>127.0.0.1:8112</code> เช็กทีละชั้น:</p>
+          <div class="codeblock">
+            <div class="bar"><span>เช็ก healthz + PM2 + Tailscale Funnel</span><button class="copy-btn" data-copy="curl -sS --max-time 5 http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn && tailscale funnel status">คัดลอก</button></div>
+            <pre>curl -sS --max-time 5 http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn && tailscale funnel status</pre>
+          </div>
+          <p>ถ้า <code>family-vpn</code> stopped/errored ให้รัน <code>pm2 restart family-vpn</code> ถ้า Funnel หายไปจาก <code>:10000/vpn</code> ให้ตั้งกลับด้วย <code>tailscale funnel --bg --set-path=/vpn http://127.0.0.1:8112/vpn</code></p>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-ipchange">
+        <summary><span class="sev mid">ปานกลาง</span> 10. เน็ตบ้านหลุด/ต่อใหม่แล้ว VPN ใช้ไม่ได้ทั้งบ้าน (DDNS ยังไม่อัปเดต)</summary>
+        <div class="body">
+          <p>ไฟล์ <code>.conf</code> ของทุกเครื่องชี้ไปที่ชื่อ <code>asri-minipc.thaiddns.com:51820</code> ไม่ใช่ตัวเลข IP ตรงๆ ดังนั้นถ้าเน็ตบ้านเปลี่ยน IP ให้เช็กว่าตัวอัปเดต DDNS ยังทำงานอยู่ไหม ถ้าชื่อยังชี้ IP เก่า ให้บังคับอัปเดต DDNS ใน router หรือสคริปต์ DDNS แล้วรอ 2–5 นาที (ไม่ต้องสร้าง QR ใหม่)</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ═══ TEMPLATES ═══ -->
+    <section id="sec-templates" data-keywords="ข้อความ ส่งให้ญาติ line ไลน์ ก๊อป template สอนใช้งาน">
+      <h2>💬 ข้อความพร้อมก๊อปส่งให้ญาติ (LINE / แชทครอบครัว)</h2>
+      <p class="lead">เปลี่ยนตรง <code>[ลิงก์เชิญ]</code> แล้วส่งได้เลย ไม่ต้องมานั่งพิมพ์อธิบายเอง</p>
+
+      <div class="codeblock msg">
+        <div class="bar"><span>ชุดที่ 1: ชวนญาติเข้าวงครั้งแรก</span><button class="copy-btn" data-copy="วิธีต่อ VPN เข้าใช้แอปของบ้านครับ (ทำครั้งเดียว 3 นาที):
+1. ลงแอป WireGuard จาก Play Store หรือ App Store
+2. กดลิงก์นี้: [ลิงก์เชิญ]
+3. ใส่อีเมลตัวเอง → เอารหัส 6 หลักจากอีเมล (ดูในจดหมายขยะด้วย) มากรอกเข้าระบบ
+4. กด &quot;เพิ่มเครื่อง&quot; ตั้งชื่อ เช่น มือถือป้าแดง
+5. กดปุ่ม &quot;QR บ้าน-แอป&quot; แล้วเปิดแอป WireGuard กด + → สแกน QR (ถ้ามีมือถือเครื่องเดียว ให้กดดาวน์โหลด .conf แล้วกด + → นำเข้าจากไฟล์)
+6. เปิดสวิตช์ &quot;บ้าน-แอป&quot; แล้วกดเข้าแอปของบ้านได้เลย เน็ตทั่วไปยังออกเน็ตมือถือปกติครับ">คัดลอก</button></div>
+        <pre>วิธีต่อ VPN เข้าใช้แอปของบ้านครับ (ทำครั้งเดียว 3 นาที):
+1. ลงแอป WireGuard จาก Play Store หรือ App Store
+2. กดลิงก์นี้: [ลิงก์เชิญ]
+3. ใส่อีเมลตัวเอง → เอารหัส 6 หลักจากอีเมล (ดูในจดหมายขยะด้วย) มากรอกเข้าระบบ
+4. กด "เพิ่มเครื่อง" ตั้งชื่อ เช่น มือถือป้าแดง
+5. กดปุ่ม "QR บ้าน-แอป" แล้วเปิดแอป WireGuard กด + → สแกน QR (ถ้ามีมือถือเครื่องเดียว ให้กดดาวน์โหลด .conf แล้วกด + → นำเข้าจากไฟล์)
+6. เปิดสวิตช์ "บ้าน-แอป" แล้วกดเข้าแอปของบ้านได้เลย เน็ตทั่วไปยังออกเน็ตมือถือปกติครับ</pre>
+      </div>
+
+      <div class="codeblock msg">
+        <div class="bar"><span>ชุดที่ 2: แจ้งญาติเมื่อเน็ตหายเพราะสิทธิ์ออกเน็ตหมดเวลา</span><button class="copy-btn" data-copy="สิทธิ์ออกเน็ตผ่านบ้านหมดเวลาแล้วครับ ให้เปิดแอป WireGuard → ปิดสวิตช์ &quot;บ้าน-ออกเน็ต&quot; แล้วสลับมาเปิด &quot;บ้าน-แอป&quot; แทน เน็ตจะกลับมาใช้ได้ปกติครับ (ถ้าต้องใช้อีกทักบอกหรือกดขอใหม่ในเว็บได้เลย)">คัดลอก</button></div>
+        <pre>สิทธิ์ออกเน็ตผ่านบ้านหมดเวลาแล้วครับ ให้เปิดแอป WireGuard → ปิดสวิตช์ "บ้าน-ออกเน็ต" แล้วสลับมาเปิด "บ้าน-แอป" แทน เน็ตจะกลับมาใช้ได้ปกติครับ (ถ้าต้องใช้อีกทักบอกหรือกดขอใหม่ในเว็บได้เลย)</pre>
+      </div>
+    </section>
+
+    <!-- ═══ CLI CHEATSHEET ═══ -->
+    <section id="sec-cli" data-keywords="cli คำสั่ง ssh terminal homelab restart logs wg iptables healthz backup">
+      <h2>💻 รวมคำสั่งตรวจและดูแลระบบบน homelab</h2>
+      <p class="lead">ก๊อปวางใน Terminal ของเครื่อง <code>homelab</code> ได้เลย (ห้ามแก้ <code>state.json</code> ขณะโปรเซสยังรันอยู่)</p>
+
+      <div class="codeblock">
+        <div class="bar"><span>ตรวจสุขภาพรวดเดียว (แนะนำ)</span><button class="copy-btn" data-copy="curl -sS http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn && docker exec lab-wireguard wg show | head -n 40">คัดลอก</button></div>
+        <pre>curl -sS http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn && docker exec lab-wireguard wg show | head -n 40</pre>
+      </div>
+
+      <div class="codeblock">
+        <div class="bar"><span>ตรวจ rules firewall ที่ family-vpn สร้างไว้จริง</span><button class="copy-btn" data-copy="docker exec lab-wireguard sh -c 'iptables -S FV_FWD; echo ---; iptables -S FV_IN; echo ---; iptables -t nat -S FV_DNAT'">คัดลอก</button></div>
+        <pre>docker exec lab-wireguard sh -c 'iptables -S FV_FWD; echo ---; iptables -S FV_IN; echo ---; iptables -t nat -S FV_DNAT'</pre>
+      </div>
+
+      <div class="codeblock">
+        <div class="bar"><span>ดู log ล่าสุด / รีสตาร์ทเฉพาะ family-vpn (ไม่กระทบ lab-dashboard)</span><button class="copy-btn" data-copy="pm2 logs family-vpn --lines 50 --nostream">คัดลอก</button></div>
+        <pre>pm2 logs family-vpn --lines 50 --nostream</pre>
+      </div>
+
+      <div class="codeblock">
+        <div class="bar"><span>รีสตาร์ท family-vpn เมื่อแก้ config.json หรือโค้ด</span><button class="copy-btn" data-copy="pm2 restart family-vpn && sleep 2 && curl -sS http://127.0.0.1:8112/vpn/healthz">คัดลอก</button></div>
+        <pre>pm2 restart family-vpn && sleep 2 && curl -sS http://127.0.0.1:8112/vpn/healthz</pre>
+      </div>
+
+      <div class="codeblock">
+        <div class="bar"><span>สำรอง config + รายชื่อสมาชิก/เครื่อง (เก็บไฟล์ลับให้ปลอดภัย!)</span><button class="copy-btn" data-copy="tar -czf ~/family-vpn-backup-$(date +%F).tgz -C ~ .config/family-vpn">คัดลอก</button></div>
+        <pre>tar -czf ~/family-vpn-backup-$(date +%F).tgz -C ~ .config/family-vpn</pre>
+      </div>
+    </section>
+
+    <div style="text-align:center;color:var(--mut);font-size:13px;padding-top:6px">
+      Family VPN Admin Manual · อัปเดต 2027-01-02 · <a href="../#admin">← กลับหน้าแอดมิน</a>
+    </div>
+  </main>
+</div>
+
+<div id="lightbox">
+  <button class="close" type="button" aria-label="ปิด">×</button>
+  <img id="lbImg" alt="">
+</div>
+
+<script>
+'use strict';
+// Mobile TOC toggle
+const toc = document.getElementById('toc');
+document.getElementById('tocToggle').onclick = () => toc.classList.toggle('open');
+toc.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => toc.classList.remove('open')));
+
+// Print
+document.getElementById('printBtn').onclick = () => window.print();
+
+// Copy buttons
+document.querySelectorAll('.copy-btn').forEach((btn) => {
+  btn.onclick = async () => {
+    const raw = btn.dataset.copy.replace(/\\n/g, '\n');
+    try {
+      await navigator.clipboard.writeText(raw);
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = raw;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    const old = btn.textContent;
+    btn.textContent = '✓ คัดลอกแล้ว';
+    btn.classList.add('done');
+    setTimeout(() => { btn.textContent = old; btn.classList.remove('done'); }, 1800);
+  };
+});
+
+// Lightbox zoom
+const lb = document.getElementById('lightbox');
+const lbImg = document.getElementById('lbImg');
+document.querySelectorAll('figure.shot img').forEach((img) => {
+  img.onclick = () => { lbImg.src = img.src; lbImg.alt = img.alt; lb.classList.add('on'); };
+});
+lb.onclick = (e) => { if (e.target === lb || e.target.classList.contains('close')) lb.classList.remove('on'); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lb.classList.remove('on'); });
+
+// Open targeted <details> when jumping via anchor (#ts-*)
+function openHashTarget() {
+  if (!location.hash) return;
+  const el = document.querySelector(location.hash);
+  if (el && el.tagName === 'DETAILS') {
+    el.open = true;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+window.addEventListener('hashchange', openHashTarget);
+document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
+  setTimeout(openHashTarget, 20);
+}));
+openHashTarget();
+
+// Live search filter
+const searchBox = document.getElementById('searchBox');
+const sections = [...document.querySelectorAll('main > section')];
+const noResult = document.getElementById('noResult');
+searchBox.addEventListener('input', () => {
+  const q = searchBox.value.trim().toLowerCase();
+  let visible = 0;
+  for (const sec of sections) {
+    if (!q) {
+      sec.classList.remove('hidden-by-search');
+      sec.querySelectorAll('details.ts').forEach((d) => { d.style.display = ''; });
+      visible++;
+      continue;
+    }
+    const kw = (sec.dataset.keywords || '') + ' ' + sec.textContent;
+    const match = kw.toLowerCase().includes(q);
+    sec.classList.toggle('hidden-by-search', !match);
+    if (match) {
+      visible++;
+      const details = sec.querySelectorAll('details.ts');
+      if (details.length) {
+        details.forEach((d) => {
+          const dm = d.textContent.toLowerCase().includes(q);
+          d.style.display = dm ? '' : 'none';
+          if (dm) d.open = true;
+        });
+      }
+    }
+  }
+  noResult.style.display = visible === 0 ? 'block' : 'none';
+});
+
+// Active TOC highlight on scroll
+const tocLinks = [...toc.querySelectorAll('a')];
+const obs = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (e.isIntersecting) {
+      tocLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id));
+    }
+  }
+}, { rootMargin: '-80px 0px -65% 0px' });
+sections.forEach((s) => obs.observe(s));
+</script>
+</body>
+</html>

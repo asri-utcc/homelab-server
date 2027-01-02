@@ -30,9 +30,15 @@ button:disabled{opacity:.5;cursor:default}
 .dev{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
 .dev .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}
 .dev .name{font-weight:700;font-size:16px}
-.tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
-.tabs button{background:#21262d;border:1px solid var(--line);color:var(--fg)}
+.tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center}
+.tabs button,.tabs a.tab-link{background:#21262d;border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:9px 14px;font:inherit;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .tabs button.on{background:var(--acc);border-color:var(--acc)}
+.tabs a.tab-link{border-color:#1f6feb;color:#79c0ff}
+.tabs a.tab-link:hover{background:#16243a}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.card-head h2{margin:0}
+.guide-chip{font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid #1f6feb;color:#79c0ff;text-decoration:none;background:#132035;white-space:nowrap}
+.guide-chip:hover{background:#1b3050}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{color:var(--mut);font-weight:600}
@@ -49,7 +55,7 @@ th{color:var(--mut);font-weight:600}
 ol{padding-left:20px;margin:6px 0}
 a{color:#79c0ff}
 .btn{color:#fff}
-code{background:#21262d;padding:1px 6px;border-radius:6px}
+code{background:#21262d;padding:1px 6px;border-radius:6px;overflow-wrap:anywhere;word-break:break-word}
 .hide{display:none!important}
 </style>
 </head>
@@ -230,29 +236,30 @@ function renderAdmin() {
   const userName = (e) => (A.users.find((x) => x.email === e) || {}).name || e;
   const profOpts = (cur) => Object.entries(ME.profiles).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
   return `
-  <div class="card"><h2>🩺 สถานะระบบ</h2><div class="row">
+  <div class="card"><div class="card-head"><h2>🩺 สถานะระบบ</h2><a class="guide-chip" href="${BASE}admin/guide#sec-troubleshoot">📘 คู่มือแก้ปัญหา</a></div><div class="row">
     <span class="badge ${A.firewall.ok ? 'b-ok' : 'b-bad'}">🧱 Firewall ${A.firewall.ok ? 'OK' : 'FAIL'} · ${esc(ago(A.firewall.at))}</span>
     <span class="badge ${A.dns.listening ? 'b-ok' : 'b-bad'}">🧭 DNS ${A.dns.listening ? 'OK' : 'DOWN'} · local ${A.dns.local} / fwd ${A.dns.forwarded} / fail ${A.dns.failed}</span>
     <span class="badge">Endpoint ${esc(A.server.endpoint)}:51820/udp</span>
     <span class="badge">วง family ${esc(A.server.familyCidr)}</span>
     <span class="badge ${A.server.googleEnabled ? 'b-ok' : ''}">Google login ${A.server.googleEnabled ? 'เปิด' : 'ปิด'}</span>
     <button class="sec" id="recon">🔁 Sync ตอนนี้</button></div>
-    ${A.firewall.error ? `<p class="b-bad">${esc(A.firewall.error)}</p>` : ''}
-    ${A.server.googleEnabled ? '' : `<p class="mut">เปิด Google login: สร้าง OAuth Client (Web) แล้วใส่ redirect URI <code>${esc(A.server.googleRedirect)}</code></p>`}
+    ${A.firewall.error ? `<p class="b-bad">${esc(A.firewall.error)} · <a href="${BASE}admin/guide#ts-fw">วิธีแก้</a></p>` : ''}
+    ${!A.dns.listening ? `<p class="b-bad">DNS ภายในไม่ตอบ · <a href="${BASE}admin/guide#ts-dns">วิธีแก้</a></p>` : ''}
+    ${A.server.googleEnabled ? '' : `<p class="mut">เปิด Google login: สร้าง OAuth Client (Web) แล้วใส่ redirect URI <code>${esc(A.server.googleRedirect)}</code> · <a href="${BASE}admin/guide#sec-google">ดูขั้นตอน</a></p>`}
   </div>
-  <div class="card"><h2>🔔 รออนุมัติ (${pending.length})</h2>
+  <div class="card"><div class="card-head"><h2>🔔 รออนุมัติ (${pending.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-approvals">📘 ดูขั้นตอน</a></div>
     ${pending.map((r) => `<div class="dev"><div class="top"><div><b>${esc(reqLabel(r))}</b><div class="mut">${esc(userName(r.email))} &lt;${esc(r.email)}&gt; · ${esc(date(r.createdAt))}</div>${r.reason ? `<div>💬 ${esc(r.reason)}</div>` : ''}</div>
       <div class="row">${r.type === 'internet' ? `<select data-days="${r.id}" style="width:auto">${[1, 3, 7, 30, 0].map((d) => `<option value="${d}" ${d === r.days ? 'selected' : ''}>${d ? d + ' วัน' : 'ถาวร'}</option>`).join('')}</select>` : ''}
       <button class="ok" data-approve="${r.id}">✅ อนุมัติ</button><button class="bad" data-deny="${r.id}">✖ ไม่อนุมัติ</button></div></div></div>`).join('') || '<p class="mut">ไม่มีคำขอค้าง</p>'}
   </div>
-  <div class="card"><h2>👥 สมาชิก (${A.users.length})</h2><div class="scroll"><table>
+  <div class="card"><div class="card-head"><h2>👥 สมาชิก (${A.users.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-users">📘 คู่มือสมาชิก</a></div><div class="scroll"><table>
     <tr><th>ชื่อ / อีเมล</th><th>สถานะ</th><th>บทบาท</th><th>เครื่อง</th><th>พอร์ตเพิ่ม</th><th></th></tr>
     ${A.users.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="mut">${esc(x.email)} · ${esc(x.via || '')} · ล่าสุด ${esc(ago(x.lastLoginAt))}</div></td>
       <td>${statusBadge(x.status)}</td><td>${esc(x.role)}</td><td>${x.devices}/${x.deviceLimit}</td><td>${esc((x.extraPorts || []).join(', ') || '-')}</td>
       <td class="row">${x.status !== 'active' ? `<button class="ok" data-ustat="${esc(x.email)}" data-v="active">เปิด</button>` : `<button class="sec" data-ustat="${esc(x.email)}" data-v="suspended">ระงับ</button>`}
       <button class="sec" data-uedit="${esc(x.email)}">แก้</button><button class="bad" data-udel="${esc(x.email)}">ลบ</button></td></tr>`).join('')}
   </table></div></div>
-  <div class="card"><h2>🖥️ เครื่องในวง family (${A.devices.length})</h2><div class="scroll"><table>
+  <div class="card"><div class="card-head"><h2>🖥️ เครื่องในวง family (${A.devices.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-devices">📘 คู่มือเครื่อง</a></div><div class="scroll"><table>
     <tr><th>เครื่อง</th><th>เจ้าของ</th><th>สถานะ</th><th>โปรไฟล์</th><th>ออกเน็ต</th><th>ใช้งาน</th><th></th></tr>
     ${A.devices.map((d) => `<tr><td><b>${esc(KIND[d.kind] || '')} ${esc(d.name)}</b><div class="mut">${esc(d.address)} · ${esc(d.dnsName)}<br>หมดอายุ ${esc(date(d.expiresAt))}</div></td>
       <td>${esc(userName(d.owner))}</td>
@@ -263,18 +270,18 @@ function renderAdmin() {
       <td class="row">${d.status === 'disabled' ? `<button class="ok" data-dstat="${d.id}" data-v="active">เปิด</button>` : `<button class="sec" data-dstat="${d.id}" data-v="disabled">ปิด</button>`}
       <button class="sec" data-dext="${d.id}">+180 วัน</button>${d.allowed ? `<button class="sec" data-qr="${d.id}" data-v="apps">QR</button>` : ''}<button class="bad" data-ddel="${d.id}">ลบ</button></td></tr>`).join('')}
   </table></div></div>
-  <div class="card"><h2>🎟️ ลิงก์เชิญ</h2>
+  <div class="card"><div class="card-head"><h2>🎟️ ลิงก์เชิญ</h2><a class="guide-chip" href="${BASE}admin/guide#sec-invites">📘 วิธีชวนญาติ</a></div>
     <div class="row"><input id="iemail" class="grow" placeholder="ล็อกอีเมล (เว้นว่าง = ใครก็ใช้ได้)"><select id="idays" style="width:auto"><option value="1">1 วัน</option><option value="7" selected>7 วัน</option><option value="30">30 วัน</option></select>
       <select id="iuses" style="width:auto"><option value="1">ใช้ได้ 1 คน</option><option value="5">5 คน</option><option value="20">20 คน</option></select>
       <label class="row mut"><input type="checkbox" id="isend" style="width:auto"> ส่งอีเมลเชิญ</label><button id="inew">สร้างลิงก์</button></div>
     <div class="scroll" style="margin-top:10px"><table><tr><th>ลิงก์</th><th>สำหรับ</th><th>ใช้แล้ว</th><th>หมดอายุ</th><th></th></tr>
       ${A.invites.map((i) => `<tr><td><code style="word-break:break-all">${esc(i.link)}</code></td><td>${esc(i.email || 'ทุกคน')}</td><td>${i.used}/${i.maxUses}</td><td>${i.revoked ? 'ยกเลิกแล้ว' : esc(date(i.expiresAt))}</td><td>${!i.revoked ? `<button class="sec" data-copy="${esc(i.link)}">คัดลอก</button><button class="bad" data-irev="${esc(i.code)}">ยกเลิก</button>` : ''}</td></tr>`).join('')}
     </table></div></div>
-  <div class="card"><h2>🔑 Peer เดิม (นอกระบบ family — จัดการใน lab-dashboard)</h2><div class="scroll"><table>
+  <div class="card"><div class="card-head"><h2>🔑 Peer เดิม (นอกระบบ family — จัดการใน lab-dashboard)</h2><a class="guide-chip" href="${BASE}admin/guide#sec-legacy">📘 หมายเหตุ</a></div><div class="scroll"><table>
     <tr><th>ชื่อ</th><th>IP</th><th>สถานะ</th><th>ใช้งาน</th></tr>
     ${A.legacy.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.address)}</td><td>${c.enabled ? (c.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">${esc(ago(c.latestHandshake))}</span>`) : '<span class="badge b-bad">ปิด</span>'}</td><td class="mut">↓${bytes(c.tx)} ↑${bytes(c.rx)} ${esc(c.endpoint)}</td></tr>`).join('')}
   </table></div></div>
-  <div class="card"><h2>📜 Audit log</h2><div class="scroll" style="max-height:420px;overflow:auto"><table>
+  <div class="card"><div class="card-head"><h2>📜 Audit log</h2><a class="guide-chip" href="${BASE}admin/guide#sec-audit">📘 ดูความหมาย</a></div><div class="scroll" style="max-height:420px;overflow:auto"><table>
     ${A.audit.map((a) => `<tr><td class="mut" style="white-space:nowrap">${esc(date(a.t))}</td><td>${esc(a.who)}</td><td><b>${esc(a.action)}</b></td><td class="mut">${esc(JSON.stringify(a.detail))}</td></tr>`).join('')}
   </table></div></div>`;
 }
@@ -317,7 +324,7 @@ async function load() {
   if (ME.isAdmin) { try { ADMIN = await api('api/admin/overview'); } catch (e) { ADMIN = null; toast('admin: ' + e.message); } }
   if (!ME.isAdmin) tab = 'me';
   const pend = ADMIN ? ADMIN.requests.filter((r) => r.status === 'pending').length : 0;
-  const tabs = ME.isAdmin ? `<div class="tabs"><button data-tab="me" class="${tab === 'me' ? 'on' : ''}">📱 ของฉัน</button><button data-tab="admin" class="${tab === 'admin' ? 'on' : ''}">🛠️ แอดมิน${pend ? ` (${pend})` : ''}</button></div>` : '';
+  const tabs = ME.isAdmin ? `<div class="tabs"><button data-tab="me" class="${tab === 'me' ? 'on' : ''}">📱 ของฉัน</button><button data-tab="admin" class="${tab === 'admin' ? 'on' : ''}">🛠️ แอดมิน${pend ? ` (${pend})` : ''}</button><a class="tab-link" href="${BASE}admin/guide">📘 คู่มือแอดมิน</a></div>` : '';
   $('#app').innerHTML = tabs + (tab === 'admin' && ADMIN ? renderAdmin() : renderMember());
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', tab === 'admin' ? '#admin' : '#'); load(); });
   bindMember();

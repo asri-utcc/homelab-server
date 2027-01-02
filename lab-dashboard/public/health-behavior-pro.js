@@ -32,13 +32,6 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  function weekKey() {
-    const d = new Date();
-    const first = new Date(d.getFullYear(), 0, 1);
-    const wk = Math.ceil((((d - first) / 86400000) + first.getDay() + 1) / 7);
-    return `${d.getFullYear()}-W${wk}`;
-  }
-
   function readJson(k, fb) {
     try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fb; } catch (_) { return fb; }
   }
@@ -68,13 +61,12 @@
     return list;
   }
 
-  function getGraceShieldStatus() {
-    const used = readJson(`wbp_shield_${weekKey()}`, false);
-    return { available: !used, week: weekKey() };
-  }
-  function useGraceShield() {
-    writeJson(`wbp_shield_${weekKey()}`, true);
-    return getGraceShieldStatus();
+  // โล่เก็บฝั่งเซิร์ฟเวอร์ (/api/weight/grace) เพื่อให้สตรีคจริงไม่แตก และตรงกันทุกเครื่อง
+  async function useGraceShield() {
+    const r = await fetch('/api/weight/grace', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    return j.grace;
   }
 
   // Compute single highest-impact "Now Focus" action based on clock + real health state
@@ -92,7 +84,8 @@
     const hasStrength = workouts.some((w) => w.kind === 'strength');
 
     // Late night guard (20:30 - 04:59)
-    if (hr >= 20 || hr < 5) {
+    const min = new Date().getMinutes();
+    if ((hr === 20 && min >= 30) || hr > 20 || hr < 5) {
       return {
         tone: 'rose',
         tag: '🌙 โหมดปิดครัว & พักฟื้น',
@@ -127,8 +120,8 @@
       }
     }
 
-    // Workout prompt in afternoon/evening
-    if (hr >= 15 && hr < 20 && isWorkoutDay && !hasStrength) {
+    // Workout prompt in afternoon/evening (ก่อนปิดครัว 20:30)
+    if (hr >= 15 && hr <= 20 && isWorkoutDay && !hasStrength) {
       return {
         tone: 'emerald',
         tag: '🏋️ คิวออกกำลังกายวันนี้',
@@ -236,14 +229,15 @@
     });
   }
 
-  function renderHabit66Card(el, progress = {}) {
+  function renderHabit66Card(el, progress = {}, onUpdate) {
     if (!el) return;
     const streak = Number(progress.streak || 0);
     const best = Math.max(streak, Number(progress.bestStreak || 0));
-    const daysDone = Math.max(streak, Math.min(66, (progress.history || []).filter((h) => h.points >= 20).length));
+    const habitDays = progress.habitDays != null ? Number(progress.habitDays) : (progress.history || []).filter((h) => h.points >= 20).length;
+    const daysDone = Math.min(66, Math.max(streak, habitDays));
     const pct = Math.min(100, Math.round((daysDone / 66) * 100));
     const stage = daysDone >= 46 ? 'เฟส 3 · นิสัยเริ่มอัตโนมัติแล้ว!' : (daysDone >= 22 ? 'เฟส 2 · กำลังสร้างร่องสมอง' : 'เฟส 1 · วางรากฐาน 21 วันแรก');
-    const shield = getGraceShieldStatus();
+    const shield = progress.grace || { available: false };
     const nsvs = getNsvList().slice(0, 4);
 
     el.innerHTML = `
@@ -264,7 +258,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:12px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);margin-bottom:10px;">
         <div style="font-size:11.5px;line-height:1.4;">
           <b>🛡️ โล่กันสตรีคแตก (Grace Shield)</b>
-          <div style="opacity:0.75;">${shield.available ? 'มี 1 สิทธิ์สัปดาห์นี้ — ถ้าวันไหนหลุดไม่ต้องท้อ ใช้โล่ต่อจังหวะได้เลย' : 'ใช้โล่สัปดาห์นี้ไปแล้ว — รีเซ็ตใหม่อาทิตย์หน้า'}</div>
+          <div style="opacity:0.75;">${shield.available ? 'มี 1 สิทธิ์ทุก 7 วัน — เมื่อวานลืมบันทึก? กดใช้โล่ สตรีคไม่แตก' : `ใช้โล่ไปแล้ว — ใช้ได้อีกครั้ง ${shield.nextAvailable ? shield.nextAvailable.slice(5) : 'รอบหน้า'}`}</div>
         </div>
         <button type="button" id="wbpUseShield" ${shield.available ? '' : 'disabled'} style="flex:none;padding:6px 10px;border-radius:10px;border:1px solid rgba(56,189,248,0.45);background:${shield.available ? 'rgba(56,189,248,0.2)' : 'transparent'};color:inherit;font-size:11.5px;font-weight:700;cursor:${shield.available ? 'pointer' : 'default'};opacity:${shield.available ? 1 : 0.45};">${shield.available ? 'ใช้โล่' : 'ใช้แล้ว'}</button>
       </div>
@@ -275,14 +269,28 @@
       ${nsvs.length ? `<div style="display:grid;gap:4px;">${nsvs.map((n) => `<div style="font-size:11.5px;padding:5px 8px;border-radius:8px;background:rgba(16,217,152,0.08);display:flex;justify-content:space-between;"><span>${n.text}</span><small style="opacity:0.6;">${n.date.slice(5)}</small></div>`).join('')}</div>` : '<div style="font-size:11.5px;opacity:0.65;">แตะปุ่มด้านบนเพื่อเก็บชัยชนะเล็กๆ วันนี้ — สมองจำรางวัลบวกได้ดีกว่าตัวเลขตาชั่ง!</div>'}
     `;
 
-    el.querySelector('#wbpUseShield')?.addEventListener('click', () => {
-      useGraceShield();
-      renderHabit66Card(el, progress);
+    el.querySelector('#wbpUseShield')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const g = await useGraceShield();
+        const note = document.createElement('div');
+        note.style.cssText = 'font-size:11.5px;color:#6EE7B7;margin-top:6px;';
+        note.textContent = `🛡️ ใช้โล่กับวันที่ ${g.date.slice(5)} แล้ว — สตรีคต่อเนื่อง`;
+        btn.closest('div').after(note);
+        if (typeof onUpdate === 'function') onUpdate();
+      } catch (err) {
+        btn.disabled = false;
+        const note = document.createElement('div');
+        note.style.cssText = 'font-size:11.5px;color:#FCA5A5;margin-top:6px;';
+        note.textContent = '❌ ' + err.message;
+        btn.closest('div').after(note);
+      }
     });
     el.querySelectorAll('.wbp-nsv-add').forEach((b) => {
       b.addEventListener('click', () => {
         addNsv(b.dataset.nsv);
-        renderHabit66Card(el, progress);
+        renderHabit66Card(el, progress, onUpdate);
       });
     });
   }

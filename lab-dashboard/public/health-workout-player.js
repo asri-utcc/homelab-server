@@ -321,6 +321,8 @@
       tickTimer: null,
       beatTimer: null,
       lastSpokenSec: -1,
+      exitArmedUntil: 0,
+      lastTickAt: 0,
     };
 
     const root = document.createElement('div');
@@ -344,9 +346,18 @@
     }
 
     function closePlayer(force = false) {
-      if (!force && state.phase !== 'done' && state.completedSteps > 0) {
-        const ok = confirm('ออกจากคลาสตอนนี้ใช่ไหม? (ความคืบหน้าในคลาสนี้จะยังไม่ถูกบันทึก)');
-        if (!ok) return;
+      // ไม่พึ่ง confirm() (บาง WebView ไม่มี dialog → คืน false จนออกไม่ได้) → แตะปุ่มออกซ้ำภายใน 3 วิแทน
+      if (!force && state.phase !== 'done' && state.completedSteps > 0 && !(state.exitArmedUntil > Date.now())) {
+        state.exitArmedUntil = Date.now() + 3000;
+        const back = root.querySelector('#wgpBack');
+        if (back) {
+          back.textContent = 'แตะอีกครั้งเพื่อออก (ยังไม่บันทึก)';
+          back.style.width = 'auto';
+          back.style.padding = '0 12px';
+          back.style.fontSize = '13px';
+          setTimeout(() => { if (root.isConnected && state.exitArmedUntil <= Date.now()) render(); }, 3100);
+        }
+        return;
       }
       stopTimers();
       cleanupStage();
@@ -410,10 +421,15 @@
 
     function ensureTickLoop() {
       if (state.tickTimer) clearInterval(state.tickTimer);
+      state.lastTickAt = performance.now();
       state.tickTimer = setInterval(() => {
+        // ใช้เวลาจริงที่ผ่านไป (แท็บถูกหน่วง timer ตอนจอดับ/สลับแอป เวลาจะไม่เพี้ยน) · จำกัด 1 วิ/tick กันข้ามท่ารวด
+        const nowT = performance.now();
+        const dt = Math.min(1, Math.max(0, (nowT - state.lastTickAt) / 1000));
+        state.lastTickAt = nowT;
         if (state.paused || state.phase === 'done') return;
         const speedMul = state.phase === 'work' ? SPEED_STEPS[state.speedIdx] : 1;
-        state.remSec -= 0.2 * speedMul;
+        state.remSec -= dt * speedMul;
         const secCeil = Math.ceil(state.remSec);
 
         // 3-2-1 audio countdown cues
@@ -519,22 +535,32 @@
               <div class="wgp-rest-next-card" style="text-align:center;"><b style="font-size:22px;color:#0EA5E9;">${mins} น.</b><div style="font-size:11.5px;opacity:0.7;">เวลาจริง</div></div>
               <div class="wgp-rest-next-card" style="text-align:center;"><b style="font-size:22px;color:#F59E0B;">~${Math.round(state.estKcal)}</b><div style="font-size:11.5px;opacity:0.7;">kcal</div></div>
             </div>
-            <button type="button" id="wgpSaveFinish" class="wgp-main-cta solid" style="max-width:420px;">
-              <span class="wgp-main-cta-label">✅ บันทึกผลลงระบบสุขภาพ &amp; ปิด</span>
+            <button type="button" id="wgpSaveFinish" class="wgp-main-cta solid" style="max-width:420px;" ${state.completedSteps ? '' : 'disabled'}>
+              <span class="wgp-main-cta-label">${state.completedSteps ? '✅ บันทึกผลลงระบบสุขภาพ &amp; ปิด' : 'ข้ามทุกท่า — ไม่มีผลให้บันทึก'}</span>
             </button>
+            <div id="wgpSaveErr" style="font-size:12.5px;color:#EF4444;min-height:16px;"></div>
             <button type="button" id="wgpCloseOnly" class="wgp-nav-btn">ปิดโดยไม่บันทึก</button>
           </div>`;
         root.querySelector('#wgpSaveFinish').onclick = async (e) => {
           const btn = e.currentTarget;
           btn.disabled = true;
+          if (!state.completedSteps) return;
           try {
-            await fetch('/api/weight/workouts', {
+            const r = await fetch('/api/weight/workouts', {
               method: 'POST', credentials: 'same-origin',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ kind: state.kind, minutes: mins, note: `${state.title} (${state.completedSteps} เซ็ต)` }),
+              body: JSON.stringify({ kind: state.kind, minutes: mins, kcal: Math.round(state.estKcal), note: `${state.title} (${state.completedSteps} เซ็ต)` }),
             });
-            if (typeof opts.onComplete === 'function') opts.onComplete({ minutes: mins, steps: state.completedSteps, kcal: state.estKcal });
-          } catch (_) {}
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
+          } catch (err) {
+            // บันทึกไม่ติด → อย่าปิดทิ้ง ให้กดลองใหม่ได้ (ผลคลาสยังอยู่)
+            btn.disabled = false;
+            const el = root.querySelector('#wgpSaveErr');
+            if (el) el.textContent = `❌ บันทึกไม่สำเร็จ (${err.message}) — ตรวจเน็ตแล้วกดอีกครั้ง`;
+            return;
+          }
+          try { if (typeof opts.onComplete === 'function') opts.onComplete({ minutes: mins, steps: state.completedSteps, kcal: state.estKcal }); } catch (_) {}
           closePlayer(true);
         };
         root.querySelector('#wgpCloseOnly').onclick = () => closePlayer(true);

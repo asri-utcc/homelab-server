@@ -249,8 +249,9 @@ function ageFromProfile() {
         const p = personalDb.getProfile();
         const m = String(p.birth_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
         if (!m) return null;
-        const y = Number(m[1]);
-        const age = new Date().getFullYear() - (y > 2400 ? y - 543 : y);
+        const y = Number(m[1]) > 2400 ? Number(m[1]) - 543 : Number(m[1]);
+        const [ty, tm, td] = bkkDate().split('-').map(Number);
+        const age = ty - y - ((tm < Number(m[2]) || (tm === Number(m[2]) && td < Number(m[3]))) ? 1 : 0);
         return age >= 15 && age <= 95 ? age : null;
     } catch (_) { return null; }
 }
@@ -1292,15 +1293,20 @@ function cleanupOrphanPhotos() {
 // ── Workouts / water / activity from watch ──────────────────────────────────
 function addWorkout({ kind = 'strength', minutes = null, kcal = null, note = '', ts = Date.now() } = {}) {
     const k = ['strength', 'walk', 'cardio', 'sport', 'other'].includes(kind) ? kind : 'other';
+    const mins = num(minutes);
+    const kc = num(kcal);
+    if (mins != null && (mins < 0 || mins > 600)) throw new Error('จำนวนนาทีไม่ถูกต้อง');
+    if (kc != null && (kc < 0 || kc > 5000)) throw new Error('แคลอรี่ไม่ถูกต้อง');
     const info = db().prepare('INSERT INTO wl_workouts (ts, date, kind, minutes, kcal, source, note) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(ts, bkkDate(ts), k, num(minutes), num(kcal), 'manual', String(note || '').slice(0, 200));
+        .run(ts, bkkDate(ts), k, mins, kc, 'manual', String(note || '').slice(0, 200));
     return { id: Number(info.lastInsertRowid), date: bkkDate(ts), kind: k };
 }
 function deleteWorkout(id) { return db().prepare('DELETE FROM wl_workouts WHERE id = ?').run(Number(id)).changes > 0; }
 
 function addWater(ml = 250, date = bkkDate()) {
     const v = Math.round(num(ml, 250));
-    db().prepare('INSERT INTO wl_daily (date, water_ml) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET water_ml = MAX(0, water_ml + excluded.water_ml)').run(date, v);
+    if (!v || v < -3000 || v > 3000) throw new Error('ปริมาณน้ำไม่ถูกต้อง');
+    db().prepare('INSERT INTO wl_daily (date, water_ml) VALUES (?, MAX(0, ?)) ON CONFLICT(date) DO UPDATE SET water_ml = MAX(0, water_ml + ?)').run(date, v, v);
     return db().prepare('SELECT water_ml FROM wl_daily WHERE date = ?').get(date).water_ml;
 }
 
@@ -1475,16 +1481,18 @@ function computeProgress(s, lw, t, watch) {
         total += sc.points;
         history.push({ date: d, ...a, steps: w.steps || 0, points: sc.points, parts: sc.parts });
     }
-    // สตรีค: วันติดต่อกันที่บันทึกอาหาร ≥ 2 มื้อ (วันนี้ยังไม่จบ ไม่ตัดสตรีค)
+    // สตรีค: วันติดต่อกันที่บันทึกอาหาร ≥ 2 มื้อ (วันนี้ยังไม่จบ ไม่ตัดสตรีค · วันที่ใช้โล่ Grace Shield ไม่ตัดสตรีค)
+    const grace = new Set(graceDays());
     let streak = 0;
     for (let i = history.length - 1; i >= 0; i--) {
         if (history[i].meals >= 2) streak += 1;
-        else if (history[i].date === today) continue;
+        else if (history[i].date === today || grace.has(history[i].date)) continue;
         else break;
     }
     let bestStreak = 0;
     let run = 0;
-    for (const h of history) { run = h.meals >= 2 ? run + 1 : 0; bestStreak = Math.max(bestStreak, run); }
+    for (const h of history) { run = h.meals >= 2 ? run + 1 : (grace.has(h.date) ? run : 0); bestStreak = Math.max(bestStreak, run); }
+    const habitDays = Math.min(66, history.filter((h) => h.points >= 20).length);
     const lvlIdx = LEVELS.reduce((acc, l, i) => (total >= l[0] ? i : acc), 0);
     const next = LEVELS[lvlIdx + 1];
 
@@ -1527,8 +1535,30 @@ function computeProgress(s, lw, t, watch) {
         startKg, currentKg: round(cur, 1), lastScaleKg: lw.lastScale, lastWeighDate: lw.lastDate, goalKg: s.goalWeightKg,
         lostKg: lost, toGoKg: toGo, pct: Math.max(0, Math.min(100, pct || 0)), bmi, bmiClass: bmiClass(bmi),
         ratePerWeek, eta, points: total, level: { idx: lvlIdx + 1, name: LEVELS[lvlIdx][1], next: next ? { at: next[0], name: next[1] } : null },
-        streak, bestStreak, milestones, history: history.slice(-35), stepGoal: sg,
+        streak, bestStreak, habitDays, grace: graceStatus(), milestones, history: history.slice(-35), stepGoal: sg,
     };
+}
+
+// ── Grace Shield: ลืมบันทึก 1 วัน/7 วัน ไม่ตัดสตรีค ─────────────────────────────
+function graceDays() {
+    const v = kvGet('grace_days', []);
+    return Array.isArray(v) ? v.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
+}
+function graceStatus(today = bkkDate()) {
+    const days = graceDays();
+    const recent = days.filter((d) => daysBetween(d, today) < 7);
+    const last = days.length ? days[days.length - 1] : null;
+    return { available: !recent.length, lastUsed: last, nextAvailable: recent.length ? addDays(recent[recent.length - 1], 7) : null };
+}
+/** ใช้โล่กับ "เมื่อวาน" — ได้เฉพาะถ้าเมื่อวานบันทึกไม่ครบ 2 มื้อ และยังไม่ได้ใช้ในรอบ 7 วัน */
+function useGrace(today = bkkDate()) {
+    const st = graceStatus(today);
+    if (!st.available) throw new Error(`ใช้โล่ไปแล้วในรอบ 7 วัน — ใช้ได้อีกครั้ง ${st.nextAvailable}`);
+    const y = addDays(today, -1);
+    const n = db().prepare('SELECT COUNT(*) AS n FROM wl_meals WHERE date = ?').get(y).n;
+    if (n >= 2) throw new Error('เมื่อวานบันทึกครบแล้ว สตรีคไม่ได้แตก — เก็บโล่ไว้ใช้วันที่พลาดจริง');
+    kvSet('grace_days', [...graceDays(), y].slice(-60));
+    return { date: y, ...graceStatus(today) };
 }
 
 // ── Today view ───────────────────────────────────────────────────────────────
@@ -1887,6 +1917,7 @@ function createWeightCoachManager({ pushManager = null, phoneBridge = null, getH
                 sendJson(res, 200, { ok: true, water: addWater(body && body.ml) });
                 return true;
             }
+            if (req.method === 'POST' && p === '/api/weight/grace') { sendJson(res, 200, { ok: true, grace: useGrace() }); return true; }
             if (req.method === 'GET' && p === '/api/weight/weekly') { sendJson(res, 200, { ok: true, report: weeklyReport() }); return true; }
             if (req.method === 'GET' && p === '/api/weight/plan') {
                 const s = getSettings();

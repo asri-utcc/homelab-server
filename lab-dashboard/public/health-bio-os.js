@@ -405,15 +405,15 @@
     // 2c. Behavioral Science Pro (Now Focus + Environment Architect + 66-Day Habit Automaticity)
     if (window.WahidBehaviorPro) {
       WahidBehaviorPro.renderNowFocus($('cmd-now-focus'), w, DASH, {
-        sos: () => openSosModal?.(),
-        water500: () => logWaterDelta?.(500),
+        sos: () => openCravingSos(),
+        water500: () => addWaterMl(500),
         start_workout: () => launchDesktopGuidedClass(0),
         quick_burn: () => window.WahidWorkoutPlayer?.launchQuickProgram('fat_burn_7', () => loadDashboard()),
         log_meal: () => $('btn-open-meal-2')?.click(),
         photo_meal: () => $('btn-open-meal-2')?.click(),
       });
       WahidBehaviorPro.renderEnvironmentCard($('cmd-env-architect'));
-      WahidBehaviorPro.renderHabit66Card($('cmd-habit-66'), w.progress);
+      WahidBehaviorPro.renderHabit66Card($('cmd-habit-66'), w.progress, () => loadDashboard());
     }
 
     // 3. Readiness Score & 5 Sub-Bars

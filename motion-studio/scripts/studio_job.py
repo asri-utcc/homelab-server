@@ -330,12 +330,15 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "blueprint-sketch-vs-spec": "ภาพวาดเดียวแบ่งด้วยแนวขอบหมึกเปียก ฝั่งซ้ายเป็นสเก็ตช์ดินสอ ฝั่งขวาเป็นแบบพิมพ์เขียว สำหรับเปรียบเทียบหรือคำคม",
     },
     "look-47": {
-        "diorama-build-title": "วัตถุ 3D จิ๋วชิ้นเดียวกลางลานกระดาษครีม ประกอบตัวจากบล็อกที่ลอยมา กล้องหมุนรอบช้าๆ พร้อมการ์ดหัวข้อขาวไฮไลต์คำสำคัญสีเหลือง (ซีนเปิด/แนะนำเรื่อง)",
-        "diorama-steps-stack": "แท่นบล็อกขั้นบันไดสูงขึ้นทีละขั้น สูงสุด 4 ขั้น พร้อมหมุดป้ายชื่อขั้นตอนและตัวหมากสีแดงกระโดดขึ้นทีละขั้น (ใช้กับ steps/bullets)",
-        "diorama-measure-stat": "วัตถุหลักคู่กับแท่งสีเหลืองที่โตตามตัวเลข มีเส้นวัดระยะสีแดงและป้ายตัวเลขนับขึ้น (ใช้กับ stat)",
-        "diorama-compare-twin": "ไดโอรามาสองชุดซ้าย-ขวา ฝั่งที่แพ้เป็นภาพโปร่งแบบเอกซเรย์ พร้อม ✓/✕ และป้ายชื่อแต่ละฝั่ง (ใช้กับ compare)",
-        "diorama-xray-reveal": "วัตถุกลายเป็นโปร่งใสเผยแกนสีทองข้างใน พร้อมหมุดป้ายประเด็นรอบตัว หรือคำคมบนการ์ด (ใช้กับ quote/สรุป)",
-        "diorama-prop-hero": "วัตถุใหม่ที่วาดเฉพาะเรื่อง (ตาม direction.propBrief) ตั้งบนแท่นกระดาษครีม ประกอบตัวทีละส่วน + ของประกอบเด้งขึ้นตามจังหวะคำพูดพร้อมหมุดป้าย (ใช้ซ้ำได้ — ช็อตหลักของเนื้อหาเทคโนโลยี/วิทยาศาสตร์/ประวัติศาสตร์)",
+        "diorama-build-title": "ซีนเปิด: วัตถุจริงที่ AI วาดเฉพาะเรื่องตั้งบนเกาะกระดาษ/แท่นวงกลมพร้อมเส้นวงโคจรและของประกอบเด้งตามจังหวะคำพูด",
+        "diorama-steps-stack": "ขั้นตอน/ลำดับ: วัตถุหลักคู่กับโหนดตัวเลขวงกลมเชื่อมเส้นประและไอคอนประกอบแต่ละขั้น (ไม่วางกล่องสี่เหลี่ยมทื่อๆ)",
+        "diorama-measure-stat": "ตัวเลขสถิติ: วัตถุจริงคู่มาตรวัดหลากหลาย (เส้นวัดระยะแดง / หน้าปัดครึ่งวงกลม / เกจแนวนอน) — ใช้เฉพาะซีนที่มี field stat จริงเท่านั้น",
+        "diorama-compare-twin": "เปรียบเทียบ: แท่นวงรีคู่ซ้าย-ขวาเทียบวัตถุต่างกันจริง พร้อมป้าย VS และเครื่องหมาย ✓/✕ (ใช้กับ compare)",
+        "diorama-xray-reveal": "เจาะลึก/คำคม: วัตถุจริงพร้อมวงสแกนทองเผยแกนภายใน/รายละเอียดสำคัญ และหมุดป้ายอธิบายรอบตัว (ใช้กับ quote/สรุป)",
+        "diorama-prop-hero": "วัตถุเฉพาะเรื่อง (สลับ 4 เลย์เอาต์อัตโนมัติ: กลางเกาะ / ซ้าย-ข้อความขวา / ขวา-ข้อความซ้าย / วงไฮไลต์เรดาร์ — ใช้ซ้ำได้)",
+        "diorama-cutaway-lens": "แว่นขยายผ่าตัดขวาง: โชว์วัตถุจริงเต็มตาแล้วใช้เลนส์ขยายซูมจุดสำคัญพร้อมเส้นโยงประ (เหมาะกับกลไกวิทยาศาสตร์/ฟิสิกส์/โครงสร้าง — ใช้ซ้ำได้)",
+        "diorama-flow-path": "เส้นทางกระบวนการ: วางวัตถุ 2–3 ชิ้นตามเส้นโค้ง S-curve เชื่อมด้วยลูกศรประ (เหมาะกับกระบวนการผลิต/เหตุ→ผล — ใช้ซ้ำได้)",
+        "diorama-stage-diorama": "เวทีเกาะไดโอรามาเล่าเหตุการณ์: ฉากหลังภูเขากระดาษ + เกาะชั้นเดียววางวัตถุหลักกับของประกอบมีมิติหน้า-หลัง (เหมาะกับประวัติศาสตร์/เรื่องเล่า — ใช้ซ้ำได้)",
     },
     "look-48": {
         "sil-lane-walk": "ภาพกว้างในซอยโทนทองยามเย็น ตัวละครเงาเดินจริงตามรอยเท้าผ่านผู้คนและเด็กวิ่ง พร้อมหัวข้อเปิดบนท้องฟ้า (ซีนเปิด/เดินเรื่อง)",
@@ -1902,12 +1905,20 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
         extra_style_rules = ""
         if sid == "look-47":
             extra_style_rules = (
-                '- สไตล์ไดโอรามา: ใส่ "object" ใน direction เพื่อเลือกวัตถุ 3D หลักของซีน '
-                '(เช่น {"shot": "diorama-build-title", "object": "kaaba", "action": "..."}) เลือกจาก:\n'
-                + "\n".join(f"  - {k}: {v}" for k, v in DIORAMA_OBJECTS.items())
-                + "\n- เลือกวัตถุที่สื่อเรื่องของซีนนั้นจริงๆ ใช้วัตถุเดิมต่อเนื่องได้ถ้าเล่าเรื่องเดียวกัน\n"
-                + "- ถ้ารายการข้างบนไม่มีวัตถุที่ตรงเรื่อง (เช่น หูฟัง จอ OLED ชิป ถุงมือ เรือไวกิ้ง) ห้ามฝืนใช้ของใกล้เคียง "
-                "ให้ใช้ช็อต diorama-prop-hero แล้วบรรยายวัตถุที่ต้องวาดใหม่ใน propBrief แทน\n"
+                "- สไตล์ไดโอรามา v2 (look-47 — ห้ามกล่องสี่เหลี่ยมซ้ำซาก!): ระบบเรนเดอร์วัตถุเฉพาะเรื่องด้วย AI (`scene_props.py`) ทุกช็อตแล้ว!\n"
+                "- **บังคับใส่ \"propBrief\" ให้ละเอียดทุกซีน** บรรยายรูปร่างจริงของวัตถุ/หน้าตัด/กลไก/สถานที่ที่เห็นปุ๊บเข้าใจเลย (เช่น ซุ้มโค้ง, ถ้วยดินเผา, หน้าตัดชั้นดิน, เลนส์, ใบพัด, อวัยวะ) "
+                "และ **ห้ามสั่งให้วาดเป็นแค่กล่องสี่เหลี่ยมซ้อนๆ หรือหอคอยบล็อก!**\n"
+                "- **สลับช็อตให้สร้างสรรค์และหลากหลาย ห้ามใช้ช็อตเดียวกันติดกัน 2 ซีน!**\n"
+                "  - ซีนเปิด: diorama-build-title หรือ diorama-stage-diorama\n"
+                "  - กลไก/วิทยาศาสตร์/ฟิสิกส์: สลับใช้ diorama-cutaway-lens (แว่นขยายผ่าตัดขวาง), diorama-flow-path (เส้นทางกระบวนการ S-curve), diorama-prop-hero (สลับ 4 เลย์เอาต์)\n"
+                "  - เหตุการณ์/ประวัติศาสตร์/เรื่องเล่า: diorama-stage-diorama, diorama-flow-path, diorama-prop-hero\n"
+                "  - ขั้นตอน: diorama-steps-stack (โหนดวงกลมเชื่อมเส้นประ)\n"
+                "  - ตัวเลขสถิติ: diorama-measure-stat (ใช้เฉพาะซีนที่มี field \"stat\" จริงๆ เท่านั้น! ห้ามใส่กับซีนที่ไม่มี stat)\n"
+                "  - เปรียบเทียบ: diorama-compare-twin (แท่นคู่เทียบ 2 วัตถุต่างกันจริง — บรรยายทั้ง 2 ฝั่งใน propBrief)\n"
+                "  - คำคม/สรุป: diorama-xray-reveal (วงสแกนทองเผยแกนสำคัญ)\n"
+                "- ไม่จำเป็นต้องใส่ \"object\" เว้นแต่ต้องการ fallback เมื่อ AI วาดไม่ได้ (รายการ fallback: "
+                + ", ".join(DIORAMA_OBJECTS.keys())
+                + ") — ถ้าเป็นเนื้อหาศาสนาให้กำกับใน propBrief ว่าห้ามวาดใบหน้าบุคคลเสมอ\n"
             )
         elif sid == "look-48":
             extra_style_rules = (
@@ -2732,6 +2743,63 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
     scenes = [sc for sc in script.get("scenes") or [] if isinstance(sc, dict)]
     notes: list[str] = []
     metaphor_budget = 1
+    if sid == "look-47":
+        # Guarantee varied, topic-accurate StoryProp visuals in look-47 v2:
+        # - Never fall back to repetitive box towers just because direction.object is set
+        # - Never allow diorama-measure-stat on scenes without an actual stat value
+        # - Never use the same shot back-to-back
+        rotate_pool = ["diorama-stage-diorama", "diorama-cutaway-lens", "diorama-flow-path", "diorama-prop-hero"]
+        prev_shot = ""
+        rot_idx = 0
+        for i, sc in enumerate(scenes):
+            d = sc.get("direction") if isinstance(sc.get("direction"), dict) else {}
+            shot = str(d.get("shot") or "").strip().lower()
+            stat_obj = sc.get("stat") if isinstance(sc.get("stat"), dict) else None
+            has_stat = bool(stat_obj and str(stat_obj.get("value") if stat_obj.get("value") is not None else "").strip())
+            has_compare = bool(sc.get("compare"))
+            has_steps = isinstance(sc.get("steps"), list) and len(sc.get("steps")) >= 2
+            has_quote = bool((sc.get("quote") or {}).get("text")) if isinstance(sc.get("quote"), dict) else False
+            new_shot = shot
+
+            if shot == "diorama-measure-stat" and not has_stat:
+                new_shot = rotate_pool[rot_idx % len(rotate_pool)]
+                rot_idx += 1
+            elif not new_shot:
+                if i == 0:
+                    new_shot = "diorama-build-title"
+                elif has_stat:
+                    new_shot = "diorama-measure-stat"
+                elif has_compare:
+                    new_shot = "diorama-compare-twin"
+                elif has_steps:
+                    new_shot = "diorama-steps-stack"
+                elif has_quote and i == len(scenes) - 1:
+                    new_shot = "diorama-xray-reveal"
+                else:
+                    new_shot = rotate_pool[rot_idx % len(rotate_pool)]
+                    rot_idx += 1
+            elif new_shot == "diorama-build-title" and i > 0:
+                new_shot = rotate_pool[rot_idx % len(rotate_pool)]
+                rot_idx += 1
+
+            if new_shot == prev_shot:
+                for _ in range(len(rotate_pool)):
+                    cand = rotate_pool[rot_idx % len(rotate_pool)]
+                    rot_idx += 1
+                    if cand != prev_shot:
+                        new_shot = cand
+                        break
+            prev_shot = new_shot
+
+            needs_brief = not d.get("propBrief")
+            if new_shot != shot or needs_brief:
+                d = {**d, "shot": new_shot}
+                if needs_brief:
+                    d["propBrief"] = str(d.get("action") or sc.get("title") or "")[:220]
+                sc["direction"] = d
+                if new_shot != shot:
+                    notes.append(f"{sc.get('id') or i + 1}: {shot or '-'} → {new_shot}")
+        return notes
     if sid == "look-50":
         # Guarantee fresh visuals in look-50: prefer AI-drawn StoryProp shots, cap old cliché shots at 2/clip,
         # and never use the same shot back-to-back (except evidence scenes, which must never lose arabic/source).
@@ -2832,8 +2900,6 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
                 new_shot = prop_shot
             else:
                 metaphor_budget -= 1
-        elif sid == "look-47" and shot in ("diorama-build-title", "diorama-xray-reveal", "") and not d.get("object"):
-            new_shot = prop_shot
         elif not shot:
             new_shot = prop_shot
         if new_shot != shot:

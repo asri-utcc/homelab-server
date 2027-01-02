@@ -40,11 +40,13 @@ _PRESETS_PATH = SCRIPTS_DIR.parent / "assets" / "studio_style_presets.json"
 # Drawing grammar per style: keep the look, invent the objects.
 STYLE_ART: dict[str, str] = {
     "look-47": (
-        "Miniature paper-craft DIORAMA object seen in 3/4 isometric view (~30 degrees from above). Every solid shows "
-        "a light TOP face, a mid FRONT face and a darker SIDE face (same hue, 3 values). Chunky simplified toy-like "
-        "forms with slightly rounded corners, a thin warm-ink outline (#3A2E24, strokeWidth 2-3) and a soft "
-        "rgba(60,40,20,0.18) ellipse shadow under the base. Cream/kraft paper tones (#F3E9D6, #E0CFAE, #B9A27E) "
-        "with ONE saturated accent per prop (yellow #F2B630, red #D9453B, teal #2F8F8A or sky #6FA8DC)."
+        "Miniature paper-craft DIORAMA illustration seen in 3/4 isometric/elevated view (~25-35 degrees from above). "
+        "CRITICAL: draw the ACTUAL recognizable silhouette and authentic anatomy/parts of the real-world object "
+        "(arches, domes, curved vessels, cutaway cross-sections, gears, lenses, organs, terrain, tools, vehicles — "
+        "NEVER collapse the object into plain stacked rectangular boxes or generic cubes!). Show warm-ink outlines "
+        "(#3A2E24, strokeWidth 2-3), 2-3 flat tonal values per form (lit top, mid front, darker shade), slightly rounded "
+        "corners, and a soft rgba(60,40,20,0.16) shadow under the base. Cream/kraft paper base tones (#F3E9D6, #E0CFAE, "
+        "#B9A27E) plus 1-2 clear muted accents per prop (yellow #F2B630, red #C0392B, teal #2F8F8A, sky #6FA8DC, sage #7FA682)."
     ),
     "look-48": (
         "Golden-hour SILHOUETTE shadow-play. The object must read by its outline alone: body filled warm near-black "
@@ -547,12 +549,13 @@ def run_scene_props_stage(
             for sc in scenes
         ]
         targets = [sid for sid in (only or by_id.keys()) if sid in by_id]
-        # Religious-evidence scenes stay text-on-sky for look-47/48/49, unless look-50/51 explicitly provides a propBrief
+        # Religious-evidence scenes stay text-on-sky for look-48/49 only; look-47/50/51 ALWAYS draw topic props when briefed (or non-arabic scenes).
         targets = [
             sid
             for sid in targets
-            if not (by_id[sid].get("arabic") or by_id[sid].get("source"))
-            or (style_id in ("look-50", "look-51") and bool((by_id[sid].get("direction") or {}).get("propBrief")))
+            if (style_id == "look-47" and (not by_id[sid].get("arabic") or bool((by_id[sid].get("direction") or {}).get("propBrief"))))
+            or (style_id in ("look-50", "look-51") and (not (by_id[sid].get("arabic") or by_id[sid].get("source")) or bool((by_id[sid].get("direction") or {}).get("propBrief"))))
+            or not (by_id[sid].get("arabic") or by_id[sid].get("source"))
         ]
 
         existing = sj.read_json(job_dir / "scene_props.json", {}) or {}

@@ -85,17 +85,25 @@ const cam = cameraAt(localFrame, [
 
 ## 5. ใช้ผ่านโรงงานวิดีโอ (`/video-studio`, StyleDirector)
 
-`styleId: "look-47"` → `src/studio/styleDirector/batchS.tsx` · ซับไตเติลโหมด `card` อัตโนมัติ
+`styleId: "look-47"` → `src/studio/styleDirector/batchS.tsx` (v2 — 2027-01-02) · ซับไตเติลโหมด `card` อัตโนมัติ
+
+**กฎเหล็ก v2 (แก้ปัญหากล่องสี่เหลี่ยมซ้อนซ้ำซาก):**
+- **ทุกช็อตใช้ AI-drawn `scene.storyProps` เป็นพระเอกเสมอ** (`heroObject()` กล่อง 3D เป็นแค่ fallback สุดท้ายเมื่อไม่มี `storyProps` เท่านั้น)
+- **ห้ามใช้ `diorama-measure-stat` ในซีนที่ไม่มี `stat.value` จริง** และห้าม regex ดึงเลขหะดีษ/ปีจาก `subtitle`/`source` มาเป็น stat มั่วอีกต่อไป (แก้บั๊ก `2,743`)
+- **ปลดล็อก `scene_props.py`** ให้เจนวัตถุเฉพาะเรื่องสำหรับ `look-47` แม้มี `source` (และถ้ามี `propBrief` แม้มี `arabic`) — คงกฎห้ามวาดใบหน้าบุคคลเสมอ
+- **ยกเลิกแท่นสี่เหลี่ยม `box('plinth')` และลูกบาศก์ `debris` ลอยรก** — เปลี่ยนเป็นฐาน `island` / `archpad` / `disc` / `oval` และ 4 เลย์เอาต์หลากหลาย
 
 | shot | ใช้เมื่อ |
 |---|---|
-| `diorama-build-title` | ซีนเปิด/แนะนำเรื่อง — วัตถุประกอบตัวจากบล็อกลอย |
-| `diorama-steps-stack` | `steps` / `bullets` — แท่นขั้นบันได + หมากแดงกระโดด |
-| `diorama-measure-stat` | `stat` — แท่งเหลืองโตตามตัวเลข + เส้นวัด + นับขึ้น |
-| `diorama-compare-twin` | `compare` — สองไดโอรามา ฝั่งแพ้เป็น x-ray + ✓/✕ |
-| `diorama-xray-reveal` | `quote` / สรุป — วัตถุโปร่งเผยแกนทอง + หมุดประเด็น |
-
-AI เขียนบทเลือกวัตถุได้ด้วย `"direction": {"shot": "...", "object": "kaaba"}` (sanitize ใน `studio_job.py` → `DIORAMA_OBJECTS`)
+| `diorama-build-title` | ซีนเปิด — วัตถุจริงตั้งบนเกาะ/แท่นวงกลมพร้อมเส้นวงโคจรและของประกอบ |
+| `diorama-prop-hero` | วัตถุเฉพาะเรื่อง 4 เลย์เอาต์สลับอัตโนมัติ (กลางเกาะ / ซ้าย-ขวา / วงเรดาร์) — ใช้ซ้ำได้ |
+| `diorama-cutaway-lens` | แว่นขยายผ่าตัดขวางซูมกลไก/รายละเอียดสำคัญ — ใช้ซ้ำได้ |
+| `diorama-flow-path` | เส้นทางกระบวนการ S-curve เชื่อมวัตถุ 2–3 ชิ้นด้วยลูกศรประ — ใช้ซ้ำได้ |
+| `diorama-stage-diorama` | เวทีเกาะไดโอรามาเล่าเหตุการณ์ ฉากหลังภูเขากระดาษ + มีมิติหน้า-หลัง — ใช้ซ้ำได้ |
+| `diorama-steps-stack` | `steps`/`bullets` — วัตถุหลักคู่โหนดตัวเลขวงกลมเชื่อมเส้นประ |
+| `diorama-measure-stat` | `stat` (เฉพาะที่มี `stat.value` จริง) — เส้นวัดระยะแดง / หน้าปัดครึ่งวงกลม / เกจแนวนอน |
+| `diorama-compare-twin` | `compare` — แท่นวงรีคู่เทียบ 2 วัตถุต่างกันจริง + VS + ✓/✕ |
+| `diorama-xray-reveal` | `quote`/สรุป — วัตถุจริง + วงสแกนทองเผยแกนภายใน/รายละเอียดสำคัญ + หมุดป้าย |
 
 ## 6. ทำคลิปเฉพาะเรื่อง (bespoke) — แนะนำสำหรับเรื่องสถาปัตยกรรม/ประวัติศาสตร์
 

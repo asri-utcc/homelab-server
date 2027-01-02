@@ -40,7 +40,8 @@
   <div class="bar">
     <span class="pill" id="arm-pill">…</span>
     <select id="mode-select" title="วิธีบังคับเคอร์เซอร์">
-      <option value="index">☝ นิ้วชี้ (ไม่เมื่อย)</option>
+      <option value="two">✌ สองนิ้ว (นิ่ง+ไม่เมื่อย)</option>
+      <option value="index">☝ นิ้วชี้ (ไวสุด)</option>
       <option value="head">🙂 หันหน้า + จีบ</option>
       <option value="palm">🖐 ฝ่ามือ (แบบเดิม)</option>
     </select>
@@ -55,17 +56,25 @@
     <div id="hud"><span id="hud-mode">—</span><span id="hud-fps">0 FPS</span><span id="hud-gesture"></span></div>
     <div id="panel">
       <h3>✋ วิธีใช้</h3>
-      <p class="note">💡 <b>ไม่ต้องยกแขน:</b> วางศอกบนโต๊ะหรือที่วางแขน ให้มืออยู่ระดับอก/ท้อง แล้วกดกล้องลงนิดหน่อยให้เห็นมือ เคอร์เซอร์จะขยับตาม<b>การเคลื่อนของนิ้ว</b> ไม่ใช่ตำแหน่งแขน ขยับนิดเดียวก็ไปได้ทั้งจอ (ขยับเร็ว = ไปไกล, ขยับช้า = ละเอียด)</p>
+      <p class="note">💡 <b>ไม่ต้องยกแขน:</b> วางศอกบนโต๊ะหรือที่วางแขน ให้มืออยู่ระดับอก/ท้อง แล้วกดกล้องลงนิดหน่อยให้เห็นมือ เคอร์เซอร์จะขยับตาม<b>การเคลื่อนของมือ/นิ้ว</b> ไม่ใช่ตำแหน่งแขน ขยับนิดเดียวก็ไปได้ทั้งจอ (ขยับเร็ว = ไปไกล, ขยับช้า = ละเอียด)</p>
+      <table class="help" data-for="two">
+        <tr><td>✌</td><td><b>ชูนิ้วชี้+นิ้วกลางชิดกัน</b> แล้วขยับข้อมือ/มือเบาๆ = เลื่อนเมาส์ · เคอร์เซอร์ตาม<b>ข้อนิ้ว</b> ไม่ใช่ปลายนิ้ว ขยับปลายนิ้วหรือโป้งเคอร์เซอร์ไม่ไหล</td></tr>
+        <tr><td>👌</td><td><b>จีบโป้งแตะปลายนิ้วชี้ (หรือนิ้วกลาง)</b> แล้วปล่อย = คลิก · จีบสองทีเร็วๆ = ดับเบิลคลิก (ลงจุดเดิมเป๊ะ)</td></tr>
+        <tr><td>🎯</td><td>พอโป้งเริ่มเข้าใกล้ปลายนิ้ว เคอร์เซอร์จะ<b>หน่วงและจำจุดไว้</b> (วงเหลือง) คลิกจะลงจุดที่เล็งไว้ก่อนเริ่มจีบ</td></tr>
+        <tr><td>⏱</td><td><b>จีบค้างนิ่งๆ</b> จนวงเหลืองเต็ม (~0.65 วิ) แล้วปล่อย = คลิกขวา · <b>จีบค้างแล้วขยับมือ</b> = ลากวาง (ค้างนานแค่ไหนก็ลากได้)</td></tr>
+        <tr><td>🖐</td><td><b>แบมือค้างนิ่งครู่หนึ่ง</b> (ขึ้น ✋ จับหน้า) แล้วขยับขึ้น/ลง = เลื่อนหน้าจอ</td></tr>
+        <tr><td>✊</td><td><b>กำมือ</b> = ยกนิ้วออกจากทัชแพด (เคอร์เซอร์ค้าง) ย้ายมือไปตั้งหลักใหม่ได้</td></tr>
+      </table>
       <table class="help" data-for="index">
         <tr><td>☝</td><td><b>ชี้นิ้วชี้</b> แล้วขยับปลายนิ้ว/ข้อมือเบาๆ = เลื่อนเมาส์ (เหมือนทัชแพด)</td></tr>
         <tr><td>👉</td><td><b>กางนิ้วโป้งออก</b> (ท่าปืน) = พร้อมคลิก · <b>แตะโป้งลงข้างนิ้วชี้</b> แล้วยกขึ้น = คลิก · แตะสองครั้ง = ดับเบิลคลิก</td></tr>
-        <tr><td>⏱</td><td><b>กดโป้งค้างนิ่งๆ</b> ~0.65 วิ = คลิกขวา · <b>กดโป้งค้างแล้วขยับนิ้ว</b> = ลากวาง</td></tr>
+        <tr><td>⏱</td><td><b>กดโป้งค้างนิ่งๆ</b> ~0.65 วิ แล้วปล่อย = คลิกขวา · <b>กดโป้งค้างแล้วขยับนิ้ว</b> = ลากวาง</td></tr>
         <tr><td>✌</td><td><b>ชูสองนิ้ว</b> แล้วขยับขึ้น/ลง = เลื่อนหน้าจอ</td></tr>
         <tr><td>✊</td><td><b>งอนิ้วชี้/กำมือ</b> = ยกนิ้วออกจากทัชแพด (เคอร์เซอร์ค้างอยู่) ย้ายมือไปตั้งหลักใหม่ได้</td></tr>
       </table>
       <table class="help" data-for="head">
         <tr><td>🙂</td><td><b>หันหน้า/ขยับหัวเบาๆ</b> = เลื่อนเมาส์ (ตามปลายจมูก)</td></tr>
-        <tr><td>👌</td><td><b>จีบโป้ง+ชี้ มือไหนก็ได้</b> วางมือบนตัก/โต๊ะได้ แค่ให้กล้องเห็น = คลิก · จีบค้างนิ่ง = คลิกขวา · จีบค้างแล้วหันหน้า = ลากวาง</td></tr>
+        <tr><td>👌</td><td><b>จีบโป้ง+ชี้ มือไหนก็ได้</b> วางมือบนตัก/โต๊ะได้ แค่ให้กล้องเห็น = คลิก · จีบค้างนิ่งแล้วปล่อย = คลิกขวา · จีบค้างแล้วหันหน้า = ลากวาง</td></tr>
         <tr><td>😮</td><td>(เปิดในตั้งค่า) <b>อ้าปาก</b> = คลิก (อ้าค้างแล้วหันหน้า = ลาก) · <b>ยิ้ม</b> = คลิกขวา · <b>เลิกคิ้ว</b> = คำสั่งที่เลือก</td></tr>
         <tr><td>✌</td><td><b>ชูสองนิ้ว</b> แล้วขยับขึ้น/ลง = เลื่อนหน้าจอ</td></tr>
       </table>
@@ -85,7 +94,11 @@
       <p class="note">กล้องประมวลผลในเครื่องนี้เท่านั้น ภาพไม่ถูกส่งออก · หน้าต่างของโปรแกรมที่รันแบบ Administrator, หน้าจอ UAC และหน้าล็อกจอจะไม่รับคำสั่งจากมือ (ข้อจำกัดความปลอดภัยของ Windows)</p>
 
       <h3>🖱 เคอร์เซอร์</h3>
-      <div class="row"><label>วิธีบังคับ</label><select data-k="pointer"><option value="index">☝ นิ้วชี้ (ทัชแพดกลางอากาศ)</option><option value="head">🙂 หันหน้า + จีบนิ้ว</option><option value="palm">🖐 ฝ่ามือในกรอบ (แบบเดิม)</option></select></div>
+      <div class="row"><label>วิธีบังคับ</label><select data-k="pointer"><option value="two">✌ สองนิ้ว (ข้อนิ้วคุม + จีบคลิก)</option><option value="index">☝ นิ้วชี้ (ทัชแพดกลางอากาศ)</option><option value="head">🙂 หันหน้า + จีบนิ้ว</option><option value="palm">🖐 ฝ่ามือในกรอบ (แบบเดิม)</option></select></div>
+      <div class="row" data-for="two"><label>ความเร็วเคอร์เซอร์ (ต่ำ = ช้า/แม่น)</label><input type="range" data-k="twoSpeed" min="0.3" max="3" step="0.1"><span class="val"></span></div>
+      <div class="row" data-for="two"><label>ความไวการจีบ (สูง = จีบเบาก็คลิก)</label><input type="range" data-k="tfPinchOn" min="0.15" max="0.45" step="0.01"><span class="val"></span></div>
+      <div class="row" data-for="two"><label>ระยะโป้งที่เริ่มล็อกเป้า</label><input type="range" data-k="tfNear" min="0.3" max="0.9" step="0.01"><span class="val"></span></div>
+      <div class="row" data-for="two"><label>ความเร็วตอนล็อกเป้า (ต่ำ = นิ่ง)</label><input type="range" data-k="tfNearDamp" min="0" max="1" step="0.05"><span class="val"></span></div>
       <div class="row" data-for="index"><label>ความไวนิ้วชี้</label><input type="range" data-k="indexSpeed" min="0.3" max="3" step="0.1"><span class="val"></span></div>
       <div class="row" data-for="index"><label>วิธีคลิก</label><select data-k="indexClick"><option value="thumb">แตะนิ้วโป้ง (ท่าปืน)</option><option value="pinch">จีบโป้ง+ชี้</option></select></div>
       <div class="row" data-for="index"><label>ความไวนิ้วโป้ง (สูง = แตะเบาก็คลิก)</label><input type="range" data-k="thumbOn" min="0.35" max="0.65" step="0.01"><span class="val"></span></div>
@@ -93,8 +106,8 @@
       <div class="row" data-for="head"><label>😮 อ้าปาก = คลิก · 😁 ยิ้ม = คลิกขวา</label><input type="checkbox" data-k="faceClicks"></div>
       <div class="row" data-for="head"><label>ต้องทำหน้าชัดแค่ไหน (สูง = ต้องชัด)</label><input type="range" data-k="faceSize" min="0.6" max="1.6" step="0.05"><span class="val"></span></div>
       <div class="row" data-for="head"><label>🤨 เลิกคิ้ว</label><select data-act="browRaise"></select></div>
-      <div class="row" data-for="index head"><label>กดค้างนิ่ง = คลิกขวา</label><input type="checkbox" data-k="longPressRight"></div>
-      <div class="row" data-for="index head"><label>เวลากดค้าง (ms)</label><input type="range" data-k="longPressMs" min="400" max="1500" step="50"><span class="val"></span></div>
+      <div class="row" data-for="two index head"><label>กดค้างนิ่ง = คลิกขวา</label><input type="checkbox" data-k="longPressRight"></div>
+      <div class="row" data-for="two index head"><label>เวลากดค้าง (ms)</label><input type="range" data-k="longPressMs" min="400" max="1500" step="50"><span class="val"></span></div>
       <div class="row"><label>มือที่คุมเมาส์</label><select data-k="cursorHand"><option value="right">มือขวา</option><option value="left">มือซ้าย</option><option value="any">มือไหนก็ได้</option></select></div>
       <div class="row" data-for="palm"><label>โหมดชี้</label><select data-k="pointerMode"><option value="adaptive">Adaptive (แม่น+เร็ว)</option><option value="absolute">Absolute (ตรงตำแหน่ง)</option><option value="relative">Relative (แบบทัชแพด)</option></select></div>
       <div class="row"><label>กรองสั่น (ต่ำ = นิ่ง, สูง = ไว)</label><input type="range" data-k="minCutoff" min="0.2" max="3" step="0.1"><span class="val"></span></div>
@@ -105,12 +118,12 @@
 
       <h3>👆 คลิก</h3>
       <div class="row" data-for="palm head"><label>ความไวการจีบ</label><input type="range" data-k="pinchOn" min="0.18" max="0.5" step="0.01"><span class="val"></span></div>
-      <div class="row"><label>จีบนิ้วกลาง = คลิกขวา</label><input type="checkbox" data-k="rightClick"></div>
+      <div class="row" data-for="palm index head"><label>จีบนิ้วกลาง = คลิกขวา</label><input type="checkbox" data-k="rightClick"></div>
       <div class="row"><label>คลิกด้วยการค้างนิ่ง (Dwell)</label><input type="checkbox" data-k="dwellClick"></div>
       <div class="row"><label>เวลาค้างก่อนคลิก (ms)</label><input type="range" data-k="dwellMs" min="400" max="2000" step="100"><span class="val"></span></div>
 
       <h3>📜 เลื่อนหน้า</h3>
-      <div class="row"><label>ชูสองนิ้ว = เลื่อน</label><input type="checkbox" data-k="scrollEnabled"></div>
+      <div class="row"><label>ชูสองนิ้ว = เลื่อน (โหมดสองนิ้ว: แบมือค้าง)</label><input type="checkbox" data-k="scrollEnabled"></div>
       <div class="row"><label>ความเร็วเลื่อน</label><input type="range" data-k="scrollSpeed" min="0.2" max="3" step="0.1"><span class="val"></span></div>
       <div class="row"><label>กลับทิศ</label><input type="checkbox" data-k="invertScroll"></div>
 
@@ -175,7 +188,8 @@ function engineSettings() {
   const camAspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 4 / 3;
   const screenAspect = screen.width && screen.height ? screen.width / screen.height : 16 / 9;
   const thumbOn = settings.thumbOn || HandEngine.DEFAULTS.thumbOn;
-  return { ...settings, zone, pinchOff: (settings.pinchOn || 0.32) + 0.14, thumbOff: thumbOn + 0.14, camAspect, screenAspect };
+  const tfOn = settings.tfPinchOn || HandEngine.DEFAULTS.tfPinchOn;
+  return { ...settings, zone, pinchOff: (settings.pinchOn || 0.32) + 0.14, thumbOff: thumbOn + 0.14, tfPinchOff: tfOn + 0.14, camAspect, screenAspect };
 }
 const pointerMode = () => settings.pointer || HandEngine.DEFAULTS.pointer;
 
@@ -404,7 +418,7 @@ function flash(color) {
 }
 
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const MODE_TH = { press: '👇 กดอยู่… (ปล่อย = คลิก, ค้าง = คลิกขวา, ขยับ = ลาก)', lift: '☝ ยกนิ้ว (เคอร์เซอร์ค้าง)', move: '🖐 เลื่อนเมาส์', click: '👌 คลิก', rightclick: '🤏 คลิกขวา', drag: '✊ ลาก', scroll: '✌ เลื่อนหน้า', clutch: '✊ ล็อกเคอร์เซอร์', enter: '… จับมือ', idle: 'ไม่เห็นมือ', paused: '❚❚ หยุดอยู่', 'arm-hold': '🙌 ค้างไว้…' };
+const MODE_TH = { grab: '✋ ค้างไว้… แล้วขยับขึ้น/ลงเพื่อเลื่อน', aim: '🎯 ล็อกเป้า (จีบเพื่อคลิก)', press: '👇 กดอยู่… (ปล่อย = คลิก, ค้างจนวงเต็มแล้วปล่อย = คลิกขวา, ขยับ = ลาก)', lift: '☝ ยกนิ้ว (เคอร์เซอร์ค้าง)', move: '🖐 เลื่อนเมาส์', click: '👌 คลิก', rightclick: '🤏 ปล่อยเลย = คลิกขวา (ขยับ = ลาก)', drag: '✊ ลาก', scroll: '✌ เลื่อนหน้า', clutch: '✊ ล็อกเคอร์เซอร์', enter: '… จับมือ', idle: 'ไม่เห็นมือ', paused: '❚❚ หยุดอยู่', 'arm-hold': '🙌 ค้างไว้…' };
 function draw(out) {
   const W = video.videoWidth || 640, H = video.videoHeight || 480;
   if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
@@ -458,8 +472,18 @@ function draw(out) {
       });
     }
   }
+  if (out.cursorHand && mode === 'two') {
+    const k = out.cursorHand.knuck, r = 14;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = out.press ? '#34d399' : out.near ? '#fbbf24' : 'rgba(34,211,238,.9)';
+    ctx.beginPath(); ctx.arc(k.x * W, k.y * H, r, 0, Math.PI * 2); ctx.stroke();
+    if (out.press && !out.press.drag) {
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 6; ctx.beginPath();
+      ctx.arc(k.x * W, k.y * H, r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * out.press.progress); ctx.stroke();
+    }
+  }
   if (out.cursorHand && mode !== 'index') {
-    const p = out.cursorHand.pinch, on = (settings.pinchOn || 0.32);
+    const p = out.cursorHand.pinch, on = mode === 'two' ? (settings.tfPinchOn || HandEngine.DEFAULTS.tfPinchOn) : (settings.pinchOn || 0.32);
     ctx.fillStyle = 'rgba(15,23,42,.8)'; ctx.fillRect(W - 30, 20, 14, H - 40);
     const fill = Math.max(0, Math.min(1, 1 - p / 1.2));
     ctx.fillStyle = p < on ? '#34d399' : '#22d3ee'; ctx.fillRect(W - 30, 20 + (H - 40) * (1 - fill), 14, (H - 40) * fill);
@@ -469,13 +493,15 @@ function draw(out) {
     ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 10; ctx.beginPath();
     ctx.arc(W / 2, H / 2, 60, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * out.armProgress); ctx.stroke();
   }
-  const moveLabel = mode === 'index' ? '☝ เลื่อนเมาส์' : mode === 'head' ? '🙂 เลื่อนเมาส์' : null;
+  const moveLabel = mode === 'two' ? '✌ เลื่อนเมาส์' : mode === 'index' ? '☝ เลื่อนเมาส์' : mode === 'head' ? '🙂 เลื่อนเมาส์' : null;
   $('#hud-mode').textContent = calib ? '📐 ขยับมือไปทั่วกรอบที่สบาย…' : (out.mode === 'move' && moveLabel) || MODE_TH[out.mode] || out.mode;
   $('#hud-fps').textContent = `${Math.round(fps)} FPS · ${out.hands} มือ`;
   if (out.gesture) $('#hud-gesture').textContent = '⚡ ' + out.gesture;
   $('#status-line').textContent = mode === 'head'
     ? (out.face ? `หัวคุมเมาส์${out.cursorHand ? ' · มือ' + (out.cursorHand.side === 'left' ? 'ซ้าย' : 'ขวา') + 'พร้อมจีบ' : ''}` : (faceLandmarker ? 'หันหน้าเข้ากล้อง' : 'กำลังโหลดโมเดลใบหน้า…'))
-    : mode === 'index'
+    : mode === 'two'
+      ? (out.cursorHand ? (out.cursorHand.pose === 'fist' ? '✊ ยกมือ (เคอร์เซอร์ค้าง)' : out.press ? '👌 จีบอยู่ · ปล่อย = คลิก, ค้าง = คลิกขวา, ขยับ = ลาก' : out.near ? '🎯 ล็อกเป้าแล้ว · จีบเพื่อคลิก' : '✌ ขยับมือ = เลื่อนเมาส์ · จีบโป้ง+ปลายนิ้ว = คลิก') : 'ชูสองนิ้วให้กล้องเห็น (วางศอกได้)')
+      : mode === 'index'
       ? (out.cursorHand ? (out.cursorHand.pose === 'fist' ? '✊ ยกนิ้ว' : out.thumbReady ? '👉 พร้อมคลิก (แตะโป้ง)' : '☝ ชี้อยู่ · กางโป้งออกเพื่อพร้อมคลิก') : 'ชี้นิ้วชี้ให้กล้องเห็น (วางศอกได้)')
       : (out.cursorHand ? `เมาส์: มือ${out.cursorHand.side === 'left' ? 'ซ้าย' : 'ขวา'} · ${out.cursorHand.pose}` : 'ยกมือขึ้นในกรอบสีฟ้า');
 }
@@ -491,6 +517,11 @@ function shutdown(msg) {
 async function main() {
   fillActionSelects();
   try { const r = await api('/api/hand/settings'); if (r && r.settings && typeof r.settings === 'object') settings = { ...PAGE_DEFAULTS, ...r.settings }; } catch (_) {}
+  if (!settings.seenTwo) {
+    if (!settings.pointer || settings.pointer === 'index') settings.pointer = 'two';
+    settings.seenTwo = true;
+    api('/api/hand/settings', settings).catch(() => {});
+  }
   engine = HandEngine.createEngine(engineSettings());
   bindSettingsUI();
   applyModeUI();

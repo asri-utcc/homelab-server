@@ -36,8 +36,11 @@ function pose(name) {
     if (name === 'gun') { p[3] = [-0.75, -0.8]; p[4] = [-1.0, -0.75]; }
     if (name === 'gunPress') { p[3] = [-0.55, -0.9]; p[4] = [-0.4, -1.15]; }
     else if (name === 'point') { p[3] = [-0.3, -0.55]; p[4] = [-0.02, -0.62]; }
-  } else if (name === 'two') {
+  } else if (name === 'two' || name === 'twoNear' || name === 'twoPinch') {
     curl(p, 13, 14, 15, 16); curl(p, 17, 18, 19, 20); p[3] = [-0.3, -0.6]; p[4] = [-0.1, -0.7];
+    // thumb comes up to the index tip; the fingertips bend toward it (knuckles stay put)
+    if (name === 'twoNear') { p[3] = [-0.55, -0.9]; p[4] = [-0.45, -1.3]; p[8] = [-0.3, -1.75]; }
+    if (name === 'twoPinch') { p[3] = [-0.55, -1.0]; p[4] = [-0.32, -1.55]; p[7] = [-0.3, -1.55]; p[8] = [-0.28, -1.62]; p[12] = [-0.05, -1.85]; }
   }
   return p;
 }
@@ -289,4 +292,96 @@ test('switching pointer source mid-session does not jump the cursor', () => {
   const ev = runF(e, steady(20, () => [[], face(0.3, 0.3)]), 2000);
   const m = ev.filter((v) => v.t === 'move');
   assert.ok(m.every((v) => Math.abs(v.x - 0.5) < 0.05 && Math.abs(v.y - 0.5) < 0.05), JSON.stringify(m.slice(0, 3)));
+});
+
+// ---- v1.7 two-finger pointer (knuckle-steered, pinch click) ----
+const TWO = { pointer: 'two', camAspect: 1, screenAspect: 1, enterGraceMs: 100 };
+const lastMove = (events) => events.filter((v) => v.t === 'move').pop();
+
+test('two: moving the hand with two fingers up moves the cursor; tiny jitter does not', () => {
+  const e = createEngine(TWO);
+  const a = run(e, steady(40, (i) => [hand('two', 0.4 + i * 0.004, 0.6)]));
+  const m = a.events.filter((v) => v.t === 'move');
+  assert.ok(m.length > 10 && m[m.length - 1].x > m[0].x + 0.05, 'cursor follows the knuckles');
+  const before = lastMove(a.events);
+  const b = run(e, steady(40, (i) => [hand('two', 0.56 + (i % 2) * 0.0004, 0.6)]), a.tEnd);
+  const after = lastMove(b.events) || before;
+  assert.ok(Math.hypot(after.x - before.x, after.y - before.y) < 0.003, 'dead band holds the cursor still');
+  assert.ok(!a.events.concat(b.events).some((v) => v.t === 'down'));
+});
+
+test('two: pinch = one click at the pre-approach spot, fingertip motion never moves the cursor', () => {
+  const e = createEngine(TWO);
+  const frames = [...steady(20, () => [hand('two', 0.5, 0.6)]), ...steady(3, () => [hand('twoNear', 0.5, 0.6)]),
+    ...steady(4, () => [hand('twoPinch', 0.5, 0.6)]), ...steady(10, () => [hand('two', 0.5, 0.6)])];
+  const { events } = run(e, frames);
+  assert.deepEqual(events.filter((v) => v.t === 'down' || v.t === 'up').map((v) => v.t + ':' + v.b), ['down:left', 'up:left']);
+  const xs = events.filter((v) => v.t === 'move').map((v) => v.x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) < 0.002, 'cursor did not move while pinching');
+});
+
+test('two: hand drifting while the thumb closes in → click lands where it was before the approach', () => {
+  const e = createEngine(TWO);
+  const a = run(e, steady(20, () => [hand('two', 0.5, 0.6)]));
+  const spot = lastMove(a.events) || { x: 0.5, y: 0.5 };
+  const b = run(e, [...steady(4, (i) => [hand('twoNear', 0.5 + i * 0.01, 0.6)]), ...steady(4, () => [hand('twoPinch', 0.54, 0.6)]),
+    ...steady(6, () => [hand('two', 0.54, 0.6)])], a.tEnd);
+  const iDown = b.events.findIndex((v) => v.t === 'down');
+  assert.ok(iDown > 0, 'clicked');
+  const at = b.events.slice(0, iDown).filter((v) => v.t === 'move').pop();
+  assert.ok(Math.abs(at.x - spot.x) < 0.01, `click at ${at.x} vs pre-approach ${spot.x}`);
+});
+
+test('two: pinch held + hand moves = drag; pinch held still = right click', () => {
+  const e = createEngine(TWO);
+  const d = run(e, [...steady(15, () => [hand('two', 0.5, 0.6)]), ...steady(20, (i) => [hand('twoPinch', 0.5 + i * 0.005, 0.6)]),
+    ...steady(6, () => [hand('two', 0.6, 0.6)])]);
+  const btn = d.events.filter((v) => v.t === 'down' || v.t === 'up');
+  assert.deepEqual(btn.map((v) => v.t + ':' + v.b), ['down:left', 'up:left']);
+  const iD = d.events.indexOf(btn[0]), iU = d.events.indexOf(btn[1]);
+  assert.ok(d.events.slice(iD, iU).filter((v) => v.t === 'move').length > 5, 'moves while held');
+
+  const e2 = createEngine(TWO);
+  const r = run(e2, [...steady(15, () => [hand('two', 0.5, 0.6)]), ...steady(30, () => [hand('twoPinch', 0.5, 0.6)]), ...steady(6, () => [hand('two', 0.5, 0.6)])]);
+  assert.deepEqual(r.events.filter((v) => v.t === 'down' || v.t === 'up').map((v) => v.t + ':' + v.b), ['down:right', 'up:right']);
+});
+
+test('two: double pinch = double click on the same spot', () => {
+  const e = createEngine(TWO);
+  const seq = (n) => [...steady(n, () => [hand('two', 0.5, 0.6)]), ...steady(3, () => [hand('twoPinch', 0.5, 0.6)])];
+  const { events } = run(e, [...seq(15), ...seq(3), ...steady(8, () => [hand('two', 0.5, 0.6)])]);
+  const downs = events.filter((v) => v.t === 'down');
+  assert.equal(downs.length, 2);
+  const at = events.filter((v, i) => v.t === 'move' && events[i + 1] && events[i + 1].t === 'down');
+  assert.equal(at.length, 2); assert.deepEqual([at[0].x, at[0].y], [at[1].x, at[1].y]);
+});
+
+test('two: fist = clutch (no click, cursor stays), closing the fist never clicks', () => {
+  const e = createEngine(TWO);
+  const a = run(e, [...steady(15, () => [hand('two', 0.5, 0.6)]), [hand('fistSweep', 0.5, 0.6)], [hand('fistSweep', 0.5, 0.6)],
+    ...steady(20, (i) => [hand('fist', 0.5 + i * 0.01, 0.6)]), ...steady(10, () => [hand('two', 0.7, 0.6)])]);
+  assert.ok(!a.events.some((v) => v.t === 'down'));
+  const xs = a.events.filter((v) => v.t === 'move').map((v) => v.x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) < 0.01, 'fist moved the hand but not the cursor');
+});
+
+test('two: open hand moving up/down scrolls', () => {
+  const e = createEngine(TWO);
+  const { events } = run(e, [...steady(10, () => [hand('two', 0.5, 0.6)]), ...steady(15, () => [hand('open', 0.5, 0.6)]),
+    ...steady(25, (i) => [hand('open', 0.5, 0.6 - i * 0.006)])]);
+  assert.ok(events.some((v) => v.t === 'wheel' && v.dy > 0));
+  assert.ok(!events.some((v) => v.t === 'down'));
+});
+
+test('two: a hand that opens while moving does not scroll', () => {
+  const e = createEngine(TWO);
+  const { events } = run(e, [...steady(10, () => [hand('two', 0.5, 0.6)]), ...steady(30, (i) => [hand('open', 0.5 + i * 0.004, 0.6 - i * 0.006)])]);
+  assert.ok(!events.some((v) => v.t === 'wheel'));
+});
+
+test('two: opening a fist with the thumb still on the fingertips does not click', () => {
+  const e = createEngine(TWO);
+  const { events } = run(e, [...steady(10, () => [hand('two', 0.5, 0.6)]), ...steady(10, () => [hand('fist', 0.5, 0.6)]),
+    ...steady(5, () => [hand('twoPinch', 0.5, 0.6)]), ...steady(10, () => [hand('two', 0.5, 0.6)])]);
+  assert.ok(!events.some((v) => v.t === 'down'));
 });

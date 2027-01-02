@@ -33,3 +33,55 @@ for (const v of variants) {
     assert.deepEqual(play([['r_open', 15, v], ['r_fist', 10, v], ['r_two', 10, v], ['r_open', 10, v], ['r_fist', 10, v]]), []);
   });
 }
+
+// ---- v1.7 two-finger pointer on real landmarks ----
+function playTwo(seq, settings) {
+  const e = createEngine({ pointer: 'two', camAspect: data.camAspect, ...settings });
+  const ev = []; let i = 0;
+  for (const [pose, n, v] of seq) for (let k = 0; k < n; k++, i++) ev.push(...e.update(still(pose, v, i), i * 33, { armed: true }).events);
+  return ev.filter((x) => x.t === 'down' || x.t === 'up').map((x) => x.t + ':' + x.b);
+}
+for (const v of variants) {
+  const has = (p) => (data.frames[`${p}|${v}`] || []).length === 1 && data.frames[`${p}|${v}`][0].label === 'Right';
+  if (!has('tf_two') || !has('tf_pinch_idx')) continue;
+  test(`real ${v}: two fingers → thumb to index tip → back = one click`, () => {
+    assert.deepEqual(playTwo([['tf_two', 15, v], ['tf_pinch_idx', 5, v], ['tf_two', 8, v]]), ['down:left', 'up:left']);
+  });
+  test(`real ${v}: two-finger pinch held = right click on release`, () => {
+    assert.deepEqual(playTwo([['tf_two', 15, v], ['tf_pinch_idx', 30, v], ['tf_two', 5, v]]), ['down:right', 'up:right']);
+  });
+  test(`real ${v}: two-finger mode — open, fist, V, pointing never click`, () => {
+    assert.deepEqual(playTwo([['tf_two', 15, v], ['r_fist', 10, v], ['r_open', 10, v], ['r_two', 10, v], ['point', 10, v], ['r_fist', 10, v], ['tf_two', 10, v]]), []);
+  });
+}
+
+const clips = require('./testdata/hand_clips.json');
+function playClip(name, settings) {
+  const c = clips.clips[name];
+  const e = createEngine({ pointer: 'two', camAspect: clips.camAspect, cursorHand: 'any', ...settings });
+  const ev = [];
+  c.frames.forEach((hs, i) => ev.push(...e.update(hs.map((h) => ({ label: h.label, landmarks: h.landmarks.map(([x, y]) => ({ x, y, z: 0 })) })), i * 1000 / c.fps, { armed: true }).events));
+  return ev;
+}
+const buttons = (ev) => ev.filter((x) => x.t === 'down' || x.t === 'up').map((x) => x.t + ':' + x.b);
+test('real clips, two-finger: closing / opening a fist and moving with two fingers never click', () => {
+  for (const n of ['v_fist_close', 'v_fist_move', 'v_two', 'v_clutch']) assert.deepEqual(buttons(playClip(n)), [], n);
+});
+test('real clip, two-finger: a double pinch = double click on the same spot', () => {
+  const ev = playClip('v_click');
+  assert.deepEqual(buttons(ev), ['down:left', 'up:left', 'down:left', 'up:left']);
+  const at = ev.filter((x, i) => x.t === 'move' && ev[i + 1] && ev[i + 1].t === 'down');
+  assert.equal(at.length, 2); assert.deepEqual([at[0].x, at[0].y], [at[1].x, at[1].y]);
+});
+test('real clip, two-finger: the cursor holds still while the fingertips pinch', () => {
+  // v_drag: the index tip travels ~0.23 hand sizes as the thumb closes; the knuckles barely move
+  const c = clips.clips.v_drag;
+  const e = createEngine({ pointer: 'two', camAspect: clips.camAspect, cursorHand: 'any' });
+  const xs = [], ys = [], modes = new Set();
+  c.frames.forEach((hs, i) => {
+    const o = e.update(hs.map((h) => ({ label: h.label, landmarks: h.landmarks.map(([x, y]) => ({ x, y, z: 0 })) })), i * 1000 / c.fps, { armed: true });
+    if (i >= 26) { xs.push(o.cursor.x * 1920); ys.push(o.cursor.y * 1080); modes.add(o.mode); }
+  });
+  assert.ok(modes.has('press') && modes.has('aim'), [...modes].join());
+  assert.ok(Math.max(...xs) - Math.min(...xs) < 4 && Math.max(...ys) - Math.min(...ys) < 4, 'cursor moved while pinching');
+});

@@ -33,7 +33,14 @@ const ASPECT_RATIOS = ['16:9', '4:3', '1:1', '3:4', '9:16'];
  * followed by semantic / ARIA / role / bilingual (TH + EN) fallbacks.
  */
 const SELECTORS = {
+  projectsTabButton: [
+    'button.home-tab-pill:has-text("โปรเจ็กต์")',
+    'button.home-tab-pill:has-text("Projects")',
+    'button[role="tab"]:has-text("โปรเจ็กต์")',
+    'button[role="tab"]:has-text("Projects")',
+  ],
   newProjectButton: [
+    'button.projects-grid-new-project-button',
     'button.new-project-button',
     'button:has-text("โปรเจ็กต์ใหม่")',
     'button:has-text("New project")',
@@ -251,7 +258,7 @@ function detectAuthOrGate(url = '', pageText = '', extra = {}) {
   // 4. Terms of Service / consent gate (only when page looks like a blocking gate, not normal workspace)
   const hasWorkspaceMarkers = Boolean(
     extra.hasWorkspaceControls ||
-    /โปรเจ็กต์ใหม่|new project|คุณต้องการสร้างอะไร|what do you want to create/i.test(text)
+    /โปรเจ็กต์ใหม่|new project|คุณต้องการสร้างอะไร|what do you want to create|โฟลว์ด่วน|quick flow/i.test(text)
   );
 
   if (

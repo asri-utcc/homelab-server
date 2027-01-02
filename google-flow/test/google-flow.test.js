@@ -681,3 +681,19 @@ test('Session mode generate uses language-agnostic selectors with fallbacks, sup
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('upgradeFlowThumbnailUrl upgrades small =s512 Flow thumbnails to =s0 full-res while preserving >=1024px URLs', () => {
+  const fn = driver._internal.upgradeFlowThumbnailUrl;
+  assert.equal(
+    fn('https://flow.google.com/asb/ABC123=s512-rw'),
+    'https://flow.google.com/asb/ABC123=s0'
+  );
+  assert.equal(
+    fn('https://flow.google.com/asb/ABC123=s3200-rw'),
+    'https://flow.google.com/asb/ABC123=s3200-rw'
+  );
+  assert.equal(
+    fn('https://example.com/img.png'),
+    'https://example.com/img.png'
+  );
+});

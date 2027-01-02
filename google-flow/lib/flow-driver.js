@@ -154,6 +154,17 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function upgradeFlowThumbnailUrl(url) {
+  const s = String(url || '');
+  // Flow Dec 2026+ renders grid tiles with =s512-rw (288x512) thumbnails;
+  // requesting =s0 on flow.google.com/asb/ returns the full-resolution original.
+  const m = s.match(/^(https:\/\/flow\.google\.com\/asb\/[^=?#]+)=s(\d+)(?:-[^/?#]*)?$/i);
+  if (m && Number(m[2]) > 0 && Number(m[2]) < 1024) {
+    return `${m[1]}=s0`;
+  }
+  return s;
+}
+
 function buildImageRecord(outPath, validation, method) {
   const urls = sel.buildDashboardUrls(outPath);
   return {
@@ -234,7 +245,9 @@ async function callSessionCmd(sessionName, subCmd, subArgs = [], extraFlags = []
 
 const EVAL_PAGE_STATE_EXPR = `() => {
   const text = ((document.body && document.body.innerText) || '').slice(0, 4000);
-  const newProj = document.querySelector('button.new-project-button');
+  const newProj = document.querySelector('button.projects-grid-new-project-button, button.new-project-button');
+  const projectsTab = Array.from(document.querySelectorAll('button.home-tab-pill, button[role="tab"]'))
+    .find((b) => /โปรเจ็กต์|projects/i.test(b.innerText || ''));
   const promptEl = document.querySelector('div.ProseMirror[role="textbox"], div.ProseMirror[contenteditable="true"], [role="textbox"][contenteditable="true"], textarea');
   const genBtn = document.querySelector('button.generate-icon-button');
   const recaptchaIframes = Array.from(document.querySelectorAll('iframe[src*="recaptcha"]'));
@@ -252,9 +265,10 @@ const EVAL_PAGE_STATE_EXPR = `() => {
     lang: document.documentElement.lang || '',
     text,
     hasNewProjectButton: Boolean(newProj),
+    hasProjectsTab: Boolean(projectsTab),
     hasPromptTextbox: Boolean(promptEl),
     hasGenerateButton: Boolean(genBtn),
-    hasWorkspaceControls: Boolean(newProj || promptEl || genBtn),
+    hasWorkspaceControls: Boolean(newProj || projectsTab || promptEl || genBtn),
     visibleCaptcha,
     accountLabel: accountEl ? (accountEl.getAttribute('aria-label') || '') : '',
   };
@@ -600,7 +614,12 @@ async function inspectViaSession(opts, deps = {}) {
   };
 }
 
+const PROJECTS_TAB_SESSION_SELECTORS = Array.from(new Set([
+  ...sel.SELECTORS.projectsTabButton,
+]));
+
 const NEW_PROJECT_SESSION_SELECTORS = Array.from(new Set([
+  'button.projects-grid-new-project-button',
   'button.new-project-button',
   ...sel.SELECTORS.newProjectButton,
 ]));
@@ -640,7 +659,7 @@ async function clickFirstMatchingViaSession(session, selectors, clickFlags = [],
 }
 
 async function saveImageViaSession(session, imgInfo, outPath, deps = {}) {
-  const src = imgInfo.src;
+  const src = upgradeFlowThumbnailUrl(imgInfo.src);
   const targetOut = sel.validateSafeOutputPath(outPath);
 
   // Method 1: Try lab-browser session save-image (available in updated daemon)
@@ -750,12 +769,23 @@ async function generateViaSession(prompt, opts, deps = {}) {
     return buildBlockedResult(gate, { mode: 'session', session, url: pageState.url });
   }
 
-  // 4. Open a project if we are on the dashboard
-  if (!pageState.hasPromptTextbox && pageState.hasNewProjectButton) {
+  // 4. Open a project if we are not inside /project/<uuid> yet (Dec 2026+ Flow homepage
+  //    has its own Quick Flow ProseMirror box and hides New Project under the Projects tab).
+  if (!sel.isFlowProjectUrl(pageState.url)) {
+    if (!pageState.hasNewProjectButton) {
+      const tabClick = await clickFirstMatchingViaSession(
+        session,
+        PROJECTS_TAB_SESSION_SELECTORS,
+        ['--wait', '1800'],
+        'projects_tab',
+        deps
+      );
+      if (tabClick.pausedResponse) return tabClick.pausedResponse;
+    }
     const clicked = await clickFirstMatchingViaSession(
       session,
       NEW_PROJECT_SESSION_SELECTORS,
-      ['--wait', '2500'],
+      ['--wait', '3000'],
       'new_project',
       deps
     );
@@ -771,21 +801,46 @@ async function generateViaSession(prompt, opts, deps = {}) {
     }
   }
 
-  // 5. Dismiss onboarding modal if visible
-  const dismissExpr = `() => {
+  // 5. Dismiss onboarding modal if visible, and close Flow Agent side panel / switch Agent OFF
+  //    so prompts go directly to the standard Nano Banana image prompt box.
+  const dismissExpr = `() => (async () => {
     const dlg = document.querySelector('mat-dialog-container, [role="dialog"]');
-    if (!dlg) return { dismissed: false };
-    const btns = Array.from(dlg.querySelectorAll('button'));
-    const target = btns.find((b) => /เริ่มต้นใช้งาน|get started|got it|เข้าใจแล้ว|skip|ข้าม|close|ปิด/i.test((b.innerText || b.getAttribute('aria-label') || '')));
-    if (target) { target.click(); return { dismissed: true }; }
-    return { dismissed: false };
-  }`;
+    let dismissed = false;
+    if (dlg) {
+      const btns = Array.from(dlg.querySelectorAll('button'));
+      const target = btns.find((b) => /เริ่มต้นใช้งาน|get started|got it|เข้าใจแล้ว|skip|ข้าม|close|ปิด/i.test((b.innerText || b.getAttribute('aria-label') || '')));
+      if (target) { target.click(); dismissed = true; }
+    }
+    const closePanel = Array.from(document.querySelectorAll('button')).find((b) => {
+      const t = (b.innerText || '').trim();
+      const a = b.getAttribute('aria-label') || '';
+      return t.includes('right_panel_close') && /ปิด|close/i.test(a);
+    });
+    let closedAgentPanel = false;
+    if (closePanel) {
+      closePanel.click();
+      closedAgentPanel = true;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const toggle = Array.from(document.querySelectorAll('button')).find((b) => {
+      const a = b.getAttribute('aria-label') || '';
+      const t = (b.innerText || '').trim();
+      return /Agent จาก Flow|Agent from Flow/i.test(a) || (/Agent/i.test(a) && (t === 'spark' || t === 'spark_off'));
+    });
+    let toggledAgentOff = false;
+    if (toggle && (toggle.innerText || '').trim() === 'spark') {
+      toggle.click();
+      toggledAgentOff = true;
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    return { dismissed, closedAgentPanel, toggledAgentOff };
+  })()`;
   const dismissRes = await callSessionCmd(session, 'eval', [dismissExpr], [], deps);
   if (isPausedOrHandoffResponse(dismissRes)) {
     return buildPausedResult(dismissRes, { mode: 'session', session, step: 'dismiss_modal' });
   }
 
-  // 6. Optional aspect ratio / model settings
+  // 6. Optional aspect ratio / model settings (and ensure Image mode)
   if (opts.aspect || opts.model) {
     const settingsClick = await clickFirstMatchingViaSession(
       session,
@@ -797,13 +852,30 @@ async function generateViaSession(prompt, opts, deps = {}) {
     if (settingsClick.pausedResponse) return settingsClick.pausedResponse;
 
     if (settingsClick.ok && opts.aspect) {
-      const aspectExpr = `() => {
+      const aspectExpr = `() => (async () => {
         const want = ${JSON.stringify(String(opts.aspect).trim())};
+        const imgRadio = Array.from(document.querySelectorAll('.cdk-overlay-container button[role="radio"]'))
+          .find((el) => /รูปภาพ|\\bimage\\b/i.test(el.innerText || ''));
+        if (imgRadio && imgRadio.getAttribute('aria-checked') !== 'true') {
+          imgRadio.click();
+          await new Promise((r) => setTimeout(r, 350));
+        }
+        // Dec 2026+ image mode uses an aspect dropdown button ("สัดส่วนภาพ: 9:16")
+        const dd = document.querySelector('.cdk-overlay-container button[aria-label^="สัดส่วนภาพ"], .cdk-overlay-container button[aria-label^="Aspect" i]');
+        if (dd) {
+          const aria = (dd.getAttribute('aria-label') || '').trim();
+          if (aria.endsWith(' ' + want)) return { selected: want, via: 'dropdown_already' };
+          dd.click();
+          await new Promise((r) => setTimeout(r, 450));
+          const items = Array.from(document.querySelectorAll('.cdk-overlay-container [role="menuitemradio"], .cdk-overlay-container [role="menuitem"], .cdk-overlay-container [role="option"]'));
+          const opt = items.find((el) => new RegExp('^\\\\s*' + want.replace(':', '\\\\:') + '(\\\\s|$)').test((el.innerText || '').trim()));
+          if (opt) { opt.click(); return { selected: want, via: 'dropdown' }; }
+        }
         const radios = Array.from(document.querySelectorAll('.cdk-overlay-container button[role="radio"], .cdk-overlay-container [role="radio"]'));
         const match = radios.find((el) => (el.innerText || el.getAttribute('aria-label') || '').includes(want));
-        if (match) { match.click(); return { selected: want }; }
+        if (match) { match.click(); return { selected: want, via: 'radio' }; }
         return { selected: null };
-      }`;
+      })()`;
       const arRes = await callSessionCmd(session, 'eval', [aspectExpr], [], deps);
       if (isPausedOrHandoffResponse(arRes)) {
         return buildPausedResult(arRes, { mode: 'session', session, step: 'select_aspect' });
@@ -1185,18 +1257,25 @@ async function captureImageStandalone(page, context, imgInfo, networkCaptures, p
     result = null;
   }
 
-  // Tier 2: Authenticated context.request.get(imgSrc)
+  // Tier 2: Authenticated context.request.get(imgSrc) — upgrade small =s512 thumbnails to =s0 full-res first
   if (!result && /^https?:\/\//i.test(imgInfo.src) && context && context.request && typeof context.request.get === 'function') {
-    try {
-      const res = await context.request.get(imgInfo.src, { timeout: 20000 });
-      if (res && (typeof res.ok === 'function' ? res.ok() : res.status() < 400)) {
-        const raw = await res.body();
-        const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
-        const val = sel.validateImageBuffer(buf, { width: imgInfo.naturalWidth, height: imgInfo.naturalHeight });
-        if (val.ok) result = { buf, validation: val, method: 'context_request' };
+    const upgradedUrl = upgradeFlowThumbnailUrl(imgInfo.src);
+    const urlsToTry = upgradedUrl !== imgInfo.src ? [upgradedUrl, imgInfo.src] : [imgInfo.src];
+    for (const reqUrl of urlsToTry) {
+      try {
+        const res = await context.request.get(reqUrl, { timeout: 20000 });
+        if (res && (typeof res.ok === 'function' ? res.ok() : res.status() < 400)) {
+          const raw = await res.body();
+          const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+          const val = sel.validateImageBuffer(buf, { width: imgInfo.naturalWidth, height: imgInfo.naturalHeight });
+          if (val.ok) {
+            result = { buf, validation: val, method: 'context_request' };
+            break;
+          }
+        }
+      } catch (_) {
+        result = null;
       }
-    } catch (_) {
-      result = null;
     }
   }
 
@@ -1322,15 +1401,24 @@ async function generateStandalone(prompt, opts, deps = {}) {
       return buildBlockedResult(gate, { mode: 'standalone', url: pageState.url || page.url() });
     }
 
-    // 3. Enter a project if on dashboard
-    let promptLoc = await findFirstVisibleLocator(page, sel.SELECTORS.promptTextbox, 1500);
-    if (!promptLoc) {
-      const newProjBtn = await findFirstVisibleLocator(page, sel.SELECTORS.newProjectButton, 2500);
-      if (newProjBtn) {
-        await newProjBtn.locator.click({ timeout: 8000 });
-        await page.waitForURL(/\/project\//i, { timeout: 15000 }).catch(() => {});
-        await page.waitForTimeout(1500);
+    // 3. Enter a /project/<uuid> workspace if we are on the homepage (Dec 2026+ homepage
+    //    has a Quick Flow ProseMirror box and puts "New project" under the Projects tab).
+    if (!sel.isFlowProjectUrl(page.url())) {
+      let newProjBtn = await findFirstVisibleLocator(page, sel.SELECTORS.newProjectButton, 1500);
+      if (!newProjBtn) {
+        const projectsTab = await findFirstVisibleLocator(page, sel.SELECTORS.projectsTabButton, 2500);
+        if (projectsTab) {
+          await projectsTab.locator.click({ timeout: 6000 });
+          await page.waitForTimeout(1800);
+          newProjBtn = await findFirstVisibleLocator(page, sel.SELECTORS.newProjectButton, 3500);
+        }
       }
+      if (!newProjBtn) {
+        throw new Error('Could not locate Google Flow New Project button on homepage (run: google-flow inspect)');
+      }
+      await newProjBtn.locator.click({ timeout: 8000 });
+      await page.waitForURL(/\/project\//i, { timeout: 20000 }).catch(() => {});
+      await page.waitForTimeout(2000);
     }
 
     // 4. Dismiss onboarding modal if visible
@@ -1356,22 +1444,12 @@ async function generateStandalone(prompt, opts, deps = {}) {
       };
     }
 
-    // 5. Optional: configure aspect ratio / model / count via settings trigger
-    if (opts.aspect || opts.model || (opts.count && Number(opts.count) > 1)) {
+    // 5. Optional: configure model / count via settings trigger (aspect already set by ensureImageMode)
+    if (opts.model || (opts.count && Number(opts.count) > 1)) {
       const settingsBtn = await findFirstVisibleLocator(page, sel.SELECTORS.settingsTriggerButton, 1500);
       if (settingsBtn) {
         await settingsBtn.locator.click({ timeout: 4000 }).catch(() => {});
         await page.waitForTimeout(500);
-
-        if (opts.aspect) {
-          const wantAspect = String(opts.aspect).trim();
-          await page.evaluate((want) => {
-            const radios = Array.from(document.querySelectorAll('.cdk-overlay-container button[role="radio"], .cdk-overlay-container [role="radio"]'));
-            const match = radios.find((el) => (el.innerText || el.getAttribute('aria-label') || '').includes(want));
-            if (match) match.click();
-          }, wantAspect).catch(() => {});
-          await page.waitForTimeout(250);
-        }
 
         if (opts.model) {
           const modelBtn = await findFirstVisibleLocator(page, sel.SELECTORS.modelSelectorButton, 1200);
@@ -1408,7 +1486,7 @@ async function generateStandalone(prompt, opts, deps = {}) {
     }
 
     // 7. Enter prompt
-    promptLoc = await findFirstVisibleLocator(page, sel.SELECTORS.promptTextbox, 3000);
+    const promptLoc = await findFirstVisibleLocator(page, sel.SELECTORS.promptTextbox, 3000);
     if (!promptLoc) {
       throw new Error('Could not locate Google Flow prompt input box');
     }
@@ -1578,6 +1656,7 @@ module.exports = {
   generateImages,
   // Exported for unit testing
   _internal: {
+    upgradeFlowThumbnailUrl,
     callSessionCmd,
     saveImageViaSession,
     captureImageStandalone,

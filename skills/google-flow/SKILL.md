@@ -87,6 +87,21 @@ Use if Google updates the Flow UI and selectors need recalibration:
 /home/dev/.local/bin/google-flow inspect [--session <bv_sess>] [--project-url <url>] [-o <shot.png>] [--compact]
 ```
 
+## Flow UI Architecture & Troubleshooting (Updated Jan 2027)
+Google Flow's Dec 2026+ UI redesign changed the navigation and image tile layout; `google-flow` handles all of these automatically in both standalone headless and Browser Vision `--session` modes:
+1. **Homepage "Quick Flow" (`โฟลว์ด่วน`) vs Projects (`โปรเจ็กต์`) Tab:**
+   - Landing on `https://flow.google.com/` now opens the **Quick Flow** tab with a homepage `ProseMirror` box (`aria-label="สร้างโฆษณา หนังสั้น มู้ดบอร์ด"`) that is **NOT** a `/project/<uuid>` workspace and has no Agent toggle or settings chip.
+   - Always enter a real project (`/project/<uuid>`): if not on a project URL, click the **Projects** tab pill (`button.home-tab-pill:has-text("โปรเจ็กต์")` / `"Projects"`) first, then click `button.projects-grid-new-project-button` (fallback `button.new-project-button`).
+2. **Project Right-Side Agent Panel & Agent Toggle:**
+   - Newly opened projects display the right-side Agent chat panel (`right_panel_close` button) and default the **Agent จาก Flow** toggle (`button[aria-label="Agent จาก Flow"]`) to ON (`spark`).
+   - Close the right panel and toggle Agent OFF (`spark` → `spark_off`) to expose the standard direct prompt box (`div.ProseMirror[role="textbox"][aria-label="คุณต้องการสร้างอะไร"]`) and settings trigger (`button.settings-trigger-button`).
+3. **Image Mode, Aspect Dropdown & Credit Guard (`0 credits`):**
+   - Inside settings, select `รูปภาพ` / `Image`, pick aspect ratio via the dropdown `button[aria-label^="สัดส่วนภาพ"]` / `Aspect` (Nano Banana 3 defaults to 2K, **0 credits**), and verify `การสร้างจะใช้ 0 เครดิต` before clicking generate.
+4. **Full-Resolution Image Download (`=s512-rw` → `=s0`):**
+   - Grid tiles (`flow-image-tile img`) render `https://flow.google.com/asb/...=s512-rw` (`288×512`) thumbnails. Rewriting small `=s<N>` suffixes (`N < 1024`) to `=s0` fetches the full-resolution 2K original (`1530×2720` JPEG for 9:16) directly over authenticated `context.request.get` / `fetch`.
+5. **If Flow UI Breaks Again in the Future:**
+   - Run `/home/dev/.local/bin/google-flow inspect --session <bv_sess> -o /tmp/flow_inspect.png` (and inspect inside a `/project/<uuid>` URL) to capture updated button classes/ARIA labels, update `lib/flow-selectors.js` / `lib/flow-driver.js` / `lib/flow-video.js`, and verify with `node --test /home/dev/projects/homelab-server/google-flow/test/*.test.js`.
+
 ## Exit Codes & Security
 - `0`: Success
 - `2`: Login required, Browser Vision session paused, or manual handoff (OTP/CAPTCHA/TOS/Region)

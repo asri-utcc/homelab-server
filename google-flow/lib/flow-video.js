@@ -233,12 +233,12 @@ async function closeOverlays(page) {
 // The right-side Agent chat panel hides the standard prompt box; the Agent toggle
 // must be OFF ("spark_off") so the prompt goes straight to the model, not to chat.
 async function ensureStandardPromptBox(page) {
-  const closeBtn = await firstVisible(page, VS.agentPanelClose, 800);
+  const closeBtn = await firstVisible(page, VS.agentPanelClose, 1500);
   if (closeBtn) {
     await closeBtn.click({ timeout: 4000 }).catch(() => {});
     await page.waitForTimeout(1200);
   }
-  const toggle = await firstVisible(page, VS.agentToggle, 2000);
+  const toggle = await firstVisible(page, VS.agentToggle, 3000);
   if (!toggle) throw new Error('Agent toggle not found — Flow UI changed (run: google-flow inspect)');
   const txt = ((await toggle.innerText().catch(() => '')) || '').trim();
   if (txt === 'spark') {
@@ -651,18 +651,44 @@ async function openProject(page, projectUrl, { reuseExisting = false } = {}) {
   }
   const gate = await gotoFlow(page, sel.FLOW_PRIMARY_URL);
   if (gate.blocked) return gate;
+
+  // Dec 2026+ Flow homepage defaults to the "Quick Flow" (โฟลว์ด่วน) tab and puts
+  // existing projects + "New project" (projects-grid-new-project-button) under the
+  // "Projects" (โปรเจ็กต์) tab pill.
+  const ensureProjectsTab = async () => {
+    const tab = await firstVisible(page, sel.SELECTORS.projectsTabButton, 2500);
+    if (tab) {
+      await tab.click({ timeout: 6000 }).catch(() => {});
+      await page.waitForTimeout(1800);
+      return true;
+    }
+    return false;
+  };
+
   if (reuseExisting) {
-    const href = await page.evaluate(() => {
+    let href = await page.evaluate(() => {
       const a = document.querySelector('a[href*="/project/"]');
       return a ? a.href : null;
     }).catch(() => null);
+    if (!href) {
+      await ensureProjectsTab();
+      href = await page.evaluate(() => {
+        const a = document.querySelector('a[href*="/project/"]');
+        return a ? a.href : null;
+      }).catch(() => null);
+    }
     if (href) return gotoFlow(page, href);
   }
-  const btn = await firstVisible(page, sel.SELECTORS.newProjectButton, 4000);
-  if (!btn) throw new Error('New project button not found');
+
+  let btn = await firstVisible(page, sel.SELECTORS.newProjectButton, 1500);
+  if (!btn) {
+    await ensureProjectsTab();
+    btn = await firstVisible(page, sel.SELECTORS.newProjectButton, 4000);
+  }
+  if (!btn) throw new Error('New project button not found — Flow UI changed (run: google-flow inspect)');
   await btn.click({ timeout: 8000 });
   await page.waitForURL(/\/project\//i, { timeout: 20000 });
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(2500);
   return gate;
 }
 

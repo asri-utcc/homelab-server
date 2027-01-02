@@ -495,29 +495,53 @@
 
     if (frontView) {
       // Symmetrical athletic front torso (for Jumping Jack)
-      // Pelvis / shorts waist
+      // Pelvis / athletic shorts waist
       ctx.fillStyle = P.shorts;
       ctx.beginPath();
-      ctx.roundRect(-9, -11.5, len * 0.30 + 9, 23, 8);
+      ctx.roundRect(-8, -12.5, len * 0.28 + 8, 25, 7);
       ctx.fill();
 
-      // Athletic V-taper T-shirt
-      ctx.beginPath();
-      ctx.moveTo(len * 0.20, -10.5);
-      ctx.quadraticCurveTo(len * 0.65, -13.8, len + 2, -14.2);
-      ctx.quadraticCurveTo(len + 7, 0, len + 2, 14.2);
-      ctx.quadraticCurveTo(len * 0.65, 13.8, len * 0.20, 10.5);
-      ctx.closePath();
+      // Athletic V-taper T-shirt (clean broad shoulders -> athletic waist)
+      const buildFrontShirt = () => {
+        ctx.beginPath();
+        ctx.moveTo(len * 0.20, -11.0);
+        ctx.bezierCurveTo(len * 0.52, -12.2, len * 0.80, -14.8, len + 1.5, -14.8);
+        ctx.quadraticCurveTo(len + 6.5, -8.5, len + 5.5, 0);
+        ctx.quadraticCurveTo(len + 6.5, 8.5, len + 1.5, 14.8);
+        ctx.bezierCurveTo(len * 0.80, 14.8, len * 0.52, 12.2, len * 0.20, 11.0);
+        ctx.quadraticCurveTo(len * 0.16, 0, len * 0.20, -11.0);
+        ctx.closePath();
+      };
+      buildFrontShirt();
       ctx.fillStyle = P.shirt;
       ctx.fill();
 
-      // Subtle center chest shading
+      // Subtle side-torso shading & chest highlight + crew-neck collar
       ctx.save();
+      buildFrontShirt();
       ctx.clip();
       ctx.fillStyle = P.shirtShade;
-      ctx.globalAlpha = 0.22;
-      ctx.fillRect(len * 0.2, 2, len, 16);
+      ctx.globalAlpha = 0.26;
+      ctx.fillRect(len * 0.15, 6.5, len, 12);
+      ctx.fillRect(len * 0.15, -18.5, len, 7);
+      ctx.fillStyle = P.shirtHi;
+      ctx.globalAlpha = 0.30;
+      ctx.beginPath();
+      ctx.ellipse(len * 0.72, -1.5, len * 0.22, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Crew neck collar trim
+      ctx.strokeStyle = P.shirtShade;
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(len + 6.2, 0, 6.2, Math.PI * 0.62, Math.PI * 1.38);
+      ctx.stroke();
       ctx.restore();
+
+      buildFrontShirt();
+      ctx.strokeStyle = P.outline;
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
     } else {
       // Side-profile sculpted athletic torso
       // Note: local +X goes hip -> shoulder.
@@ -612,36 +636,74 @@
     ctx.scale(facing, 1);
 
     if (frontView) {
-      // Symmetrical front head (Jumping Jack)
-      ctx.fillStyle = P.skin;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 9.6, 11.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Ears
+      // Symmetrical athletic front head (clean jawline, sporty hair, focused eyes)
+      // Ears behind head
       ctx.fillStyle = P.skinShade;
       ctx.beginPath();
-      ctx.ellipse(-9.4, 0.8, 1.8, 2.8, 0, 0, Math.PI * 2);
-      ctx.ellipse(9.4, 0.8, 1.8, 2.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(-9.2, 0.8, 1.9, 2.9, 0, 0, Math.PI * 2);
+      ctx.ellipse(9.2, 0.8, 1.9, 2.9, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Hair
-      ctx.fillStyle = P.hair;
+
+      // Face with subtle athletic jawline
+      ctx.fillStyle = P.skin;
       ctx.beginPath();
-      ctx.arc(0, -2.5, 10.2, Math.PI * 0.92, Math.PI * 2.08);
-      ctx.quadraticCurveTo(6, -6, 0, -5.2);
-      ctx.quadraticCurveTo(-6, -6, -9.8, -1.5);
+      ctx.moveTo(-9.2, -2.5);
+      ctx.bezierCurveTo(-9.4, -11.2, 9.4, -11.2, 9.2, -2.5);
+      ctx.lineTo(8.5, 4.0);
+      ctx.quadraticCurveTo(7.0, 9.8, 0, 11.2);
+      ctx.quadraticCurveTo(-7.0, 9.8, -8.5, 4.0);
       ctx.closePath();
       ctx.fill();
-      // Eyes & friendly subtle smile
-      ctx.fillStyle = '#1E293B';
+
+      // Subtle chin shadow
+      ctx.fillStyle = P.skinShade;
+      ctx.globalAlpha = 0.35;
       ctx.beginPath();
-      ctx.arc(-3.5, -0.5, 1.2, 0, Math.PI * 2);
-      ctx.arc(3.5, -0.5, 1.2, 0, Math.PI * 2);
+      ctx.moveTo(-6.2, 7.2);
+      ctx.quadraticCurveTo(0, 11.0, 6.2, 7.2);
+      ctx.quadraticCurveTo(0, 9.0, -6.2, 7.2);
+      ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(30,41,59,0.45)';
-      ctx.lineWidth = 1.1;
+      ctx.globalAlpha = 1;
+
+      // Sporty haircut with clean top volume & specular highlight
+      ctx.fillStyle = P.hair;
+      ctx.beginPath();
+      ctx.moveTo(-9.6, -1.2);
+      ctx.bezierCurveTo(-10.5, -10.8, -4.5, -13.2, 0.5, -13.0);
+      ctx.bezierCurveTo(6.5, -12.8, 10.6, -9.8, 9.6, -1.2);
+      ctx.quadraticCurveTo(7.6, -5.8, 2.2, -6.4);
+      ctx.quadraticCurveTo(-3.2, -7.0, -7.6, -4.5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = P.hairHi;
+      ctx.lineWidth = 1.5;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(0, 3.2, 2.6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.moveTo(-4.0, -9.8);
+      ctx.quadraticCurveTo(0.5, -11.2, 4.8, -9.2);
+      ctx.stroke();
+
+      // Eyebrows, focused eyes & subtle confident smile
+      ctx.strokeStyle = P.hair;
+      ctx.lineWidth = 1.15;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-5.2, -2.9); ctx.lineTo(-2.0, -2.7);
+      ctx.moveTo(2.0, -2.7); ctx.lineTo(5.2, -2.9);
+      ctx.stroke();
+
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.arc(-3.5, -0.6, 1.15, 0, Math.PI * 2);
+      ctx.arc(3.5, -0.6, 1.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(30,41,59,0.42)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(0, 3.6, 2.4, 0.18 * Math.PI, 0.82 * Math.PI);
       ctx.stroke();
     } else {
       // Side-profile athletic head
@@ -807,6 +869,8 @@
   function drawAthlete(ctx, pose, P, opts = {}) {
     const {
       hip, sh, head, headAng = 0, facing = 1, frontView = false,
+      lHip = null, rHip = null,
+      lSh = null, rSh = null,
       lKnee, lAnkle, lFootAng = 0,
       rKnee, rAnkle, rFootAng = 0,
       lElbow, lWrist,
@@ -818,14 +882,50 @@
       hideShortsLeg = false,
     } = pose;
 
+    const leftHip = lHip || hip;
+    const rightHip = rHip || hip;
+    const leftSh = lSh || sh;
+    const rightSh = rSh || sh;
+
+    if (frontView) {
+      // Symmetrical front-view layering:
+      // 1. Both legs from anatomically separated left/right hip sockets (shoes mirrored outward)
+      if (lKnee && lAnkle) {
+        drawLeg(ctx, leftHip, lKnee, lAnkle, lFootAng, -1, false, P, { hideShorts: hideShortsLeg });
+      }
+      if (rKnee && rAnkle) {
+        drawLeg(ctx, rightHip, rKnee, rAnkle, rFootAng, 1, false, P, { hideShorts: hideShortsLeg });
+      }
+      // 2. Sculpted front torso (shorts waist + V-taper shirt)
+      drawTorso(ctx, hip, sh, facing, P, true);
+      // 3. Active muscle highlight
+      if (muscle) drawMuscleHighlight(ctx, muscle);
+      // 4. Both arms originating cleanly from leftSh / rightSh shoulder sockets (NEVER from neck center!)
+      if (lElbow && lWrist) {
+        drawArm(ctx, leftSh, lElbow, lWrist, false, P);
+      }
+      if (rElbow && rWrist) {
+        drawArm(ctx, rightSh, rElbow, rWrist, false, P);
+      }
+      // 5. Head & neck on top so collar/shoulders sit cleanly below chin
+      if (head) {
+        drawHead(ctx, sh, head, headAng, facing, P, true);
+      }
+      if (arrow && opts.showArrows !== false) {
+        drawMotionArrow(ctx, arrow[0], arrow[1], arrow[2], arrow[3], P.arrow);
+      }
+      return;
+    }
+
+    // Side-profile layering:
     // 1. Far arm (behind body)
     if (lElbow && lWrist) {
-      drawArm(ctx, sh, lElbow, lWrist, true, P);
+      drawArm(ctx, leftSh, lElbow, lWrist, true, P);
     }
 
     // 2. Far leg (behind body)
     if (lKnee && lAnkle) {
-      drawLeg(ctx, hip, lKnee, lAnkle, lFootAng, facing, true, P, { hideShorts: hideShortsLeg });
+      drawLeg(ctx, leftHip, lKnee, lAnkle, lFootAng, facing, true, P, { hideShorts: hideShortsLeg });
     }
 
     // 3. Backpack prop behind torso (if worn on back)
@@ -834,16 +934,16 @@
     }
 
     // 4. Sculpted torso
-    drawTorso(ctx, hip, sh, facing, P, frontView);
+    drawTorso(ctx, hip, sh, facing, P, false);
 
     // 5. Head & neck
     if (head) {
-      drawHead(ctx, sh, head, headAng, facing, P, frontView);
+      drawHead(ctx, sh, head, headAng, facing, P, false);
     }
 
     // 6. Near leg (foreground)
     if (rKnee && rAnkle) {
-      drawLeg(ctx, hip, rKnee, rAnkle, rFootAng, facing, false, P, { hideShorts: hideShortsLeg });
+      drawLeg(ctx, rightHip, rKnee, rAnkle, rFootAng, facing, false, P, { hideShorts: hideShortsLeg });
     }
 
     // 7. Contoured active muscle highlight (rendered neatly over working segment)
@@ -853,7 +953,7 @@
 
     // 8. Near arm (foreground)
     if (rElbow && rWrist) {
-      drawArm(ctx, sh, rElbow, rWrist, false, P);
+      drawArm(ctx, rightSh, rElbow, rWrist, false, P);
     }
 
     // 9. Foreground prop (handheld backpack / dumbbell / bottle)
@@ -1069,25 +1169,25 @@
       }
 
       case 'wall_pushup': {
-        props.push({ type: 'wall', x: 266 });
-        const rAnkle = [148, floorY - 7];
-        const bodyAng = lerp(-1.20, -0.94, p);
+        props.push({ type: 'wall', x: 252 });
+        const rAnkle = [166, floorY - 7];
+        const bodyAng = lerp(-1.26, -1.04, p);
         const rKnee = fk(rAnkle, BONE.SHIN, bodyAng);
         const hip = fk(rKnee, BONE.THIGH, bodyAng);
         const sh = fk(hip, BONE.TORSO, bodyAng);
         const head = fk(sh, BONE.NECK, bodyAng + 0.06);
-        const rWrist = clampReach(sh, [264, 88], BONE.UPPER_ARM + BONE.FOREARM - 1);
+        const rWrist = clampReach(sh, [252, 86], BONE.UPPER_ARM + BONE.FOREARM - 1);
         const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
 
         shadows.push({ cx: rAnkle[0], rx: 24 });
         pose = {
           hip, sh, head, headAng: 0.28, facing: 1,
-          lKnee: [rKnee[0] - 5, rKnee[1]], lAnkle: [rAnkle[0] - 6, rAnkle[1]], lFootAng: 0.28,
-          rKnee, rAnkle, rFootAng: 0.28,
+          lKnee: [rKnee[0] - 5, rKnee[1]], lAnkle: [rAnkle[0] - 6, rAnkle[1]], lFootAng: 0.24,
+          rKnee, rAnkle, rFootAng: 0.24,
           lElbow: [rElbow[0] - 4, rElbow[1] - 5], lWrist: [rWrist[0], rWrist[1] - 5],
           rElbow, rWrist,
           muscle: { x: sh[0] + 5, y: sh[1] + 10, rx: 16, ry: 10, ang: 0.3, alpha: 0.35 + p * 0.65 },
-          arrow: p < 0.5 ? [208, 60, 236, 68] : [236, 68, 208, 60],
+          arrow: p < 0.5 ? [208, 60, 232, 68] : [232, 68, 208, 60],
         };
         break;
       }
@@ -1095,26 +1195,26 @@
       case 'incline_pushup':
       case 'floor_pushup': {
         const isInc = animKey === 'incline_pushup';
-        if (isInc) props.push({ type: 'bench', x: 234, y: 146, bw: 56, bh: 11 });
-        const rAnkle = [96, floorY - 7];
-        const bodyAng = isInc ? lerp(-0.52, -0.30, p) : lerp(-0.34, -0.14, p);
+        if (isInc) props.push({ type: 'bench', x: 228, y: 146, bw: 58, bh: 11 });
+        const rAnkle = isInc ? [108, floorY - 7] : [96, floorY - 7];
+        const bodyAng = isInc ? lerp(-0.68, -0.44, p) : lerp(-0.34, -0.15, p);
         const rKnee = fk(rAnkle, BONE.SHIN, bodyAng);
         const hip = fk(rKnee, BONE.THIGH, bodyAng);
         const sh = fk(hip, BONE.TORSO, bodyAng);
         const head = fk(sh, BONE.NECK, bodyAng);
-        const targetWrist = isInc ? [248, 144] : [248, floorY - 7];
+        const targetWrist = isInc ? [242, 145] : [236, floorY - 7];
         const rWrist = clampReach(sh, targetWrist, BONE.UPPER_ARM + BONE.FOREARM - 1);
         const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
 
         shadows.push({ cx: 176, rx: 82 });
         pose = {
-          hip, sh, head, headAng: 0.44, facing: 1,
+          hip, sh, head, headAng: isInc ? 0.38 : 0.44, facing: 1,
           lKnee: [rKnee[0] - 4, rKnee[1] - 3], lAnkle: [rAnkle[0] - 5, rAnkle[1]], lFootAng: 1.02,
           rKnee, rAnkle, rFootAng: 1.02,
           lElbow: [rElbow[0] - 6, rElbow[1] - 4], lWrist: [rWrist[0] - 8, rWrist[1]],
           rElbow, rWrist,
           muscle: { x: lerp(hip[0], sh[0], 0.80), y: lerp(hip[1], sh[1], 0.80) + 8, rx: 18, ry: 9, ang: bodyAng, alpha: 0.35 + p * 0.65 },
-          arrow: p < 0.5 ? [216, 94, 216, 122] : [216, 122, 216, 94],
+          arrow: p < 0.5 ? [208, 86, 208, 114] : [208, 114, 208, 86],
         };
         break;
       }
@@ -1291,6 +1391,7 @@
         shadows.push({ cx: 168, rx: 32 });
         pose = {
           hip, sh, head, headAng: 0.06, facing: 1,
+          stageScale: 0.84,
           lKnee, lAnkle, lFootAng: 0,
           rKnee, rAnkle, rFootAng: 0,
           lElbow, lWrist, rElbow, rWrist,
@@ -1425,30 +1526,40 @@
 
       case 'jumping_jack': {
         const s = 0.5 - 0.5 * Math.cos(st * Math.PI * 2 / cycleDur);
-        const hop = Math.sin(s * Math.PI) * 6;
-        const hip = [192, 114 - hop];
+        const hop = Math.sin(s * Math.PI) * 5.5;
+        const cx = 186;
+        // Exact grounded hip height (feet land cleanly on mat; stageScale=0.82 gives full overhead clearance)
+        const legSpread = lerp(0.06, 0.38, s);
+        const hip = [cx, floorY - 7 - (BONE.THIGH + BONE.SHIN) * Math.cos(legSpread) - hop];
+        const lHip = [hip[0] - 6.5, hip[1] + 2];
+        const rHip = [hip[0] + 6.5, hip[1] + 2];
         const sh = fk(hip, BONE.TORSO, -Math.PI / 2);
+        const lSh = [sh[0] - 12.5, sh[1] + 2];
+        const rSh = [sh[0] + 12.5, sh[1] + 2];
         const head = fk(sh, BONE.NECK, -Math.PI / 2);
 
-        const legSpread = lerp(0.11, 0.44, s);
-        const rKnee = fk(hip, BONE.THIGH, Math.PI / 2 - legSpread);
-        const rAnkle = fk(rKnee, BONE.SHIN, Math.PI / 2 - legSpread * 0.85);
-        const lKnee = fk(hip, BONE.THIGH, Math.PI / 2 + legSpread);
-        const lAnkle = fk(lKnee, BONE.SHIN, Math.PI / 2 + legSpread * 0.85);
+        const rKnee = fk(rHip, BONE.THIGH, Math.PI / 2 - legSpread);
+        const rAnkle = fk(rKnee, BONE.SHIN, Math.PI / 2 - legSpread * 0.92);
+        const lKnee = fk(lHip, BONE.THIGH, Math.PI / 2 + legSpread);
+        const lAnkle = fk(lKnee, BONE.SHIN, Math.PI / 2 + legSpread * 0.92);
 
-        const armAng = lerp(1.36, -1.08, s);
-        const rElbow = fk([sh[0] + 10, sh[1] + 2], BONE.UPPER_ARM, armAng);
-        const rWrist = fk(rElbow, BONE.FOREARM, armAng - 0.14 * s);
-        const lElbow = fk([sh[0] - 10, sh[1] + 2], BONE.UPPER_ARM, Math.PI - armAng);
-        const lWrist = fk(lElbow, BONE.FOREARM, Math.PI - armAng + 0.14 * s);
+        // Smooth natural arm arc from sides -> athletic overhead clap (forearms curve gently inward at top!)
+        const upperAng = lerp(1.38, -1.04, s);
+        const foreAng = lerp(1.48, -1.34, s);
+        const rElbow = fk(rSh, BONE.UPPER_ARM, upperAng);
+        const rWrist = fk(rElbow, BONE.FOREARM, foreAng);
+        const lElbow = fk(lSh, BONE.UPPER_ARM, Math.PI - upperAng);
+        const lWrist = fk(lElbow, BONE.FOREARM, Math.PI - foreAng);
 
-        shadows.push({ cx: 192, rx: 28 + s * 18 });
+        shadows.push({ cx, rx: 26 + s * 22 });
         pose = {
           hip, sh, head, headAng: 0, facing: 1, frontView: true,
+          stageScale: 0.82,
+          lHip, rHip, lSh, rSh,
           lKnee, lAnkle, lFootAng: 0,
           rKnee, rAnkle, rFootAng: 0,
           lElbow, lWrist, rElbow, rWrist,
-          muscle: { x: 192, y: 90 - hop, rx: 20, ry: 18, ang: 0, alpha: 0.35 + s * 0.35 },
+          muscle: { x: cx, y: hip[1] - 24, rx: 16, ry: 15, ang: 0, alpha: 0.25 + s * 0.35 },
         };
         break;
       }
@@ -1667,6 +1778,15 @@
     // Compute rigid-bone pose
     const { pose, props, shadows, breathTxt, phaseTxt, isExhale } = computePose(animKey, st, floorY);
 
+    // Optional floor-anchored stageScale for tall overhead / elevated poses (scales props + shadows + athlete together)
+    const stageScale = (pose && pose.stageScale) ? pose.stageScale : 1;
+    ctx.save();
+    if (stageScale !== 1) {
+      ctx.translate(186, floorY);
+      ctx.scale(stageScale, stageScale);
+      ctx.translate(-186, -floorY);
+    }
+
     // Draw studio props behind athlete
     drawProps(ctx, props, P, floorY);
 
@@ -1687,6 +1807,7 @@
 
     // Draw articulated vector athlete
     if (pose) drawAthlete(ctx, pose, P, opts);
+    ctx.restore();
 
     // Crisp Breath / Phase Pill (auto-sized with safe padding, NEVER overflows!)
     if (opts.showBreathHud !== false) {

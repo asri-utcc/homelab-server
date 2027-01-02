@@ -1,0 +1,23 @@
+{
+  "id": "people-cams",
+  "label": "คนและกล้อง (จำหน้า)",
+  "emoji": "👥",
+  "icon": "auto",
+  "group": "Personal & Smart Home",
+  "url": "/people/",
+  "description": "จัดการระบบจำหน้า Life OS แบบกดเอา ไม่ต้องจำคำสั่ง Telegram: ตั้งชื่อหน้าที่ระบบเจอ รวม/แยก/ทิ้งหน้า แก้โปรไฟล์ (กลุ่ม ที่อยู่ปกติ เวลาปกติ การแจ้งเตือน PDPA) ลงทะเบียนจากรูปถ่าย ดูว่าใครมาเมื่อไหร่ ดึงภาพสดกล้องบ้าน และตั้งกฎแจ้งเตือน",
+  "version": "1.0.0",
+  "embed": false,
+  "family": false,
+  "healthCheck": { "url": "/people/healthz" },
+  "entryPoints": [
+    { "label": "คนและกล้อง", "url": "/people/", "type": "ui" },
+    { "label": "รอตั้งชื่อ", "url": "/people/#unnamed", "type": "ui" },
+    { "label": "กฎแจ้งเตือน", "url": "/people/#rules", "type": "ui" }
+  ],
+  "functions": [
+    { "name": "ตั้งชื่อกลุ่มหน้า", "description": "บอกว่าหน้ากลุ่มนี้คือใคร", "endpoint": "/people/api/cluster/name", "method": "POST" },
+    { "name": "สแกนหน้าใหม่", "description": "ส่งภาพกล้องไปหาหน้าบนเครื่องลูกข่าย", "endpoint": "/people/api/scan", "method": "POST" },
+    { "name": "ภาพสดกล้อง", "description": "ดึงภาพ 2.5K จากกล้องบ้าน", "endpoint": "/people/api/snap", "method": "POST" }
+  ]
+}

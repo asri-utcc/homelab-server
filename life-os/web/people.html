@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>คนและกล้อง · Life OS</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--panel2:#1e222b;--line:#2a2f3a;--text:#e7e9ee;--mute:#9aa3b2;--acc:#f5b942;--ok:#3ecf8e;--bad:#ff6b6b;--info:#5aa9ff;--r:14px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Noto Sans Thai","Sarabun",system-ui,sans-serif}
+a{color:var(--info)}
+header{position:sticky;top:0;z-index:20;background:rgba(15,17,21,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;gap:10px;padding:10px 16px}
+.top h1{font-size:17px;margin:0;font-weight:700}
+.top .sub{color:var(--mute);font-size:13px}
+nav{display:flex;gap:4px;overflow-x:auto;padding:0 10px 8px;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav a{flex:none;text-decoration:none;color:var(--mute);padding:7px 12px;border-radius:999px;font-size:14px;white-space:nowrap}
+nav a.on{background:var(--acc);color:#1b1400;font-weight:700}
+nav a .pill{background:var(--bad);color:#fff;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
+main{max-width:1100px;margin:0 auto;padding:16px}
+section{display:none}section.on{display:block}
+h2{font-size:18px;margin:4px 0 4px}
+.hint{color:var(--mute);font-size:13px;margin:0 0 14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.grid{display:grid;gap:12px}
+.g2{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.g4{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.stat{cursor:pointer}.stat b{display:block;font-size:28px;line-height:1.1}.stat span{color:var(--mute);font-size:13px}
+.stat:hover{border-color:var(--acc)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+button,.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 13px;font:inherit;font-size:14px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#1b1400;font-weight:700}
+button.danger{color:var(--bad);border-color:#5a2a2a}
+button.sm{padding:4px 9px;font-size:13px}
+button:disabled{opacity:.5;cursor:wait}
+input,select,textarea{background:#0c0e12;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;min-width:0}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);outline-offset:-1px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+label.f input,label.f select,label.f textarea{color:var(--text)}
+.chk{display:inline-flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.face{position:relative;width:78px;height:78px;border-radius:10px;overflow:hidden;background:#000;cursor:pointer;border:1px solid var(--line)}
+.face img{width:100%;height:100%;object-fit:cover}
+.face small{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.65);font-size:10px;padding:1px 4px;white-space:nowrap;overflow:hidden}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--mute)}
+.tag.ok{color:var(--ok);border-color:#1f5a40}.tag.bad{color:var(--bad);border-color:#5a2a2a}.tag.acc{color:var(--acc);border-color:#5a4a1f}
+.pcard{display:flex;gap:12px;align-items:center;cursor:pointer}
+.pcard:hover{border-color:var(--acc)}
+.avatar{width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--panel2);flex:none;display:flex;align-items:center;justify-content:center;font-size:26px}
+.camimg{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#000;display:block;cursor:zoom-in}
+.ev{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.ev:first-child{border-top:0}
+.ev img{width:120px;height:68px;object-fit:cover;border-radius:8px;flex:none;cursor:zoom-in;background:#000}
+.ev .d{font-size:14px}.ev .m{color:var(--mute);font-size:12px}
+.empty{color:var(--mute);text-align:center;padding:30px 10px}
+#job{display:none;background:#2a2410;border-bottom:1px solid #5a4a1f;color:var(--acc);padding:7px 16px;font-size:13px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+#toast div{background:#222833;border:1px solid var(--line);padding:9px 16px;border-radius:10px;box-shadow:0 6px 24px #0008;max-width:90vw}
+#toast div.err{border-color:var(--bad);color:#ffc9c9}
+.modal{position:fixed;inset:0;background:#000b;z-index:60;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:20px 10px}
+.modal.on{display:flex}
+.modal .box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);width:min(760px,100%);padding:16px;position:relative}
+.modal .x{position:absolute;right:10px;top:10px}
+#lb{align-items:center}#lb img{max-width:96vw;max-height:90vh;border-radius:10px}
+.menu{position:absolute;z-index:70;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:4px;min-width:190px;box-shadow:0 8px 30px #000a}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:8px}
+.menu button:hover{background:var(--line)}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.warn{border-color:#5a4a1f;background:#1d1a12}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:var(--mute)}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+.rule-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0}
+.rule-row select{width:74px}
+@media (max-width:600px){main{padding:12px}.ev img{width:96px;height:54px}.face{width:68px;height:68px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><div style="font-size:24px">👥</div><div><h1>คนและกล้อง</h1><div class="sub">Life OS · จำหน้า · กล้องบ้าน</div></div></div>
+  <nav id="nav">
+    <a href="#home">🏠 ภาพรวม</a>
+    <a href="#unnamed">❓ รอตั้งชื่อ <span class="pill" id="pillUnnamed" hidden></span></a>
+    <a href="#people">👥 คนรู้จัก</a>
+    <a href="#add">📸 เพิ่มจากรูป</a>
+    <a href="#seen">👀 ใครมาบ้าง</a>
+    <a href="#cams">📷 กล้อง</a>
+    <a href="#rules">🔔 กฎแจ้งเตือน</a>
+  </nav>
+  <div id="job"></div>
+</header>
+
+<main>
+<!-- ภาพรวม -->
+<section id="s-home">
+  <div class="grid g4" id="stats"></div>
+  <div class="card">
+    <div class="row"><b>ทำอะไรได้เลย</b></div>
+    <div class="row" style="margin-top:10px">
+      <button class="pri" onclick="scanFaces()">🔍 สแกนหน้าใหม่จากกล้อง</button>
+      <button onclick="go('cams');snapAll()">📷 ดึงภาพสดทุกกล้อง</button>
+      <button onclick="go('add')">📸 เพิ่มคนจากรูปถ่าย</button>
+    </div>
+    <p class="hint" style="margin:10px 0 0">สแกนหน้าจะส่งภาพไปประมวลผลบนเครื่องลูกข่าย (ไม่ใช้ homelab) ใช้เวลา 1–5 นาที ระบบก็สแกนเองทุกชั่วโมงอยู่แล้ว</p>
+  </div>
+  <div class="grid g2">
+    <div class="card" id="svc"></div>
+    <div class="card" id="lastev"></div>
+  </div>
+  <div class="card warn" id="notes"></div>
+</section>
+
+<!-- รอตั้งชื่อ -->
+<section id="s-unnamed">
+  <div class="row"><h2>❓ หน้าที่ยังไม่รู้ว่าใคร</h2><span class="sp"></span><button onclick="scanFaces()">🔍 สแกนใหม่</button></div>
+  <p class="hint">ระบบจัดหน้าที่คล้ายกันไว้เป็นกลุ่ม ถ้ารู้ว่าเป็นใครก็พิมพ์ชื่อแล้วกด "ตั้งชื่อ" ถ้าพิมพ์ชื่อที่มีอยู่แล้ว ระบบจะรวมเข้าโปรไฟล์เดิมให้ กดที่รูปหน้าเพื่อแยกหรือทิ้งหน้าที่ผิดกลุ่ม</p>
+  <div id="clusters"></div>
+</section>
+
+<!-- คนรู้จัก -->
+<section id="s-people">
+  <div class="row"><h2>👥 คนที่รู้จัก</h2><span class="sp"></span><button onclick="go('add')">📸 เพิ่มจากรูป</button></div>
+  <p class="hint">กดที่การ์ดเพื่อแก้โปรไฟล์ ตั้งว่าปกติอยู่ที่ไหน กี่โมง และให้แจ้งเตือนแบบไหน</p>
+  <div id="plist"></div>
+</section>
+
+<!-- เพิ่มจากรูป -->
+<section id="s-add">
+  <h2>📸 ลงทะเบียนหน้าจากรูปถ่าย</h2>
+  <p class="hint">ใช้รูปหน้าตรง ชัด เห็นหน้าคนเดียวจะดีที่สุด ถ้าในรูปมีหลายคน ระบบจะใช้หน้าที่ใหญ่ที่สุด หลังลงทะเบียน ระบบจะดึงหน้าเก่าในกล้องที่ตรงกันมารวมให้เอง รูปเต็มจะถูกลบทิ้ง เก็บไว้แค่หน้าที่ตัดแล้ว</p>
+  <div class="card">
+    <div class="formgrid">
+      <label class="f">รูปถ่าย<input type="file" id="enFile" accept="image/*"></label>
+      <label class="f">ชื่อ<input id="enName" list="dlNames" placeholder="เช่น อามีนะห์"></label>
+      <label class="f">กลุ่ม<select id="enGrp"></select></label>
+      <label class="f">เป็นอะไรกับมึง<input id="enRel" placeholder="เช่น เมีย, ลูกคนโต, พนักงานร้าน"></label>
+    </div>
+    <img id="enPrev" style="display:none;max-width:260px;max-height:260px;border-radius:10px;margin-top:12px">
+    <div class="row" style="margin-top:12px"><button class="pri" id="enBtn" onclick="enroll()">✅ ลงทะเบียน</button></div>
+  </div>
+</section>
+
+<!-- ใครมาบ้าง -->
+<section id="s-seen">
+  <h2>👀 ใครมาบ้าง</h2>
+  <p class="hint">ประวัติการเห็นคนที่รู้จักจากกล้อง กดรูปเพื่อดูภาพเต็มตอนนั้น</p>
+  <div class="row" style="margin-bottom:12px">
+    <select id="seenName"><option value="">ทุกคน</option></select>
+    <select id="seenHours"><option value="24">24 ชม.</option><option value="48" selected>2 วัน</option><option value="168">7 วัน</option><option value="720">30 วัน</option></select>
+    <button onclick="loadSeen()">ดู</button>
+  </div>
+  <div class="card" id="seenList"></div>
+</section>
+
+<!-- กล้อง -->
+<section id="s-cams">
+  <div class="row"><h2>📷 กล้องบ้าน</h2><span class="sp"></span><button class="pri" onclick="snapAll()">📷 ดึงภาพสดทุกกล้อง</button></div>
+  <p class="hint">กล้องที่ระบบเฝ้าอยู่ตอนนี้ (บ้านมึง) กดภาพเพื่อขยาย</p>
+  <div class="grid g2" id="camGrid"></div>
+  <div class="row" style="margin:18px 0 8px"><h2>เหตุการณ์ที่กล้องจับได้</h2></div>
+  <div class="row" style="margin-bottom:12px">
+    <select id="evHours"><option value="6">6 ชม.</option><option value="24" selected>24 ชม.</option><option value="72">3 วัน</option><option value="168">7 วัน</option></select>
+    <input id="evQ" placeholder="ค้นหา เช่น คน, พัสดุ, รถ" style="flex:1;min-width:140px">
+    <label class="chk"><input type="checkbox" id="evAlerts"> เฉพาะที่แจ้งเตือน</label>
+    <button onclick="loadEvents()">ค้นหา</button>
+  </div>
+  <div class="card" id="evList"></div>
+</section>
+
+<!-- กฎแจ้งเตือน -->
+<section id="s-rules">
+  <h2>🔔 กฎแจ้งเตือนกล้อง</h2>
+  <p class="hint">ตั้งว่ากล้องไหนแจ้งเตือนเข้า Telegram เมื่อไหร่ บันทึกแล้วมีผลภายใน ~20 วินาที ไม่ต้องรีสตาร์ท เวลาเป็นแบบ "ตั้งแต่-ถึง" (22 ถึง 5 = สี่ทุ่มถึงตีห้า)</p>
+  <div id="rulesBox"></div>
+</section>
+</main>
+
+<datalist id="dlNames"></datalist>
+<div class="modal" id="pm"><div class="box"><button class="x" onclick="closeModal('pm')">✕</button><div id="pmBody"></div></div></div>
+<div class="modal" id="cm"><div class="box" style="width:min(440px,100%)"><div id="cmBody"></div></div></div>
+<div class="modal" id="lb" onclick="closeModal('lb')"><img id="lbImg"></div>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let GROUPS = {family:'ครอบครัว',relative:'ญาติ',employee:'ลูกจ้าง',friend:'เพื่อน',other:'อื่นๆ'};
+let ALERTS = {never:'ไม่แจ้งเลย',unusual:'แจ้งเมื่อผิดที่ผิดเวลา',always:'แจ้งทุกครั้ง'};
+let CAMS = {own:[],other:[]}, PEOPLE = [], CLUSTERS = [];
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'lifeos'}, body:JSON.stringify(body)};
+  let r, j;
+  try { r = await fetch(path, opt); j = await r.json(); }
+  catch (e) { throw new Error(r && r.status === 401 ? 'ต้องล็อกอิน dashboard ก่อน' : 'ติดต่อเซิร์ฟเวอร์ไม่ได้'); }
+  if (j && j.error && !j.job) throw new Error(j.error);
+  return j;
+}
+function toast(m, err) {
+  const d = document.createElement('div'); d.textContent = m; if (err) d.className = 'err';
+  $('#toast').appendChild(d); setTimeout(() => d.remove(), err ? 6000 : 3500);
+}
+async function act(fn, okMsg) {
+  try { const r = await fn(); if (r && r.message) toast(r.message); else if (okMsg) toast(okMsg); return r; }
+  catch (e) { toast(e.message, true); }
+}
+function lightbox(src) { if (!src) return; $('#lbImg').src = src; $('#lb').classList.add('on'); }
+function closeModal(id) { $('#' + id).classList.remove('on'); }
+function confirmBox(html, needText) {
+  return new Promise(res => {
+    $('#cmBody').innerHTML = html + (needText ? `<input id="cmIn" style="width:100%;margin-top:10px" placeholder="${esc(needText)}">` : '') +
+      `<div class="row" style="margin-top:14px;justify-content:flex-end"><button id="cmNo">ยกเลิก</button><button class="pri" id="cmYes">ยืนยัน</button></div>`;
+    $('#cm').classList.add('on');
+    $('#cmNo').onclick = () => { closeModal('cm'); res(null); };
+    $('#cmYes').onclick = () => { const v = needText ? $('#cmIn').value : true; closeModal('cm'); res(v); };
+  });
+}
+function opts(map, sel) { return Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(v)}</option>`).join(''); }
+
+// ── navigation ─────────────────────────────────────────
+const LOADERS = {home: loadHome, unnamed: loadClusters, people: loadPeople, add: loadAdd, seen: loadSeenPage, cams: loadCams, rules: loadRules};
+function go(t) { location.hash = t; }
+function route() {
+  const t = (location.hash || '#home').slice(1).split('/')[0];
+  const tab = LOADERS[t] ? t : 'home';
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 's-' + tab));
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + tab));
+  LOADERS[tab]();
+}
+window.addEventListener('hashchange', route);
+
+// ── jobs ───────────────────────────────────────────────
+let jobTimer = null;
+function watchJob(id) {
+  clearInterval(jobTimer);
+  const bar = $('#job'); bar.style.display = 'block';
+  const t0 = Date.now();
+  const tick = async () => {
+    let j; try { j = await api('api/job?id=' + id); } catch (e) { bar.textContent = '⚠️ ' + e.message; return; }
+    const sec = Math.round((Date.now() - t0) / 1000);
+    if (j.status === 'running') { bar.textContent = `⏳ กำลัง${j.label}บนเครื่องลูกข่าย… ${sec} วิ (ปิดหน้านี้ได้ งานยังทำต่อ)`; return; }
+    clearInterval(jobTimer); bar.style.display = 'none';
+    if (j.status === 'error') toast(`${j.label}ไม่สำเร็จ: ${j.error}`, true);
+    else {
+      const r = j.result || {};
+      toast(r.message || `สแกนเสร็จ: ${r.events || 0} ภาพ เจอ ${r.faces || 0} หน้า (ชัด ${r.good || 0}) · จับคู่คนรู้จัก ${r.matched || 0} · กลุ่มใหม่ ${r.new_clusters || 0}`);
+    }
+    route();
+  };
+  tick(); jobTimer = setInterval(tick, 4000);
+}
+async function scanFaces() {
+  const r = await act(() => api('api/scan', {}));
+  if (r && r.job) { if (r.error) toast(r.error, true); watchJob(r.job); }
+}
+
+// ── home ───────────────────────────────────────────────
+async function loadHome() {
+  let o; try { o = await api('api/overview'); } catch (e) { return toast(e.message, true); }
+  CAMS = o.cameras;
+  setPill(o.clusters);
+  const st = [
+    ['people', o.people, 'คนที่รู้จัก'], ['unnamed', o.clusters, `กลุ่มหน้ารอตั้งชื่อ (${o.unnamed_faces} หน้า)`],
+    ['seen', o.seen_today, 'คนรู้จักที่เห็นวันนี้'], ['cams', o.events_24h, 'เหตุการณ์กล้อง 24 ชม.'],
+    ['cams', o.alerts_24h, 'แจ้งเตือน 24 ชม.'], ['unnamed', o.faces, 'หน้าทั้งหมดในระบบ'],
+  ];
+  $('#stats').innerHTML = st.map(([t, v, l]) => `<div class="card stat" onclick="go('${t}')"><b>${v}</b><span>${esc(l)}</span></div>`).join('');
+  const svcName = {'lifeos-camwatch': 'ตัวเฝ้ากล้อง', 'go2rtc': 'ตัวดึงภาพกล้อง (go2rtc)', 'lifeos-bot': 'บอท Telegram'};
+  $('#svc').innerHTML = '<b>สถานะระบบ</b>' + Object.entries(o.services || {}).map(([k, v]) =>
+    `<div style="margin-top:6px"><span class="dot ${v.status === 'online' ? 'ok' : 'bad'}"></span>${esc(svcName[k] || k)} · <span class="tag">${esc(v.status)}</span>${v.mem_mb ? ` <span class="hint">${v.mem_mb} MB</span>` : ''}</div>`).join('') +
+    `<div style="margin-top:8px" class="hint">สถานะบ้าน: ${o.presence.state === 'home' ? '🏠 อยู่บ้าน' : o.presence.state === 'away' ? '🚗 ไม่อยู่บ้าน' : esc(o.presence.state)} ตั้งแต่ ${esc(o.presence.since)}</div>`;
+  const le = o.last_event;
+  $('#lastev').innerHTML = '<b>เหตุการณ์ล่าสุดจากกล้อง</b>' + (le ? `<div style="margin-top:6px">${esc(le.when)} · <b>${esc(le.label)}</b></div><div class="hint" style="margin:4px 0 0">${esc(le.description)}</div>` : '<div class="hint">ยังไม่มี</div>') +
+    `<div class="row" style="margin-top:8px"><button class="sm" onclick="go('cams')">ดูทั้งหมด</button></div>`;
+  const notes = [];
+  if (o.no_consent.length) notes.push(`ลูกจ้างที่ยังไม่ได้ติ๊ก "ยินยอม PDPA": ${o.no_consent.map(esc).join(', ')}`);
+  notes.push(`ตอนนี้ระบบเฝ้าเฉพาะกล้องบ้านมึง (${CAMS.own.map(esc).join(', ')}) ซึ่งเป็นมุมกว้าง จำหน้าแทบไม่ได้ หน้าที่มีอยู่มาจากกล้องบ้านพ่อ/ร้านที่เคยเก็บไว้`);
+  notes.push('ชื่อคนยังไม่ถูกเอาไปตัดสินการแจ้งเตือน (ยังใช้กฎกลางคืน/พัสดุ/น่าสงสัยเหมือนเดิม) — ตั้งชื่อคนให้ครบก่อน แล้วค่อยเปิดใช้');
+  $('#notes').innerHTML = '<b>⚠️ ควรรู้</b><ul style="margin:6px 0 0;padding-left:20px">' + notes.map(n => `<li>${n}</li>`).join('') + '</ul>';
+  if (o.jobs && o.jobs.length && !jobTimer) watchJob(o.jobs[0].id);
+}
+function setPill(n) { const p = $('#pillUnnamed'); p.hidden = !n; p.textContent = n; }
+
+// ── unnamed clusters ───────────────────────────────────
+async function loadNames() {
+  try { const j = await api('api/people'); PEOPLE = j.people; GROUPS = j.groups; ALERTS = j.alerts; CAMS = j.cameras; } catch (e) {}
+  $('#dlNames').innerHTML = PEOPLE.map(p => `<option value="${esc(p.name)}">`).join('');
+}
+async function loadClusters() {
+  await loadNames();
+  try { CLUSTERS = await api('api/clusters'); } catch (e) { return toast(e.message, true); }
+  setPill(CLUSTERS.length);
+  if (!CLUSTERS.length) { $('#clusters').innerHTML = '<div class="card empty">✅ ไม่มีหน้าที่รอตั้งชื่อ</div>'; return; }
+  $('#clusters').innerHTML = CLUSTERS.map(c => `
+    <div class="card" id="cl${c.cluster}">
+      <div class="row"><b style="font-size:17px;color:var(--acc)">#${c.cluster}</b>
+        <span class="tag">เห็น ${c.n} ครั้ง</span>${c.cams.map(x => `<span class="tag">${esc(x)}</span>`).join('')}
+        <span class="hint" style="margin:0">ล่าสุด ${esc(c.last)}</span></div>
+      <div class="thumbs">${c.faces.map(f => faceTile(f, 'cl')).join('')}</div>
+      <div class="row">
+        <input id="nm${c.cluster}" list="dlNames" placeholder="ชื่อ" style="flex:1;min-width:120px">
+        <select id="gp${c.cluster}">${opts(GROUPS, 'family')}</select>
+        <input id="rl${c.cluster}" placeholder="เป็นอะไร เช่น เมีย" style="width:150px">
+        <button class="pri" onclick="nameCluster(${c.cluster})">ตั้งชื่อ</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span class="hint" style="margin:0">คนเดียวกับ</span>
+        <select id="mg${c.cluster}"><option value="">เลือกกลุ่ม</option>${CLUSTERS.filter(o => o.cluster !== c.cluster).map(o => `<option value="${o.cluster}">#${o.cluster} (${o.n})</option>`).join('')}</select>
+        <button class="sm" onclick="mergeCluster(${c.cluster})">🔗 รวม</button>
+        <span class="sp"></span>
+        <button class="sm danger" onclick="junkCluster(${c.cluster})">🗑️ ไม่ใช่หน้าคน/เบลอ</button>
+      </div>
+    </div>`).join('');
+}
+function faceTile(f, ctx) {
+  return `<div class="face" onclick="faceMenu(event, ${f.id}, '${ctx}', '${esc(f.img)}')" title="${esc(f.camera || '')} ${esc(f.when)}">
+    <img loading="lazy" src="${esc(f.img)}"><small>${esc(f.camera || '')} ${esc((f.when || '').slice(0, 5))}</small></div>`;
+}
+function faceMenu(ev, id, ctx, img) {
+  ev.stopPropagation();
+  document.querySelectorAll('.menu').forEach(m => m.remove());
+  const m = document.createElement('div'); m.className = 'menu';
+  const moveTo = PEOPLE.map(p => `<button data-to="${esc(p.name)}">➡️ ย้ายไปที่ ${esc(p.name)}</button>`).join('');
+  m.innerHTML = `<button data-view="1">🔍 ดูรูปใหญ่</button>
+    <button data-to="split">✂️ ${ctx === 'cl' ? 'ไม่ใช่คนกลุ่มนี้ (แยกออก)' : 'ไม่ใช่คนนี้ (แยกออกไปรอตั้งชื่อ)'}</button>
+    <button data-to="junk">🗑️ ทิ้ง (ไม่ใช่หน้า/เบลอ)</button>${moveTo}`;
+  document.body.appendChild(m);
+  const r = ev.currentTarget.getBoundingClientRect();
+  m.style.left = Math.min(r.left + scrollX, innerWidth - 210) + 'px'; m.style.top = (r.bottom + scrollY + 4) + 'px';
+  m.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return; m.remove();
+    if (b.dataset.view) return lightbox(img);
+    await act(() => api('api/face/move', {id, to: b.dataset.to}));
+    if ($('#pm').classList.contains('on') && CUR) openPerson(CUR); else loadClusters();
+  };
+  setTimeout(() => document.addEventListener('click', () => m.remove(), {once: true}), 0);
+}
+async function nameCluster(c) {
+  const name = $('#nm' + c).value.trim(); if (!name) return toast('ใส่ชื่อก่อน', true);
+  if (await act(() => api('api/cluster/name', {cluster: c, name, grp: $('#gp' + c).value, relation: $('#rl' + c).value.trim()}))) loadClusters();
+}
+async function mergeCluster(c) {
+  const b = $('#mg' + c).value; if (!b) return toast('เลือกกลุ่มที่จะรวมก่อน', true);
+  if (await act(() => api('api/cluster/merge', {a: +b, b: c}))) loadClusters();
+}
+async function junkCluster(c) {
+  if (!await confirmBox(`ทิ้งกลุ่ม <b>#${c}</b> ทั้งกลุ่ม (ไม่ใช่หน้าคน/ใช้ไม่ได้)?`)) return;
+  if (await act(() => api('api/cluster/junk', {cluster: c}))) loadClusters();
+}
+
+// ── people ─────────────────────────────────────────────
+let CUR = null;
+async function loadPeople() {
+  await loadNames();
+  if (!PEOPLE.length) { $('#plist').innerHTML = '<div class="card empty">ยังไม่มีคนที่รู้จัก<br><br><button class="pri" onclick="go(\'unnamed\')">ไปตั้งชื่อหน้าที่ระบบเจอ</button> <button onclick="go(\'add\')">เพิ่มจากรูปถ่าย</button></div>'; return; }
+  $('#plist').innerHTML = Object.entries(GROUPS).map(([g, label]) => {
+    const ps = PEOPLE.filter(p => p.grp === g); if (!ps.length) return '';
+    return `<h2 style="margin-top:14px">${esc(label)} <span class="tag">${ps.length}</span></h2><div class="grid g2">` + ps.map(p => `
+      <div class="card pcard" data-name="${esc(p.name)}" onclick="openPerson(this.dataset.name)">
+        ${p.cover ? `<img class="avatar" src="${esc(p.cover)}">` : '<div class="avatar">👤</div>'}
+        <div style="min-width:0"><b>${esc(p.name)}</b>${p.relation ? ` <span class="hint">· ${esc(p.relation)}</span>` : ''}
+          <div class="hint" style="margin:2px 0">${p.faces} หน้า · เห็นล่าสุด ${esc(p.last || '–')}</div>
+          <div class="row" style="gap:4px"><span class="tag ${p.alert === 'always' ? 'bad' : p.alert === 'never' ? '' : 'acc'}">${esc(ALERTS[p.alert] || p.alert)}</span>
+          ${p.hours ? `<span class="tag">${esc(p.hours)} น.</span>` : ''}${p.places.length ? `<span class="tag">${p.places.map(esc).join(', ')}</span>` : ''}
+          ${p.grp === 'employee' ? `<span class="tag ${p.consent ? 'ok' : 'bad'}">${p.consent ? 'ยินยอมแล้ว' : 'ยังไม่ยินยอม'}</span>` : ''}</div>
+        </div>
+      </div>`).join('') + '</div>';
+  }).join('');
+}
+async function openPerson(name) {
+  let p; try { p = await api('api/person?name=' + encodeURIComponent(name)); } catch (e) { return toast(e.message, true); }
+  CUR = p.name;
+  const [h1, h2] = (p.hours || '').split('-');
+  const hourOpts = sel => '<option value="">–</option>' + Array.from({length: 25}, (_, i) => `<option ${String(i) === sel ? 'selected' : ''}>${i}</option>`).join('');
+  const placeBox = (list, title) => list.length ? `<div class="hint" style="margin:6px 0 2px">${title}</div><div class="row">` +
+    list.map(c => `<label class="chk"><input type="checkbox" name="pl" value="${esc(c)}" ${p.places.includes(c) ? 'checked' : ''}>${esc(c)}</label>`).join('') + '</div>' : '';
+  $('#pmBody').innerHTML = `
+    <div class="row">${p.cover ? `<img class="avatar" src="${esc(p.cover)}">` : '<div class="avatar">👤</div>'}
+      <div><h2 style="margin:0">${esc(p.name)}</h2><div class="hint" style="margin:0">${p.faces} หน้า · เห็นล่าสุด ${esc(p.last || '–')}${p.cams.length ? ' · กล้อง ' + p.cams.map(esc).join(', ') : ''}</div></div></div>
+    <div class="formgrid" style="margin-top:14px">
+      <label class="f">ชื่อ<input id="pName" value="${esc(p.name)}"></label>
+      <label class="f">กลุ่ม<select id="pGrp">${opts(GROUPS, p.grp)}</select></label>
+      <label class="f">เป็นอะไรกับมึง<input id="pRel" value="${esc(p.relation)}"></label>
+      <label class="f">การแจ้งเตือน<select id="pAlert">${opts(ALERTS, p.alert)}</select></label>
+    </div>
+    <div style="margin-top:12px"><b style="font-size:14px">ปกติอยู่ที่ไหน</b> <span class="hint">(ไม่ติ๊กเลย = ทุกที่ปกติหมด)</span>
+      ${placeBox(CAMS.own, 'กล้องบ้านมึง')}${placeBox(CAMS.other, 'กล้องบ้านพ่อ/ร้าน')}</div>
+    <div class="row" style="margin-top:12px"><b style="font-size:14px">เวลาปกติ</b>
+      <select id="pH1" style="width:70px">${hourOpts(h1)}</select> ถึง <select id="pH2" style="width:70px">${hourOpts(h2)}</select> น.
+      <span class="hint" style="margin:0">(ว่าง = ทั้งวัน)</span></div>
+    <label class="chk" style="margin-top:12px"><input type="checkbox" id="pConsent" ${p.consent ? 'checked' : ''}> รับทราบและยินยอมให้เก็บข้อมูลใบหน้าแล้ว (PDPA)</label>
+    <label class="f" style="margin-top:12px">โน้ต<textarea id="pNote" rows="2">${esc(p.note)}</textarea></label>
+    <div class="row" style="margin-top:12px"><button class="pri" onclick="savePerson()">💾 บันทึก</button>
+      <button onclick="go('seen');setTimeout(()=>{$('#seenName').value=CUR;loadSeen()},300);closeModal('pm')">👀 ดูว่าเห็นที่ไหนบ้าง</button>
+      <span class="sp"></span><button class="danger" onclick="forgetPerson()">🧹 ลบโปรไฟล์</button></div>
+    <h2 style="margin-top:18px">ใบหน้าของ ${esc(p.name)} <span class="tag">${p.face_list.length}</span></h2>
+    <p class="hint">ถ้ามีหน้าคนอื่นปนมา กดที่รูปแล้วเลือก "ไม่ใช่คนนี้" ระบบจะจำได้แม่นขึ้น</p>
+    <div class="thumbs">${p.face_list.map(f => faceTile(f, 'p')).join('') || '<span class="hint">ไม่มีรูป</span>'}</div>`;
+  $('#pm').classList.add('on');
+}
+async function savePerson() {
+  const h1 = $('#pH1').value, h2 = $('#pH2').value;
+  if ((h1 === '') !== (h2 === '')) return toast('เวลาปกติต้องใส่ทั้งเริ่มและเลิก หรือว่างทั้งคู่', true);
+  const body = {name: CUR, new_name: $('#pName').value.trim(), grp: $('#pGrp').value, relation: $('#pRel').value,
+    alert: $('#pAlert').value, consent: $('#pConsent').checked, note: $('#pNote').value,
+    hours: h1 === '' ? '' : `${h1}-${h2}`, places: [...document.querySelectorAll('input[name=pl]:checked')].map(i => i.value)};
+  const r = await act(() => api('api/person/save', body));
+  if (r) { CUR = r.person.name; loadPeople(); openPerson(CUR); }
+}
+async function forgetPerson() {
+  const v = await confirmBox(`ลบโปรไฟล์ <b>${esc(CUR)}</b> และข้อมูลใบหน้าทั้งหมดของคนนี้ถาวร ย้อนกลับไม่ได้<br><span class="hint">พิมพ์ชื่อให้ตรงเพื่อยืนยัน</span>`, CUR);
+  if (v === null) return;
+  if (await act(() => api('api/person/forget', {name: CUR, confirm: v.trim()}))) { closeModal('pm'); loadPeople(); }
+}
+
+// ── enroll ─────────────────────────────────────────────
+let enData = '';
+async function loadAdd() { await loadNames(); $('#enGrp').innerHTML = opts(GROUPS, 'family'); }
+$('#enFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    enData = c.toDataURL('image/jpeg', 0.92); $('#enPrev').src = enData; $('#enPrev').style.display = 'block';
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f);
+});
+async function enroll() {
+  const name = $('#enName').value.trim();
+  if (!enData) return toast('เลือกรูปก่อน', true);
+  if (!name) return toast('ใส่ชื่อก่อน', true);
+  $('#enBtn').disabled = true;
+  const r = await act(() => api('api/enroll', {name, grp: $('#enGrp').value, relation: $('#enRel').value.trim(), image: enData}));
+  $('#enBtn').disabled = false;
+  if (r && r.job) {
+    if (r.error) return toast(r.error, true);
+    toast('ส่งรูปไปหาหน้าบนเครื่องลูกข่ายแล้ว รอสักครู่'); watchJob(r.job);
+    enData = ''; $('#enFile').value = ''; $('#enPrev').style.display = 'none'; $('#enName').value = ''; $('#enRel').value = '';
+  }
+}
+
+// ── seen ───────────────────────────────────────────────
+async function loadSeenPage() {
+  await loadNames();
+  const cur = $('#seenName').value;
+  $('#seenName').innerHTML = '<option value="">ทุกคน</option>' + PEOPLE.map(p => `<option ${p.name === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  loadSeen();
+}
+async function loadSeen() {
+  let rows; try { rows = await api(`api/seen?name=${encodeURIComponent($('#seenName').value)}&hours=${$('#seenHours').value}`); } catch (e) { return toast(e.message, true); }
+  $('#seenList').innerHTML = rows.length ? rows.map(r => `<div class="ev"><img src="${esc(r.img)}" style="width:68px" onclick="lightbox('${esc(r.frame || r.img)}')">
+    <div><div class="d"><b>${esc(r.name)}</b> <span class="tag">${esc(r.grp_th)}</span></div><div class="m">${esc(r.when)} · กล้อง ${esc(r.camera)}</div></div></div>`).join('')
+    : '<div class="empty">ไม่เห็นคนที่รู้จักในช่วงนี้</div>';
+}
+
+// ── cameras ────────────────────────────────────────────
+async function loadCams() {
+  let cams; try { cams = await api('api/cameras'); } catch (e) { return toast(e.message, true); }
+  $('#camGrid').innerHTML = cams.map(c => `<div class="card" id="cam-${esc(c.label)}">
+    <div class="row" style="margin-bottom:8px"><b>${esc(c.label)}</b><span class="tag ${c.rule.alerts === false ? '' : 'acc'}">${c.rule.alerts === false ? 'บันทึกอย่างเดียว' : 'แจ้งเตือนเปิด'}</span><span class="sp"></span>
+      <button class="sm" onclick="snap('${esc(c.label)}', this)">📷 ภาพสด</button></div>
+    ${c.img ? `<img class="camimg" src="${esc(c.img)}" onclick="lightbox(this.src)">` : '<div class="camimg" style="display:flex;align-items:center;justify-content:center;color:var(--mute)">ยังไม่มีภาพ กด 📷</div>'}
+    <div class="hint" style="margin:6px 0 0" data-taken>${c.taken ? 'ถ่ายเมื่อ ' + esc(c.taken) : ''}</div></div>`).join('');
+  loadEvents();
+}
+async function snap(label, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังดึง…'; }
+  try {
+    const r = await api('api/snap', {label});
+    const box = document.getElementById('cam-' + label);
+    if (box) {
+      const old = box.querySelector('.camimg'); const img = document.createElement('img');
+      img.className = 'camimg'; img.src = r.img; img.onclick = () => lightbox(img.src); old.replaceWith(img);
+      box.querySelector('[data-taken]').textContent = 'ถ่ายเมื่อ ' + r.taken;
+    }
+  } catch (e) { toast(e.message, true); }
+  if (btn) { btn.disabled = false; btn.textContent = '📷 ภาพสด'; }
+}
+async function snapAll() {
+  if (!document.querySelector('#camGrid .card')) await loadCams();
+  document.querySelectorAll('#camGrid .card').forEach(c => c.querySelector('button').click());
+}
+async function loadEvents() {
+  let rows; try { rows = await api(`api/events?hours=${$('#evHours').value}&q=${encodeURIComponent($('#evQ').value)}&alerts=${$('#evAlerts').checked ? 1 : 0}`); } catch (e) { return toast(e.message, true); }
+  const icons = r => '🧍'.repeat(Math.min(r.people, 3)) + '📦'.repeat(Math.min(r.packages, 2)) + '🚗'.repeat(Math.min(r.vehicles, 2)) + '🐾'.repeat(Math.min(r.animals, 2));
+  $('#evList').innerHTML = rows.length ? rows.map(r => `<div class="ev">${r.img ? `<img loading="lazy" src="${esc(r.img)}" onclick="lightbox(this.src)">` : ''}
+    <div style="min-width:0"><div class="m">${esc(r.when)} · <b>${esc(r.label)}</b> ${icons(r)} ${r.alert ? '<span class="tag bad">แจ้งแล้ว</span>' : ''}</div>
+    <div class="d">${esc(r.description)}</div></div></div>`).join('') : '<div class="empty">ไม่มีเหตุการณ์ในช่วงนี้</div>';
+}
+$('#evQ').addEventListener('keydown', e => { if (e.key === 'Enter') loadEvents(); });
+
+// ── rules ──────────────────────────────────────────────
+async function loadRules() {
+  let r; try { r = await api('api/rules'); } catch (e) { return toast(e.message, true); }
+  const hsel = (id, v) => `<select id="${id}">${Array.from({length: 24}, (_, i) => `<option ${i === v ? 'selected' : ''}>${i}</option>`).join('')}</select>`;
+  const win = (lab, key, title, v) => {
+    const on = Array.isArray(v) && v.length === 2;
+    return `<div class="rule-row"><label class="chk"><input type="checkbox" id="${key}-on-${lab}" ${on ? 'checked' : ''}> ${title}</label>
+      ตั้งแต่ ${hsel(`${key}-a-${lab}`, on ? v[0] : 22)} ถึง ${hsel(`${key}-b-${lab}`, on ? v[1] : 5)} น.</div>`;
+  };
+  $('#rulesBox').innerHTML = Object.entries(r.rules).map(([lab, x]) => `<div class="card" data-lab="${esc(lab)}">
+    <div class="row"><b style="font-size:16px">📷 ${esc(lab)}</b><span class="sp"></span>
+      <label class="chk"><input type="checkbox" id="alerts-${esc(lab)}" ${x.alerts !== false ? 'checked' : ''}> แจ้งเตือนจากกล้องนี้</label></div>
+    ${win(esc(lab), 'ph', '🌙 มีคนในช่วงเวลา', x.people_hours)}
+    ${win(esc(lab), 'pk', '📦 มีพัสดุมาส่งในช่วงเวลา', x.packages)}
+    <div class="rule-row"><label class="chk"><input type="checkbox" id="sus-${esc(lab)}" ${x.suspicious ? 'checked' : ''}> ⚠️ AI เห็นพฤติกรรมน่าสงสัย (แจ้งตลอดเวลา)</label></div>
+    <div class="rule-row"><label class="chk"><input type="checkbox" id="away-${esc(lab)}" ${x.away ? 'checked' : ''}> 🏃 มีคนตอนมึงไม่อยู่บ้าน</label></div>
+    <div class="rule-row">แจ้งซ้ำได้ทุก <input type="number" id="cd-${esc(lab)}" value="${Math.round((x.alert_cooldown || 600) / 60)}" min="1" max="1440" style="width:80px"> นาที</div>
+  </div>`).join('') + `<div class="card"><b>ทั้งระบบ</b>
+    <div class="rule-row"><label class="chk"><input type="checkbox" id="g-night" ${r.night_alert ? 'checked' : ''}> เปิดกฎ "มีคนตอนกลางคืน"</label></div>
+    <div class="rule-row">แจ้งได้ไม่เกิน <input type="number" id="g-max" value="${r.max_alerts_per_hour}" min="1" max="30" style="width:80px"> ครั้งต่อชั่วโมงต่อกล้อง</div>
+    <div class="rule-row">เพิ่งกลับถึงบ้าน เงียบไว้ <input type="number" id="g-grace" value="${r.arrival_grace_min}" min="0" max="120" style="width:80px"> นาที</div>
+  </div><div class="row"><button class="pri" onclick="saveRules()">💾 บันทึกกฎ</button></div>`;
+}
+async function saveRules() {
+  const rules = {};
+  document.querySelectorAll('#rulesBox [data-lab]').forEach(c => {
+    const l = c.dataset.lab, g = id => document.getElementById(id);
+    const win = k => g(`${k}-on-${l}`).checked ? [+g(`${k}-a-${l}`).value, +g(`${k}-b-${l}`).value] : null;
+    rules[l] = {alerts: g('alerts-' + l).checked, people_hours: win('ph'), packages: win('pk'), suspicious: g('sus-' + l).checked,
+      away: g('away-' + l).checked, alert_cooldown: Math.max(1, +g('cd-' + l).value || 10) * 60};
+  });
+  if (await act(() => api('api/rules', {rules, night_alert: $('#g-night').checked, max_alerts_per_hour: +$('#g-max').value, arrival_grace_min: +$('#g-grace').value}))) loadRules();
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') ['pm', 'lb', 'cm'].forEach(closeModal); });
+$('#pm').addEventListener('click', e => { if (e.target.id === 'pm') closeModal('pm'); });
+route();
+</script>
+</body>
+</html>

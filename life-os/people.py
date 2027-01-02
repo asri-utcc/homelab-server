@@ -291,6 +291,43 @@ def junk(cluster: int) -> str:
     return f'🗑️ #{cluster} ไม่ใช่หน้าคน/ใช้ไม่ได้ ({n})' if n else f'❌ ไม่มีกลุ่ม #{cluster}'
 
 
+def move_face(fid: int, to: str) -> str:
+    """Fix one face: to = person name | 'junk' (not a face/unusable) | 'split' (wrong person → own new cluster)."""
+    c = db()
+    with c:
+        f = c.execute('SELECT id, person_id, cluster FROM faces WHERE id=?', (fid,)).fetchone()
+        if not f:
+            return f'❌ ไม่มีหน้า {fid}'
+        if to == 'junk':
+            c.execute('UPDATE faces SET person_id=-1, cluster=NULL WHERE id=?', (fid,))
+            return '🗑️ ทิ้งหน้านี้แล้ว'
+        if to == 'split':
+            seq = int((c.execute("SELECT v FROM kv WHERE k='face_cluster_seq'").fetchone() or {'v': 0})['v'] or 0) + 1
+            c.execute('UPDATE faces SET person_id=NULL, cluster=?, good=1 WHERE id=?', (seq, fid))
+            c.execute("INSERT OR REPLACE INTO kv(k, v, updated_at) VALUES('face_cluster_seq', ?, ?)", (str(seq), int(time.time())))
+            return f'✂️ แยกหน้านี้ออกเป็นกลุ่มใหม่ #{seq}'
+        r = get_person(c, to)
+        if not r:
+            return f'❌ ไม่รู้จัก {L.esc(to)}'
+        c.execute('UPDATE faces SET person_id=?, cluster=NULL WHERE id=?', (r['id'], fid))
+    return f'✅ ย้ายหน้านี้ไปที่ <b>{L.esc(to)}</b>'
+
+
+def rename(old: str, new: str) -> str:
+    c = db()
+    with c:
+        r = get_person(c, old)
+        new = new.strip()
+        if not r:
+            return f'❌ ไม่รู้จัก {L.esc(old)}'
+        if not new or new.isdigit():
+            return '❌ ชื่อต้องไม่ว่างและไม่ใช่ตัวเลขล้วน'
+        if new != r['name'] and get_person(c, new):
+            return f'❌ มีชื่อ {L.esc(new)} อยู่แล้ว'
+        c.execute('UPDATE people SET name=? WHERE id=?', (new, r['id']))
+    return f'✏️ เปลี่ยนชื่อเป็น <b>{L.esc(new)}</b>'
+
+
 def forget(name: str) -> str:
     c = db()
     with c:

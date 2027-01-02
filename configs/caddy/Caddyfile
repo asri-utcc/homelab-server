@@ -55,6 +55,13 @@ import /etc/caddy/auth.caddy
 		reverse_proxy host.docker.internal:8112
 	}
 
+	# Life OS คนและกล้อง (face profiles + cameras) → PM2 lifeos-web
+	redir /people /people/
+	handle_path /people/* {
+		import auth
+		reverse_proxy host.docker.internal:8114
+	}
+
 	redir /iot /iot/
 	handle_path /iot/* {
 		import auth
@@ -66,9 +73,28 @@ import /etc/caddy/auth.caddy
 		reverse_proxy host.docker.internal:8094
 	}
 
+	# 🛍️ KhaiDee POS (retail ERP PWA) — มีระบบ login ของตัวเอง
+	redir /khaidee /khaidee/
+	handle_path /khaidee/* {
+		reverse_proxy host.docker.internal:8110
+	}
+
 	redir /rpg /rpg/
-	handle_path /rpg/* {
-		reverse_proxy host.docker.internal:8093
+	handle /rpg/* {
+		reverse_proxy host.docker.internal:8090
+	}
+
+	redir /war /war/
+	handle /war/* {
+		reverse_proxy host.docker.internal:8090
+	}
+
+	redir /tradebot /tradebot/
+	handle_path /tradebot/* {
+		import auth
+		reverse_proxy host.docker.internal:6015 {
+			header_up X-Forwarded-Prefix /tradebot
+		}
 	}
 
 	redir /mongo /mongo/
@@ -93,6 +119,20 @@ import /etc/caddy/auth.caddy
 	}
 
 	handle /downloads/* {
+		import auth
+		reverse_proxy host.docker.internal:8090 {
+			flush_interval -1
+		}
+	}
+
+	handle /api/mobile/notifications/stream {
+		import auth
+		reverse_proxy host.docker.internal:8090 {
+			flush_interval -1
+		}
+	}
+
+	handle /api/stream/* {
 		import auth
 		reverse_proxy host.docker.internal:8090 {
 			flush_interval -1
@@ -124,7 +164,7 @@ http://192.168.1.123, http://100.93.214.79, http://:80 {
 	import routes
 }
 
-# ── Family VPN short .fam app domains ───────────────────────────────────────
+# ── Family VPN short .fam app domains (Phase B: friendly names over WireGuard) ──
 http://pos.fam {
 	redir https://homelab.tail285279.ts.net/khaidee{uri} 302
 }

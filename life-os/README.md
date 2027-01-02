@@ -17,6 +17,7 @@ The pay-per-use Gemini API key is only used for brain embeddings, or as a fallba
 | 4 | Presence: leave/arrive cards, Away Mode, one-tap switch-off (whitelist) | `presence_watch.py` | inside the bot, every 60 s |
 | 5 | AI cameras — live Xiaomi P2P frames (diff → Gateway vision, event log, night/parcel/suspicious alerts) | `camera_watch.py`, `xiaomi_cam.py` | PM2 `lifeos-camwatch` + `go2rtc` |
 | 5b | Known people: face scan on a worker (SCRFD + ArcFace) → clusters → /who names profiles, /enroll photo, /seen | `people.py`, `face/face_job.py` | scan hourly :17 + /faces |
+| 5c | Web app `/people/` — name/merge/split/junk faces, edit profiles, enroll from photo, who-was-seen, live cams, alert rules | `lifeos_web.py`, `web/people.html` | PM2 `lifeos-web` (172.17.0.1:8114) |
 | 6 | Monthly restore drill (real extract + sqlite integrity + pg_restore) | `restore_drill.py` | 2nd of month 04:50 |
 | 7 | Integrity canary (dpkg -V, page-cache vs O_DIRECT, kernel errors) | `integrity_canary.py` | daily 04:20 |
 | 8 | omsin DB secrets moved to `omsin/.env` (600), HA token 640 | — | — |
@@ -57,4 +58,9 @@ Safety notes
   are purged after 30 days; `/forget` deletes a profile with all its faces (PDPA). Only ร้าน/C301 (father's house) give
   usable faces; own-house cams are wide angle. Profile fields (places, hours, alert never|unusual|always) are stored
   but not yet used by camwatch alerts.
+- Web app (`lifeos_web.py`): stdlib server on the docker bridge only (172.17.0.1:8114, ufw allows 172.16.0.0/12),
+  Caddy `handle_path /people/*` with `import auth` = dashboard login. POSTs need header `X-Requested-With: lifeos`.
+  Scan/enroll run as background jobs (one at a time) and still go to workers. Rule edits write `cameras.json`
+  atomically; camwatch re-reads it every loop. A turned-off time window is stored as `[]` (a missing key would fall
+  back to the built-in default). Test against a DB copy (see `face-recognition-probe` notes) — never forget() live.
 - PDFs come from `lab-browser pdf`, which only accepts http(s), so `L.html_to_pdf` serves the folder on a throwaway loopback port.

@@ -2699,7 +2699,7 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
     metaphor_budget = 1
     if sid == "look-50":
         # Guarantee fresh visuals in look-50: prefer AI-drawn StoryProp shots, cap old cliché shots at 2/clip,
-        # and never use the same shot back-to-back.
+        # and never use the same shot back-to-back (except evidence scenes, which must never lose arabic/source).
         rotate_pool = ["cutout-prop-stage", "cutout-scene-diorama", "cutout-split-contrast"]
         cliche_budget = 2
         prev_shot = ""
@@ -2707,13 +2707,19 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
         for i, sc in enumerate(scenes):
             d = sc.get("direction") if isinstance(sc.get("direction"), dict) else {}
             shot = str(d.get("shot") or "").strip().lower()
+            is_evidence = bool(sc.get("arabic") or sc.get("source"))
             new_shot = shot
-            if sc.get("arabic") or sc.get("source"):
+            if is_evidence:
                 if shot not in ("cutout-evidence-scroll", "cutout-mirror-polish"):
                     new_shot = "cutout-evidence-scroll"
                 elif shot == "cutout-mirror-polish" and cliche_budget <= 0:
                     new_shot = "cutout-evidence-scroll"
-                elif shot == "cutout-mirror-polish":
+                if new_shot == prev_shot:
+                    if new_shot == "cutout-evidence-scroll" and cliche_budget > 0:
+                        new_shot = "cutout-mirror-polish"
+                    elif new_shot == "cutout-mirror-polish":
+                        new_shot = "cutout-evidence-scroll"
+                if new_shot == "cutout-mirror-polish" and cliche_budget > 0:
                     cliche_budget -= 1
             elif not new_shot:
                 new_shot = rotate_pool[rot_idx % len(rotate_pool)]
@@ -2724,7 +2730,7 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
                 else:
                     new_shot = rotate_pool[rot_idx % len(rotate_pool)]
                     rot_idx += 1
-            if new_shot == prev_shot:
+            if not is_evidence and new_shot == prev_shot:
                 for _ in range(len(rotate_pool)):
                     cand = rotate_pool[rot_idx % len(rotate_pool)]
                     rot_idx += 1
@@ -2732,9 +2738,10 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
                         new_shot = cand
                         break
             prev_shot = new_shot
-            if new_shot != shot or not d.get("propBrief"):
+            needs_brief = (not is_evidence) and (not d.get("propBrief"))
+            if new_shot != shot or needs_brief:
                 d = {**d, "shot": new_shot}
-                if not d.get("propBrief"):
+                if needs_brief:
                     d["propBrief"] = str(d.get("action") or sc.get("title") or "")[:220]
                 sc["direction"] = d
                 if new_shot != shot:

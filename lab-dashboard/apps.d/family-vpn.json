@@ -1,0 +1,22 @@
+{
+  "id": "family-vpn",
+  "label": "Family VPN Admin",
+  "emoji": "🛡️",
+  "icon": "auto",
+  "group": "Network & Security",
+  "url": "/vpn/#admin",
+  "description": "ศูนย์ควบคุม Family VPN ส่วนตัวของบ้าน (WireGuard + Split DNS กรองโฆษณา/เด็ก + P2P ACL + จำกัดความเร็ว/โควต้า + TCP/TLS Relay) — ล็อกอินแอดมินอัตโนมัติเมื่อเปิดจากในแอป Homelab",
+  "version": "2.1.0",
+  "embed": false,
+  "family": false,
+  "healthCheck": { "url": "/vpn/healthz" },
+  "entryPoints": [
+    { "label": "Family VPN Admin", "url": "/vpn/#admin", "type": "ui" },
+    { "label": "คู่มือแอดมิน", "url": "/vpn/admin/guide", "type": "ui" },
+    { "label": "Health Check", "url": "/vpn/healthz", "type": "api" }
+  ],
+  "functions": [
+    { "name": "Admin Overview", "description": "ดูสมาชิก เครื่อง ออนไลน์ กราฟทราฟฟิก DNS Blocklist และสถานะ DDNS", "endpoint": "/vpn/api/admin/overview", "method": "GET" },
+    { "name": "Health Check", "description": "ตรวจสถานะ Firewall, Split DNS, DDNS และ WSS Relay", "endpoint": "/vpn/healthz", "method": "GET" }
+  ]
+}

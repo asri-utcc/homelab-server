@@ -31,7 +31,7 @@ HELP = """🤖 <b>Homelab Life OS</b> — สั่งได้เลย
 <b>ระบบ</b>  /status · /backup · /drill · /canary
 <b>บ้าน</b>  /energy · /cam [ชม.] [คำค้น] · /camnow · /away · /home
 <b>ชีวิต</b>  /review · /prayer · /car … · /pay 120 ข้าว · /income 500 ขายของ · /money
-<b>งาน</b>  /trades [วัน] · /kids · /comments · /clip tech|health|history|islamic|tazkiyah · /vpn · /vpnlist
+<b>งาน</b>  /trades [วัน] · /kids · /comments · /clip tech|health|history|islamic|tazkiyah · /vpn · /vpnlist · /vpnlogin
 <b>สมอง</b>  /ask คำถาม (หรือพิมพ์ถามมาเฉยๆ)
 <b>ท่องจำ</b>  /hifz 1:1-7 แล้วส่งเสียงอ่าน
 🎙️ ส่งข้อความเสียง → โน้ต Obsidian + Keep
@@ -378,7 +378,7 @@ def cmd_vpnstatus(_=None):
     ddns = res.get('ddns', {})
     rel = res.get('relay', {})
     cnt = res.get('counts', {})
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
     ddns_str = '✅ ตรง' if ddns.get('match') is True else ('🚨 ไม่ตรง!' if ddns.get('match') is False else '⏳ รอเช็ก')
     text = (
         f"🛡️ <b>สถานะ Family VPN</b>\n"
@@ -393,9 +393,38 @@ def cmd_vpnstatus(_=None):
         'text': text,
         'parse_mode': 'HTML',
         'disable_web_page_preview': True,
+        'reply_markup': {'inline_keyboard': [
+            [
+                {'text': '🖥️ ดูทุกเครื่อง (/vpnlist)', 'callback_data': 'fv_list:1'},
+                {'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url},
+            ],
+            [
+                {'text': '🔑 ล็อกอินด่วนไม่ต้องกรอกรหัส (3 นาที)', 'callback_data': 'fv_login:1'},
+            ],
+        ]},
+    })
+
+
+def cmd_vpnlogin(_=None):
+    try:
+        code, res = fv_internal('POST', '/admin-login-link', {})
+    except Exception as e:
+        reply(f'❌ ติดต่อ family-vpn ไม่ได้: <code>{L.esc(str(e)[:200])}</code>')
+        return
+    if code != 200 or not res.get('ok') or not res.get('url'):
+        reply(f'❌ สร้างลิงก์ล็อกอินด่วนไม่สำเร็จ ({code}): <code>{L.esc(res.get("error", ""))}</code>')
+        return
+    TG.call('sendMessage', {
+        'chat_id': OWNER,
+        'text': (
+            '🔑 <b>ลิงก์เข้าหน้าแอดมิน Family VPN ด่วน</b>\n'
+            '• กดปุ่มด้านล่างได้เลย ไม่ต้องเปิดแอป Tailscale และไม่ชนแอปฝากขายหน่อยนะ\n'
+            '• ใช้ได้ <b>ครั้งเดียว</b> หมดอายุใน <b>3 นาที</b> (เข้าแล้วจำยาว 30 วัน)'
+        ),
+        'parse_mode': 'HTML',
+        'disable_web_page_preview': True,
         'reply_markup': {'inline_keyboard': [[
-            {'text': '🖥️ ดูทุกเครื่อง (/vpnlist)', 'callback_data': 'fv_list:1'},
-            {'text': '🔗 เปิดหน้าแอดมิน', 'url': admin_url},
+            {'text': '🔓 เข้าหน้าแอดมินทันที (3 นาที)', 'url': res['url']},
         ]]},
     })
 
@@ -410,7 +439,7 @@ def cmd_vpnlist(_=None):
         reply(f'❌ อ่านรายการเครื่องไม่สำเร็จ ({code})')
         return
     devs = res.get('devices', [])
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
     if not devs:
         reply('🖥️ Family VPN ยังไม่มีเครื่องในระบบ')
         return
@@ -435,7 +464,7 @@ def cmd_vpn(_):
         reply(f'❌ อ่านคิว Family VPN ไม่สำเร็จ: <code>{L.esc(res.get("error", code))}</code>')
         return
     reqs = res.get('requests', [])
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
     if not reqs:
         cmd_vpnstatus()
         return
@@ -464,7 +493,7 @@ def cmd_vpn(_):
         })
 
 
-def _fv_edit_card(cb: dict, suffix_html: str, admin_url: str = 'https://homelab.tail285279.ts.net:8113/vpn/#admin'):
+def _fv_edit_card(cb: dict, suffix_html: str, admin_url: str = 'https://homelab.tail285279.ts.net:8443/vpn/#admin'):
     msg = cb.get('message') or {}
     chat_id = msg.get('chat', {}).get('id')
     msg_id = msg.get('message_id')
@@ -498,7 +527,7 @@ def _fv_callback(cb: dict, kind: str, rid: str):
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'ติดต่อ family-vpn ไม่ได้', 'show_alert': True})
         reply(f'❌ ติดต่อ family-vpn ไม่ได้: <code>{L.esc(str(e)[:200])}</code>')
         return
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
     if code == 409:
         st = res.get('status', '')
         st_th = {'approved': 'อนุมัติแล้ว', 'denied': 'ไม่อนุมัติแล้ว', 'cancelled': 'ผู้ขอยกเลิกแล้ว'}.get(st, st or 'จัดการไปแล้ว')
@@ -538,7 +567,7 @@ def _fv_device_callback(cb: dict, kind: str, did: str):
         return
     TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': toast})
     d = res.get('device')
-    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8113/vpn/#admin')
+    admin_url = res.get('adminUrl', 'https://homelab.tail285279.ts.net:8443/vpn/#admin')
     msg = cb.get('message') or {}
     if d and msg.get('chat', {}).get('id') and msg.get('message_id'):
         text, kb = _fv_device_card(d, admin_url)
@@ -562,7 +591,7 @@ COMMANDS = {
     'car': cmd_car, 'pay': cmd_pay, 'จ่าย': cmd_pay, 'income': lambda a: cmd_pay(a, 'in'),
     'รับ': lambda a: cmd_pay(a, 'in'), 'money': cmd_money, 'trades': cmd_trades, 'kids': cmd_kids,
     'comments': cmd_comments, 'ytauth': cmd_ytauth, 'clip': cmd_clip, 'ask': cmd_ask, 'hifz': cmd_hifz,
-    'vpn': cmd_vpn, 'vpnlist': cmd_vpnlist, 'vpnstatus': cmd_vpnstatus,
+    'vpn': cmd_vpn, 'vpnlist': cmd_vpnlist, 'vpnstatus': cmd_vpnstatus, 'vpnlogin': cmd_vpnlogin,
 }
 
 
@@ -625,6 +654,10 @@ def on_callback(cb):
     if kind == 'fv_list':
         TG.call('answerCallbackQuery', {'callback_query_id': cb['id']})
         cmd_vpnlist()
+        return
+    if kind == 'fv_login':
+        TG.call('answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '🔑 กำลังสร้างลิงก์ล็อกอินด่วน 3 นาที...'})
+        cmd_vpnlogin()
         return
     TG.call('answerCallbackQuery', {'callback_query_id': cb['id']})
     if kind == 'haoff':

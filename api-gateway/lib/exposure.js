@@ -27,9 +27,9 @@ async function status() {
     try { j = JSON.parse(r.stdout || '{}'); } catch (_) { /* empty */ }
     const host = Object.keys(j.Web || {}).map((h) => h.split(':')[0])[0] || null;
     const key = host ? `${host}:${PORT}` : null;
-    const served = Boolean(key && j.Web && j.Web[key]);
-    const funnel = Boolean(key && j.AllowFunnel && j.AllowFunnel[key]);
-    const mode = funnel ? 'public' : served ? 'tailnet' : 'off';
+    const rootMounted = Boolean(key && j.Web && j.Web[key] && j.Web[key].Handlers && j.Web[key].Handlers['/']);
+    const funnel = Boolean(rootMounted && j.AllowFunnel && j.AllowFunnel[key]);
+    const mode = funnel ? 'public' : rootMounted ? 'tailnet' : 'off';
     return { mode, host, port: PORT, url: host ? `https://${host}:${PORT}` : null, localUrl: 'http://172.17.0.1:8097' };
 }
 
@@ -37,12 +37,11 @@ async function setMode(mode) {
     if (!['off', 'tailnet', 'public'].includes(mode)) throw new Error('mode must be off | tailnet | public');
     const steps = [];
     const run = async (args) => { const r = await ts(args); steps.push({ args: args.join(' '), ok: r.ok, err: r.ok ? undefined : r.stderr.slice(0, 300) }); return r; };
-    // ปิดของเดิมก่อนเสมอ (ไม่สนผล)
-    await run(['funnel', `--https=${PORT}`, 'off']);
-    await run(['serve', `--https=${PORT}`, 'off']);
+    // ปิดเฉพาะ path `/` ของ AI Gateway เพื่อไม่ให้กระทบ path อื่นบนพอร์ตเดียวกัน (เช่น /vpn)
+    await run(['serve', `--https=${PORT}`, '--set-path=/', 'off']);
     let r = { ok: true };
-    if (mode === 'tailnet') r = await run(['serve', '--bg', `--https=${PORT}`, UPSTREAM]);
-    if (mode === 'public') r = await run(['funnel', '--bg', `--https=${PORT}`, UPSTREAM]);
+    if (mode === 'tailnet') r = await run(['serve', '--bg', `--https=${PORT}`, '--set-path=/', UPSTREAM]);
+    if (mode === 'public') r = await run(['funnel', '--bg', `--https=${PORT}`, '--set-path=/', UPSTREAM]);
     const st = await status();
     return { ok: r.ok && st.mode === mode, requested: mode, ...st, steps, error: r.ok ? null : r.stderr.slice(0, 400) };
 }

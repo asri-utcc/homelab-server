@@ -44,8 +44,9 @@ function loadConfig() {
         port: 8112,
         listen: '127.0.0.1',
         publicUrl: 'https://homelab.tail285279.ts.net:10000/vpn',
-        adminUrl: 'https://homelab.tail285279.ts.net:8113/vpn/#admin',
+        adminUrl: 'https://homelab.tail285279.ts.net:8443/vpn/#admin',
         adminPort: 8113,
+        adminFunnelPort: 8443,
         basePath: '/vpn',
         adminEmails: [],
         secret: '',
@@ -123,7 +124,12 @@ const slug = (s, n = 12, fb = 'x') => String(s || '').toLowerCase().normalize('N
 const isAdmin = (u) => !!u && u.role === 'admin' && u.status === 'active';
 const link = (hash = '') => `${cfg.publicUrl}/${hash}`;
 const adminLink = () => cfg.adminUrl || link('#admin');
-const isAdminPort = (req) => !!cfg.adminPort && String(req.headers.host || '').toLowerCase().endsWith(`:${cfg.adminPort}`);
+const reqHost = (req) => String(req.headers.host || '').toLowerCase();
+const isAdminPort = (req) => !!cfg.adminPort && reqHost(req).endsWith(`:${cfg.adminPort}`);
+const isAdminFunnelPort = (req) => !!cfg.adminFunnelPort && reqHost(req).endsWith(`:${cfg.adminFunnelPort}`);
+const isAdminOrigin = (req) => isAdminPort(req) || isAdminFunnelPort(req);
+const publicOriginHost = (() => { try { return new URL(cfg.publicUrl).host.toLowerCase(); } catch (_) { return ''; } })();
+const isPublicGoogleOrigin = (req) => !publicOriginHost || reqHost(req) === publicOriginHost;
 
 function send(res, code, obj, headers = {}) {
     const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
@@ -190,6 +196,51 @@ class HttpError extends Error {
 }
 
 // ── sessions & users ─────────────────────────────────────────────────────────
+let envSecretCache = { mtimeMs: -1, secret: '' };
+function labSessionSecret() {
+    try {
+        const st = fs.statSync(cfg.labEnvFile);
+        if (st.mtimeMs !== envSecretCache.mtimeMs) {
+            envSecretCache = { mtimeMs: st.mtimeMs, secret: String(readEnvFile(cfg.labEnvFile).SESSION_SECRET || '') };
+        }
+        return envSecretCache.secret;
+    } catch (_) {
+        return '';
+    }
+}
+
+function verifyLabAdminSession(token) {
+    if (!token || typeof token !== 'string') return false;
+    const secret = labSessionSecret();
+    if (!secret || secret.length < 16) return false;
+    const parts = token.split('.');
+    if (parts.length !== 4 && parts.length !== 5) return false;
+    const hasRole = parts.length === 5;
+    const role = hasRole && String(parts[3]).toLowerCase() === 'family' ? 'family' : 'admin';
+    if (role !== 'admin') return false;
+    const payload = hasRole ? `${parts[0]}.${parts[1]}.${parts[2]}.${parts[3]}` : `${parts[0]}.${parts[1]}.${parts[2]}`;
+    const sigPart = hasRole ? parts[4] : parts[3];
+    const want = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+    const got = Buffer.from(String(sigPart), 'utf8');
+    const exp = Buffer.from(want, 'utf8');
+    if (got.length !== exp.length || !crypto.timingSafeEqual(got, exp)) return false;
+    const until = Number(parts[1]);
+    return Number.isFinite(until) && until > Date.now();
+}
+
+function dashboardAdminUser(req) {
+    // Trust lab-dashboard's HMAC-signed admin lab_session ONLY on non-Funnel internal origins (e.g. Homelab app / :443 / LAN)
+    const host = reqHost(req);
+    if (host.endsWith(':10000') || isAdminFunnelPort(req)) return null;
+    const tok = cookies(req).lab_session;
+    if (!verifyLabAdminSession(tok)) return null;
+    for (const email of cfg.adminEmails) {
+        const u = S.users[email];
+        if (u && u.role === 'admin' && u.status === 'active') return u;
+    }
+    return null;
+}
+
 function tailscaleAdminUser(req) {
     // Only trust Tailscale-User-Login on loopback Tailnet-only admin port (never AllowFunnel, never behind Caddy)
     const remote = req.socket.remoteAddress || '';
@@ -211,7 +262,35 @@ function currentUser(req) {
             if (u) return u;
         }
     }
-    return tailscaleAdminUser(req);
+    return tailscaleAdminUser(req) || dashboardAdminUser(req);
+}
+
+// Single-use 3-minute Telegram admin login tokens (in-memory only, burned on POST)
+const tgLoginTokens = new Map();
+function mintTgLoginToken(email) {
+    const now = Date.now();
+    for (const [k, v] of tgLoginTokens) if (v.expiresAt <= now) tgLoginTokens.delete(k);
+    while (tgLoginTokens.size >= 10) {
+        const oldest = tgLoginTokens.keys().next().value;
+        if (oldest) tgLoginTokens.delete(oldest); else break;
+    }
+    const raw = crypto.randomBytes(24).toString('base64url');
+    tgLoginTokens.set(hmac(`tglogin:${raw}`), { email, createdAt: now, expiresAt: now + 3 * 60000 });
+    return raw;
+}
+
+function readRawBody(req, maxBytes = 4096) {
+    return new Promise((resolve, reject) => {
+        let size = 0;
+        const chunks = [];
+        req.on('data', (c) => {
+            size += c.length;
+            if (size > maxBytes) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); return; }
+            chunks.push(c);
+        });
+        req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        req.on('error', reject);
+    });
 }
 
 function startSession(res, email, extraHeaders = []) {
@@ -571,9 +650,11 @@ function postForm(url, form) {
 }
 
 // ── API ──────────────────────────────────────────────────────────────────────
-function publicInfo() {
+function publicInfo(req = null) {
+    const allowGoogle = googleEnabled() && (!req || isPublicGoogleOrigin(req));
     return {
-        googleEnabled: googleEnabled(),
+        googleEnabled: allowGoogle,
+        adminOrigin: !!(req && isAdminOrigin(req)),
         apps: cfg.apps,
         famShortcuts: FAM_SHORTCUTS,
         services: cfg.services.map(({ id, name, desc, port, url }) => ({ id, name, desc, port, url })),
@@ -709,12 +790,25 @@ async function handleApi(req, res, p, u, ip) {
         if (tok) { delete S.sessions[hmac(tok)]; store.save(); }
         return send(res, 200, { ok: true }, { 'Set-Cookie': cookie('fv_sess', '', 0) });
     }
-    if (method === 'GET' && p === '/api/info') return send(res, 200, publicInfo());
+    if (method === 'GET' && p === '/api/info') return send(res, 200, publicInfo(req));
 
     if (!u) throw new HttpError(401, 'ต้องเข้าสู่ระบบก่อน');
 
     // --- member ---
-    if (method === 'GET' && p === '/api/me') return send(res, 200, { ...publicInfo(), ...meView(u), isAdmin: isAdmin(u) });
+    if (method === 'GET' && p === '/api/me') {
+        // Sliding 30-day session renewal so active admin/member browsers stay logged in seamlessly
+        const hdrs = {};
+        const tok = cookies(req).fv_sess;
+        if (tok) {
+            const sess = S.sessions[hmac(tok)];
+            if (sess && sess.expiresAt - Date.now() < Math.max(1, cfg.sessionDays - 10) * DAY) {
+                sess.expiresAt = Date.now() + cfg.sessionDays * DAY;
+                store.save();
+                hdrs['Set-Cookie'] = cookie('fv_sess', tok, cfg.sessionDays * 86400);
+            }
+        }
+        return send(res, 200, { ...publicInfo(req), ...meView(u), isAdmin: isAdmin(u) }, hdrs);
+    }
 
     if (method === 'POST' && p === '/api/me') {
         if (body.name) u.name = String(body.name).trim().slice(0, 60) || u.name;
@@ -1112,6 +1206,15 @@ async function handle(req, res) {
 
         if (p.startsWith('/internal/telegram/')) {
             if (!isLoopbackInternal(req)) throw new HttpError(403, 'forbidden');
+            if (req.method === 'POST' && p === '/internal/telegram/admin-login-link') {
+                const adminEmail = cfg.adminEmails[0];
+                const adminUser = adminEmail && S.users[adminEmail];
+                if (!adminUser || !isAdmin(adminUser)) throw new HttpError(500, 'ไม่พบบัญชีแอดมิน');
+                const rawTok = mintTgLoginToken(adminUser.email);
+                const adminBase = adminLink().replace(/#.*$/, '').replace(/\/+$/, '');
+                store.audit(adminUser.email, 'telegram.admin_login_link.create', {});
+                return send(res, 200, { ok: true, url: `${adminBase}/auth/tg/${rawTok}`, expiresInSec: 180, adminUrl: adminLink() });
+            }
             if (req.method === 'GET' && p === '/internal/telegram/status') {
                 const devs = Object.values(S.devices).filter((d) => d.status !== 'removed').map((d) => deviceView(d, true));
                 const online = devs.filter((d) => d.online).length;
@@ -1182,7 +1285,7 @@ async function handle(req, res) {
         }
 
         if (p === '/manifest.webmanifest') {
-            const adminApp = isAdminPort(req);
+            const adminApp = isAdminOrigin(req);
             const manifest = {
                 name: adminApp ? 'Family VPN Admin' : 'Family VPN',
                 short_name: adminApp ? 'VPN Admin' : 'Family VPN',
@@ -1289,6 +1392,45 @@ async function handle(req, res) {
             }
             await signIn(claims.email, claims.name, 'google', invite, ip);
             res.writeHead(302, { Location: `${cfg.basePath}/`, 'Set-Cookie': [...startSession(res, claims.email.toLowerCase()), cookie('fv_oauth', '', 0)] });
+            return res.end();
+        }
+
+        // Single-use 3-minute Telegram admin login: GET renders auto-POST page (so preview bots never burn token), POST consumes token & sets cookie
+        const tgMatch = p.match(/^\/auth\/tg\/([A-Za-z0-9_-]{20,80})$/);
+        if (req.method === 'GET' && tgMatch) {
+            const rec = tgLoginTokens.get(hmac(`tglogin:${tgMatch[1]}`));
+            if (!rec || rec.expiresAt <= Date.now()) {
+                const errHtml = '<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ลิงก์หมดอายุ · Family VPN</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1117;color:#e6edf3;font:15px/1.6 system-ui,sans-serif;padding:20px}.box{max-width:420px;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:24px;text-align:center}a{color:#58a6ff}</style></head><body><div class="box"><h2>⏳ ลิงก์ล็อกอินด่วนหมดอายุแล้ว</h2><p>พิมพ์ <code>/vpnlogin</code> ใน Telegram เพื่อรับลิงก์ใหม่ (ใช้ได้ครั้งเดียวภายใน 3 นาที) หรือ<a href="/vpn/#admin">เข้าด้วยอีเมล OTP</a></p></div></body></html>';
+                res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' });
+                return res.end(errHtml);
+            }
+            const formHtml = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>กำลังเข้าสู่หน้าแอดมิน · Family VPN</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1117;color:#e6edf3;font:15px/1.6 system-ui,sans-serif;padding:20px}.box{max-width:400px;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:24px;text-align:center}button{background:#2f81f7;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:15px;font-weight:600;cursor:pointer;margin-top:12px}</style></head><body><div class="box"><h2>🔓 กำลังเข้าสู่หน้าแอดมิน...</h2><form id="f" method="POST" action="${cfg.basePath}/auth/tg"><input type="hidden" name="t" value="${esc(tgMatch[1])}"><button type="submit">เข้าสู่หน้าแอดมิน Family VPN</button></form></div><script>setTimeout(function(){document.getElementById('f').submit();},40);</script></body></html>`;
+            res.writeHead(200, {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'no-store',
+                'X-Frame-Options': 'DENY',
+                'Referrer-Policy': 'no-referrer',
+                'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+            });
+            return res.end(formHtml);
+        }
+        if (req.method === 'POST' && p === '/auth/tg') {
+            if (limited(`tg-login:${ip}`, 15, 3600000)) throw new HttpError(429, 'ลองบ่อยเกินไป รอสักครู่');
+            const rawBody = await readRawBody(req, 4096);
+            const rawTok = new URLSearchParams(rawBody).get('t') || '';
+            const key = hmac(`tglogin:${rawTok}`);
+            const rec = tgLoginTokens.get(key);
+            tgLoginTokens.delete(key);
+            if (!rec || rec.expiresAt <= Date.now()) {
+                res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+                return res.end('<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#0d1117;color:#e6edf3;font:15px system-ui;padding:30px;text-align:center"><h2>⏳ ลิงก์ถูกใช้แล้วหรือหมดอายุ</h2><p>พิมพ์ <code>/vpnlogin</code> ใน Telegram เพื่อขอลิงก์ใหม่</p></body></html>');
+            }
+            const adminUser = S.users[rec.email];
+            if (!adminUser || !isAdmin(adminUser)) throw new HttpError(403, 'ไม่มีสิทธิ์แอดมิน');
+            adminUser.lastLoginAt = Date.now();
+            store.audit(adminUser.email, 'login', { via: 'telegram-1tap', ip });
+            store.save();
+            res.writeHead(302, { Location: `${cfg.basePath}/#admin`, 'Set-Cookie': startSession(res, adminUser.email), 'Cache-Control': 'no-store' });
             return res.end();
         }
 

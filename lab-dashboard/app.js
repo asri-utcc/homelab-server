@@ -1082,7 +1082,8 @@ function renderVpnAndMqtt(wg = {}, emqx = {}) {
             <div class="kv"><span class="kv__k">Active Clients / Total</span><span class="kv__v"><strong>${wg.activePeers || 0}</strong> active now / <strong>${wg.totalPeers || 0}</strong> clients</span></div>
             <div class="kv"><span class="kv__k">Total Traffic (All Time)</span><span class="kv__v">↓ ${fmtBytes(wg.rxBytes || 0)} received · ↑ ${fmtBytes(wg.txBytes || 0)} sent</span></div>
             <div class="rowbtns" style="justify-content:flex-start;margin-top:8px">
-                <button type="button" class="btn btn--primary btn--sm" id="btn-wg-panel-new">➕ Add Client</button>
+                <a class="btn btn--primary btn--sm" href="/vpn/#admin">🛡️ Family VPN Admin</a>
+                <button type="button" class="btn btn--sm" id="btn-wg-panel-new">➕ Add Client</button>
                 <a class="btn btn--sm" href="#sec-ports">🧱 Manage Port 51820/UDP</a>
             </div>
         `;

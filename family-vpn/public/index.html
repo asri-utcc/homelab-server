@@ -136,7 +136,7 @@ async function renderLogin() {
   $('#app').innerHTML = `
   <div class="card" style="max-width:460px;margin:30px auto">
     <h2>เข้าสู่ระบบ VPN ของบ้าน</h2>
-    ${invite() ? '<p class="badge b-ok">🎟️ มีคำเชิญ — เข้าระบบแล้วได้สิทธิ์ทันที ไม่ต้องรออนุมัติ</p>' : '<p class="mut">ครั้งแรกต้องรอแอดมินอนุมัติก่อนนะ</p>'}
+    ${invite() ? '<p class="badge b-ok">🎟️ มีคำเชิญ — เข้าระบบแล้วได้สิทธิ์ทันที ไม่ต้องรออนุมัติ</p>' : (info.adminOrigin ? '<p class="mut">หน้าแอดมิน (พอร์ตแยก ไม่ชนแอปฝากขาย) · ล็อกอินครั้งเดียวจำยาว 30 วัน หรือพิมพ์ <code>/vpnlogin</code> ใน Telegram เพื่อเข้าทันที</p>' : '<p class="mut">ครั้งแรกต้องรอแอดมินอนุมัติก่อนนะ</p>')}
     ${info.googleEnabled ? `<a class="btn" style="width:100%;justify-content:center;margin-bottom:14px" href="${BASE}auth/google/start?invite=${encodeURIComponent(invite())}">🔵 เข้าด้วยบัญชี Google</a><div class="mut" style="text-align:center;margin-bottom:10px">หรือใช้อีเมลอะไรก็ได้</div>` : ''}
     <div id="step1">
       <input id="email" type="email" placeholder="อีเมลของคุณ" autocomplete="email" inputmode="email">

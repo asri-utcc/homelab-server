@@ -132,6 +132,10 @@ type handController struct {
 	keys   func(vks []uint16) error
 	osk    func() error
 	now    func() time.Time
+	dblMax func() time.Duration // the OS double-click time
+	sleep  func(time.Duration)
+
+	lastLeftClick time.Time // when the last left button-up was sent
 }
 
 var handCtl = newHandController()
@@ -146,6 +150,8 @@ func newHandController() *handController {
 		keys:        platformHandKeys,
 		osk:         platformHandOSK,
 		now:         time.Now,
+		dblMax:      platformDoubleClickTime,
+		sleep:       time.Sleep,
 	}
 }
 
@@ -414,7 +420,17 @@ func (h *handController) applyEvent(ev handEvent, primaryOnly bool) error {
 		if !down && !was {
 			return nil // never send an orphan button-up
 		}
-		return h.button(ev.B, down)
+		if err := h.button(ev.B, down); err != nil {
+			return err
+		}
+		if ev.B == "left" && !down {
+			h.mu.Lock()
+			h.lastLeftClick = h.now()
+			h.mu.Unlock()
+		}
+		return nil
+	case "dbl":
+		return h.doubleClick()
 	case "wheel":
 		dy := clampInt(ev.DY, -1200, 1200)
 		dx := clampInt(ev.DX, -1200, 1200)
@@ -429,6 +445,38 @@ func (h *handController) applyEvent(ev handEvent, primaryOnly bool) error {
 		return nil
 	}
 	return fmt.Errorf("unknown event %q", ev.T)
+}
+
+// doubleClick completes a double click at the cursor. The page sends it when the second tap starts;
+// if the previous left click is still inside the OS double-click time one more click finishes the
+// pair, otherwise a full pair is sent, so the target always gets a real double click.
+func (h *handController) doubleClick() error {
+	h.mu.Lock()
+	held := h.buttonsDown["left"]
+	recent := !h.lastLeftClick.IsZero() && h.now().Sub(h.lastLeftClick) < h.dblMax()-60*time.Millisecond
+	h.mu.Unlock()
+	if held {
+		return fmt.Errorf("double click while the left button is held")
+	}
+	clicks := 2
+	if recent {
+		clicks = 1
+	}
+	for i := 0; i < clicks; i++ {
+		if i > 0 && h.sleep != nil {
+			h.sleep(25 * time.Millisecond)
+		}
+		if err := h.button("left", true); err != nil {
+			return err
+		}
+		if err := h.button("left", false); err != nil {
+			return err
+		}
+	}
+	h.mu.Lock()
+	h.lastLeftClick = time.Time{} // a third tap starts a fresh click
+	h.mu.Unlock()
+	return nil
 }
 
 func (h *handController) runAction(name string) error {

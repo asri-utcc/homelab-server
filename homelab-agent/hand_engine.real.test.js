@@ -67,10 +67,11 @@ const buttons = (ev) => ev.filter((x) => x.t === 'down' || x.t === 'up').map((x)
 test('real clips, two-finger: closing / opening a fist and moving with two fingers never click', () => {
   for (const n of ['v_fist_close', 'v_fist_move', 'v_two', 'v_clutch']) assert.deepEqual(buttons(playClip(n)), [], n);
 });
-test('real clip, two-finger: a double pinch = double click on the same spot', () => {
+test('real clip, two-finger: a double pinch = click, then an instant double click on the same spot', () => {
+  // (the clip's first squeeze reads as a fist, which never clicks)
   const ev = playClip('v_click');
-  assert.deepEqual(buttons(ev), ['down:left', 'up:left', 'down:left', 'up:left']);
-  const at = ev.filter((x, i) => x.t === 'move' && ev[i + 1] && ev[i + 1].t === 'down');
+  assert.deepEqual(ev.filter((x) => x.t !== 'move' && x.t !== 'wheel').map((x) => x.t + (x.b ? ':' + x.b : '')), ['down:left', 'up:left', 'dbl']);
+  const at = ev.filter((x, i) => x.t === 'move' && ev[i + 1] && (ev[i + 1].t === 'down' || ev[i + 1].t === 'dbl'));
   assert.equal(at.length, 2); assert.deepEqual([at[0].x, at[0].y], [at[1].x, at[1].y]);
 });
 test('real clip, two-finger: the cursor holds still while the fingertips pinch', () => {

@@ -58,8 +58,9 @@
       <h3>✋ วิธีใช้</h3>
       <p class="note">💡 <b>ไม่ต้องยกแขน:</b> วางศอกบนโต๊ะหรือที่วางแขน ให้มืออยู่ระดับอก/ท้อง แล้วกดกล้องลงนิดหน่อยให้เห็นมือ เคอร์เซอร์จะขยับตาม<b>การเคลื่อนของมือ/นิ้ว</b> ไม่ใช่ตำแหน่งแขน ขยับนิดเดียวก็ไปได้ทั้งจอ (ขยับเร็ว = ไปไกล, ขยับช้า = ละเอียด)</p>
       <table class="help" data-for="two">
-        <tr><td>✌</td><td><b>ชูนิ้วชี้+นิ้วกลางชิดกัน</b> แล้วขยับข้อมือ/มือเบาๆ = เลื่อนเมาส์ · เคอร์เซอร์ตาม<b>ข้อนิ้ว</b> ไม่ใช่ปลายนิ้ว ขยับปลายนิ้วหรือโป้งเคอร์เซอร์ไม่ไหล</td></tr>
-        <tr><td>👌</td><td><b>จีบโป้งแตะปลายนิ้วชี้ (หรือนิ้วกลาง)</b> แล้วปล่อย = คลิก · จีบสองทีเร็วๆ = ดับเบิลคลิก (ลงจุดเดิมเป๊ะ)</td></tr>
+        <tr><td>✌</td><td><b>ชูนิ้วชี้+นิ้วกลางชิดกัน</b> วางศอกบนโต๊ะ แล้วขยับข้อมือเบาๆ = เลื่อนเมาส์ · <b>ขยับช้า = ทีละนิด (เล็งแม่น)</b>, <b>ปัดเร็ว = ไปไกล</b> · มือนิ่งเมื่อไหร่ เคอร์เซอร์<b>ล็อกนิ่งสนิท</b></td></tr>
+        <tr><td>👌</td><td><b>จีบโป้งแตะปลายนิ้วชี้ (หรือนิ้วกลาง)</b> แล้วปล่อย = คลิก · <b>แตะโป้งซ้ำทันที = ดับเบิลคลิก</b> (ติดตั้งแต่ตอนแตะครั้งที่สอง ไม่ต้องอ้าโป้งกว้าง)</td></tr>
+        <tr><td>🤝</td><td>(ตั้งค่า "คลิกด้วยมือ" = อีกมือ) <b>มือขวาชี้อย่างเดียว มือซ้ายจีบคลิก</b> → เคอร์เซอร์ไม่ขยับเลยตอนคลิก แม่นที่สุด</td></tr>
         <tr><td>🎯</td><td>พอโป้งเริ่มเข้าใกล้ปลายนิ้ว เคอร์เซอร์จะ<b>หน่วงและจำจุดไว้</b> (วงเหลือง) คลิกจะลงจุดที่เล็งไว้ก่อนเริ่มจีบ</td></tr>
         <tr><td>⏱</td><td><b>จีบค้างนิ่งๆ</b> จนวงเหลืองเต็ม (~0.65 วิ) แล้วปล่อย = คลิกขวา · <b>จีบค้างแล้วขยับมือ</b> = ลากวาง (ค้างนานแค่ไหนก็ลากได้)</td></tr>
         <tr><td>🖐</td><td><b>แบมือค้างนิ่งครู่หนึ่ง</b> (ขึ้น ✋ จับหน้า) แล้วขยับขึ้น/ลง = เลื่อนหน้าจอ</td></tr>
@@ -96,6 +97,8 @@
       <h3>🖱 เคอร์เซอร์</h3>
       <div class="row"><label>วิธีบังคับ</label><select data-k="pointer"><option value="two">✌ สองนิ้ว (ข้อนิ้วคุม + จีบคลิก)</option><option value="index">☝ นิ้วชี้ (ทัชแพดกลางอากาศ)</option><option value="head">🙂 หันหน้า + จีบนิ้ว</option><option value="palm">🖐 ฝ่ามือในกรอบ (แบบเดิม)</option></select></div>
       <div class="row" data-for="two"><label>ความเร็วเคอร์เซอร์ (ต่ำ = ช้า/แม่น)</label><input type="range" data-k="twoSpeed" min="0.3" max="3" step="0.1"><span class="val"></span></div>
+      <div class="row" data-for="two"><label>คลิกด้วยมือ</label><select data-k="clickHand"><option value="same">มือเดียวกัน (จีบโป้ง)</option><option value="other">🤝 อีกมือจีบ (มือชี้นิ่งสนิท)</option></select></div>
+      <div class="row" data-for="two"><label>ล็อกนิ่ง (สูง = นิ่งกว่า แต่ต้องขยับมากขึ้นก่อนเริ่มไป)</label><input type="range" data-k="tfHoldR" min="0.01" max="0.1" step="0.005"><span class="val"></span></div>
       <div class="row" data-for="two"><label>ความไวการจีบ (สูง = จีบเบาก็คลิก)</label><input type="range" data-k="tfPinchOn" min="0.15" max="0.45" step="0.01"><span class="val"></span></div>
       <div class="row" data-for="two"><label>ระยะโป้งที่เริ่มล็อกเป้า</label><input type="range" data-k="tfNear" min="0.3" max="0.9" step="0.01"><span class="val"></span></div>
       <div class="row" data-for="two"><label>ความเร็วตอนล็อกเป้า (ต่ำ = นิ่ง)</label><input type="range" data-k="tfNearDamp" min="0" max="1" step="0.05"><span class="val"></span></div>
@@ -167,7 +170,7 @@ const ACTIONS = [
   ['vol_up', '🔊 เพิ่มเสียง'], ['vol_down', '🔉 ลดเสียง'], ['zoom_in', '🔍 ซูมเข้า'], ['zoom_out', '🔎 ซูมออก'],
   ['osk', '⌨ คีย์บอร์ดบนจอ'], ['dictation', '🎙 พิมพ์ด้วยเสียง (Win+H)'], ['screenshot', '✂ แคปหน้าจอ'], ['escape', '⎋ Esc'],
   ['enter', '↵ Enter'], ['copy', '📋 Copy'], ['paste', '📥 Paste'], ['undo', '↶ Undo'], ['minimize', '🗕 ย่อหน้าต่าง'], ['maximize', '🗖 ขยายหน้าต่าง'],
-  ['start_menu', '⊞ Start'], ['desktop_left', '◀ เดสก์ท็อปเสมือนซ้าย'], ['desktop_right', '▶ เดสก์ท็อปเสมือนขวา'], ['page_up', 'Page Up'], ['page_down', 'Page Down'], ['close_tab', '✖ ปิดแท็บ'],
+  ['dblclick', '🖱🖱 ดับเบิลคลิก'], ['rightclick', '🖱 คลิกขวา'], ['start_menu', '⊞ Start'], ['desktop_left', '◀ เดสก์ท็อปเสมือนซ้าย'], ['desktop_right', '▶ เดสก์ท็อปเสมือนขวา'], ['page_up', 'Page Up'], ['page_down', 'Page Down'], ['close_tab', '✖ ปิดแท็บ'],
 ];
 const PAGE_DEFAULTS = { zoneSize: 0.6, screen: 'all', showVideo: true, pinOnTop: true, autoStart: false, autoArm: false, camId: '' };
 
@@ -379,7 +382,7 @@ function processHands(hands, now, face) {
   for (const l of out.local) if (l.t === 'toggleArm') setArmed(!armed);
   if (armed && out.events.length) {
     enqueue(out.events);
-    if (out.events.some((e) => e.t === 'down')) flash('#22d3ee');
+    if (out.events.some((e) => e.t === 'down' || e.t === 'dbl')) flash('#22d3ee');
     if (out.events.some((e) => e.t === 'action')) flash('#e879f9');
   }
   if (calib) runCalib(out, now);
@@ -418,7 +421,7 @@ function flash(color) {
 }
 
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const MODE_TH = { grab: '✋ ค้างไว้… แล้วขยับขึ้น/ลงเพื่อเลื่อน', aim: '🎯 ล็อกเป้า (จีบเพื่อคลิก)', press: '👇 กดอยู่… (ปล่อย = คลิก, ค้างจนวงเต็มแล้วปล่อย = คลิกขวา, ขยับ = ลาก)', lift: '☝ ยกนิ้ว (เคอร์เซอร์ค้าง)', move: '🖐 เลื่อนเมาส์', click: '👌 คลิก', rightclick: '🤏 ปล่อยเลย = คลิกขวา (ขยับ = ลาก)', drag: '✊ ลาก', scroll: '✌ เลื่อนหน้า', clutch: '✊ ล็อกเคอร์เซอร์', enter: '… จับมือ', idle: 'ไม่เห็นมือ', paused: '❚❚ หยุดอยู่', 'arm-hold': '🙌 ค้างไว้…' };
+const MODE_TH = { dbl: '👌👌 ดับเบิลคลิกแล้ว (ปล่อยโป้งได้)', grab: '✋ ค้างไว้… แล้วขยับขึ้น/ลงเพื่อเลื่อน', aim: '🎯 ล็อกเป้า (จีบเพื่อคลิก)', press: '👇 กดอยู่… (ปล่อย = คลิก, ค้างจนวงเต็มแล้วปล่อย = คลิกขวา, ขยับ = ลาก)', lift: '☝ ยกนิ้ว (เคอร์เซอร์ค้าง)', move: '🖐 เลื่อนเมาส์', click: '👌 คลิก', rightclick: '🤏 ปล่อยเลย = คลิกขวา (ขยับ = ลาก)', drag: '✊ ลาก', scroll: '✌ เลื่อนหน้า', clutch: '✊ ล็อกเคอร์เซอร์', enter: '… จับมือ', idle: 'ไม่เห็นมือ', paused: '❚❚ หยุดอยู่', 'arm-hold': '🙌 ค้างไว้…' };
 function draw(out) {
   const W = video.videoWidth || 640, H = video.videoHeight || 480;
   if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
@@ -482,8 +485,9 @@ function draw(out) {
       ctx.arc(k.x * W, k.y * H, r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * out.press.progress); ctx.stroke();
     }
   }
-  if (out.cursorHand && mode !== 'index') {
-    const p = out.cursorHand.pinch, on = mode === 'two' ? (settings.tfPinchOn || HandEngine.DEFAULTS.tfPinchOn) : (settings.pinchOn || 0.32);
+  const pinchSrc = mode === 'two' && settings.clickHand === 'other' ? out.otherHand : out.cursorHand;
+  if (pinchSrc && mode !== 'index') {
+    const p = pinchSrc.pinch, on = mode === 'two' ? (settings.tfPinchOn || HandEngine.DEFAULTS.tfPinchOn) : (settings.pinchOn || 0.32);
     ctx.fillStyle = 'rgba(15,23,42,.8)'; ctx.fillRect(W - 30, 20, 14, H - 40);
     const fill = Math.max(0, Math.min(1, 1 - p / 1.2));
     ctx.fillStyle = p < on ? '#34d399' : '#22d3ee'; ctx.fillRect(W - 30, 20 + (H - 40) * (1 - fill), 14, (H - 40) * fill);
@@ -497,10 +501,11 @@ function draw(out) {
   $('#hud-mode').textContent = calib ? '📐 ขยับมือไปทั่วกรอบที่สบาย…' : (out.mode === 'move' && moveLabel) || MODE_TH[out.mode] || out.mode;
   $('#hud-fps').textContent = `${Math.round(fps)} FPS · ${out.hands} มือ`;
   if (out.gesture) $('#hud-gesture').textContent = '⚡ ' + out.gesture;
+  const twoOther = mode === 'two' && settings.clickHand === 'other';
   $('#status-line').textContent = mode === 'head'
     ? (out.face ? `หัวคุมเมาส์${out.cursorHand ? ' · มือ' + (out.cursorHand.side === 'left' ? 'ซ้าย' : 'ขวา') + 'พร้อมจีบ' : ''}` : (faceLandmarker ? 'หันหน้าเข้ากล้อง' : 'กำลังโหลดโมเดลใบหน้า…'))
     : mode === 'two'
-      ? (out.cursorHand ? (out.cursorHand.pose === 'fist' ? '✊ ยกมือ (เคอร์เซอร์ค้าง)' : out.press ? '👌 จีบอยู่ · ปล่อย = คลิก, ค้าง = คลิกขวา, ขยับ = ลาก' : out.near ? '🎯 ล็อกเป้าแล้ว · จีบเพื่อคลิก' : '✌ ขยับมือ = เลื่อนเมาส์ · จีบโป้ง+ปลายนิ้ว = คลิก') : 'ชูสองนิ้วให้กล้องเห็น (วางศอกได้)')
+      ? (out.cursorHand ? (out.cursorHand.pose === 'fist' ? '✊ ยกมือ (เคอร์เซอร์ค้าง)' : out.press ? '👌 จีบอยู่ · ปล่อย = คลิก, ค้าง = คลิกขวา, ขยับ = ลาก' : out.near ? '🎯 ล็อกเป้าแล้ว · จีบเพื่อคลิก' : twoOther ? (out.otherHand ? '🤝 ชี้อยู่ · อีกมือจีบ = คลิก / แตะซ้ำ = ดับเบิลคลิก' : '🤝 ชี้อยู่ · ยกอีกมือขึ้นมาจีบเพื่อคลิก') : '✌ ขยับมือ = เลื่อนเมาส์ · จีบโป้ง+ปลายนิ้ว = คลิก') : 'ชูสองนิ้วให้กล้องเห็น (วางศอกได้)')
       : mode === 'index'
       ? (out.cursorHand ? (out.cursorHand.pose === 'fist' ? '✊ ยกนิ้ว' : out.thumbReady ? '👉 พร้อมคลิก (แตะโป้ง)' : '☝ ชี้อยู่ · กางโป้งออกเพื่อพร้อมคลิก') : 'ชี้นิ้วชี้ให้กล้องเห็น (วางศอกได้)')
       : (out.cursorHand ? `เมาส์: มือ${out.cursorHand.side === 'left' ? 'ซ้าย' : 'ขวา'} · ${out.cursorHand.pose}` : 'ยกมือขึ้นในกรอบสีฟ้า');

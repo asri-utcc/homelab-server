@@ -5,11 +5,14 @@ package main
 import (
 	"errors"
 	"os/exec"
+	"time"
 )
 
 var errHandInputUnsupported = errors.New("hand control input injection is only implemented on Windows")
 
 func handInputSupported() bool { return false }
+
+func platformDoubleClickTime() time.Duration { return 500 * time.Millisecond }
 
 func platformHandMove(nx, ny float64, primaryOnly bool) error { return errHandInputUnsupported }
 

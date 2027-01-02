@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -19,6 +20,7 @@ import (
 var (
 	procSendInput        = user32.NewProc("SendInput")
 	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
+	procGetDoubleClick   = user32.NewProc("GetDoubleClickTime")
 	procFindWindowW      = user32.NewProc("FindWindowW")
 	procSetWindowPos     = user32.NewProc("SetWindowPos")
 	procRegisterHotKey   = user32.NewProc("RegisterHotKey")
@@ -145,6 +147,14 @@ func handScreenRects() (virt, primary handRect) {
 }
 
 func handInputSupported() bool { return true }
+
+func platformDoubleClickTime() time.Duration {
+	r, _, _ := procGetDoubleClick.Call()
+	if r == 0 || r > 5000 {
+		return 500 * time.Millisecond
+	}
+	return time.Duration(r) * time.Millisecond
+}
 
 func platformHandMove(nx, ny float64, primaryOnly bool) error {
 	virt, primary := handScreenRects()

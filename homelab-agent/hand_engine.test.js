@@ -346,14 +346,64 @@ test('two: pinch held + hand moves = drag; pinch held still = right click', () =
   assert.deepEqual(r.events.filter((v) => v.t === 'down' || v.t === 'up').map((v) => v.t + ':' + v.b), ['down:right', 'up:right']);
 });
 
-test('two: double pinch = double click on the same spot', () => {
+test('two: double pinch = click, then the second tap sends a double click right away on the same spot', () => {
   const e = createEngine(TWO);
   const seq = (n) => [...steady(n, () => [hand('two', 0.5, 0.6)]), ...steady(3, () => [hand('twoPinch', 0.5, 0.6)])];
   const { events } = run(e, [...seq(15), ...seq(3), ...steady(8, () => [hand('two', 0.5, 0.6)])]);
-  const downs = events.filter((v) => v.t === 'down');
-  assert.equal(downs.length, 2);
-  const at = events.filter((v, i) => v.t === 'move' && events[i + 1] && events[i + 1].t === 'down');
+  assert.deepEqual(events.filter((v) => v.t !== 'move').map((v) => v.t + (v.b || '')), ['downleft', 'upleft', 'dbl']);
+  const at = events.filter((v, i) => v.t === 'move' && events[i + 1] && (events[i + 1].t === 'down' || events[i + 1].t === 'dbl'));
   assert.equal(at.length, 2); assert.deepEqual([at[0].x, at[0].y], [at[1].x, at[1].y]);
+});
+
+// a hand between two poses (k = 0 → a, 1 → b)
+function mixHand(a, b, k, cx, cy) {
+  const A = hand(a, cx, cy), B = hand(b, cx, cy);
+  return { label: A.label, landmarks: A.landmarks.map((p, i) => ({ x: p.x + (B.landmarks[i].x - p.x) * k, y: p.y + (B.landmarks[i].y - p.y) * k, z: 0 })) };
+}
+test('two: a quick shallow double tap (thumb barely opens between taps) is still a double click', () => {
+  const { features } = require('./hand_engine.js');
+  const f = (k) => features(mixHand('twoPinch', 'two', k, 0.5, 0.6).landmarks, 'Right', { camAspect: 1 }).pinch2;
+  // pick the opening between taps so it stays under the fixed off threshold (0.44)
+  let k = 0.05; while (f(k) < 0.34) k += 0.02;
+  assert.ok(f(k) < 0.44 && f(0) < 0.2, `open ${f(k)} closed ${f(0)}`);
+  const e = createEngine(TWO);
+  const { events } = run(e, [...steady(15, () => [hand('two', 0.5, 0.6)]), ...steady(3, () => [hand('twoPinch', 0.5, 0.6)]),
+    ...steady(2, () => [mixHand('twoPinch', 'two', k, 0.5, 0.6)]), ...steady(3, () => [hand('twoPinch', 0.5, 0.6)]),
+    ...steady(8, () => [hand('two', 0.5, 0.6)])]);
+  assert.deepEqual(events.filter((v) => v.t !== 'move').map((v) => v.t + (v.b || '')), ['downleft', 'upleft', 'dbl']);
+});
+test('two: a held pinch with tracking noise never lets go (drag survives)', () => {
+  const e = createEngine(TWO);
+  const frames = [...steady(15, () => [hand('two', 0.5, 0.6)]),
+    ...steady(40, (i) => [mixHand('twoPinch', 'two', i % 7 === 3 ? 0.1 : 0.02, 0.5 + i * 0.004, 0.6)]),
+    ...steady(8, () => [hand('two', 0.66, 0.6)])];
+  const { events } = run(e, frames);
+  assert.deepEqual(events.filter((v) => v.t === 'down' || v.t === 'up').map((v) => v.t + v.b), ['downleft', 'upleft']);
+  assert.ok(events.findIndex((v) => v.t === 'up') > events.findIndex((v) => v.t === 'down') + 5, 'dragged');
+});
+test('two: stillness lock — a resting hand with jitter holds the cursor dead still, a slow move still moves it', () => {
+  const e = createEngine(TWO);
+  const jit = (i) => Math.sin(i * 2.1) * 0.002;
+  const a = run(e, steady(60, (i) => [hand('two', 0.5 + jit(i), 0.6 + jit(i + 5))]));
+  const xs = a.outs.slice(20).map((o) => o.cursor.x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) < 1e-6, 'cursor jittered');
+  const b = run(e, steady(30, (i) => [hand('two', 0.5 + i * 0.002, 0.6)]), a.tEnd);
+  assert.ok(b.outs.at(-1).cursor.x > a.outs.at(-1).cursor.x + 0.005, 'slow move was swallowed');
+});
+test('two + click with the other hand: left-hand pinch clicks, the pointing hand never moves the target', () => {
+  const e = createEngine({ ...TWO, clickHand: 'other' });
+  const L = (name) => hand(name === 'open' ? 'two' : name, 0.25, 0.6, 'left');
+  const { events } = run(e, [...steady(15, () => [hand('two', 0.6, 0.6), L('two')]),
+    ...steady(4, () => [hand('two', 0.6, 0.6), L('twoPinch')]), ...steady(6, () => [hand('two', 0.6, 0.6), L('two')]),
+    ...steady(3, () => [hand('two', 0.6, 0.6), L('twoPinch')]), ...steady(6, () => [hand('two', 0.6, 0.6), L('two')])]);
+  assert.deepEqual(events.filter((v) => v.t !== 'move').map((v) => v.t + (v.b || '')), ['downleft', 'upleft', 'dbl']);
+  // the clicking hand's swipes/knob are off while it clicks
+  assert.ok(!events.some((v) => v.t === 'action'));
+});
+test('other hand: thumbs-up can be set to double click', () => {
+  const e = createEngine({ ...TWO, actions: { thumbsUp: 'dblclick' } });
+  const { events } = run(e, steady(40, () => [hand('two', 0.6, 0.6), hand('thumbsUp', 0.25, 0.6, 'left')]));
+  assert.deepEqual(events.filter((v) => v.t !== 'move').map((v) => v.t), ['dbl']);
 });
 
 test('two: fist = clutch (no click, cursor stays), closing the fist never clicks', () => {

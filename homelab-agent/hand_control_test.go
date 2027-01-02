@@ -28,6 +28,7 @@ func newTestHand() (*handController, *fakeInput) {
 	h.wheel = func(dy, dx int) error { f.log = append(f.log, "wheel"); return nil }
 	h.keys = func(vks []uint16) error { f.log = append(f.log, "keys"); return nil }
 	h.osk = func() error { f.log = append(f.log, "osk"); return nil }
+	h.sleep = func(time.Duration) {}
 	return h, f
 }
 
@@ -137,5 +138,35 @@ func TestHandHTTPGuards(t *testing.T) {
 	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), tok) || strings.Contains(rr.Body.String(), "__HAND_TOKEN__") {
 		t.Fatalf("local page missing token")
+	}
+}
+
+func TestHandDoubleClickCompletesAgainstOSTime(t *testing.T) {
+	h, f := newTestHand()
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	h.dblMax = func() time.Duration { return 500 * time.Millisecond }
+	h.SetArmed(true)
+	// first click, second tap 300 ms later: one more click completes the OS double click
+	h.HandleInput([]handEvent{{T: "down", B: "left"}, {T: "up", B: "left"}}, nil)
+	now = now.Add(300 * time.Millisecond)
+	h.HandleInput([]handEvent{{T: "dbl"}}, nil)
+	if got := strings.Join(f.log, ","); got != "down:left,up:left,down:left,up:left" {
+		t.Fatalf("recent first click: %v", got)
+	}
+	// a slow second tap (the first click is outside the OS time) gets a full pair
+	f.log = nil
+	h.HandleInput([]handEvent{{T: "down", B: "left"}, {T: "up", B: "left"}}, nil)
+	now = now.Add(650 * time.Millisecond)
+	h.HandleInput([]handEvent{{T: "dbl"}}, nil)
+	if got := strings.Join(f.log, ","); got != "down:left,up:left,down:left,up:left,down:left,up:left" {
+		t.Fatalf("slow second tap: %v", got)
+	}
+	// 'dbl' with nothing before it (e.g. a gesture mapped to double click) = a full pair
+	f.log = nil
+	now = now.Add(100 * time.Millisecond)
+	h.HandleInput([]handEvent{{T: "dbl"}}, nil)
+	if got := strings.Join(f.log, ","); got != "down:left,up:left,down:left,up:left" {
+		t.Fatalf("bare dbl: %v", got)
 	}
 }

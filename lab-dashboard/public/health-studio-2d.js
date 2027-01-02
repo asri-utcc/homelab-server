@@ -1106,8 +1106,9 @@
             alpha: 0.25 + p * 0.75,
           },
           pack: hasPack ? {
-            x: lerp(hip[0], sh[0], 0.62) - Math.cos(torsoAng - Math.PI / 2) * 14,
-            y: lerp(hip[1], sh[1], 0.62) - Math.sin(torsoAng - Math.PI / 2) * 14,
+            // Place backpack cleanly on the athlete's BACK (negative facing normal of torso)
+            x: lerp(hip[0], sh[0], 0.58) + Math.cos(torsoAng - Math.PI / 2) * 14,
+            y: lerp(hip[1], sh[1], 0.58) + Math.sin(torsoAng - Math.PI / 2) * 14,
             ang: torsoAng + Math.PI / 2,
             behind: true,
           } : null,
@@ -1118,35 +1119,36 @@
       }
 
       case 'mountain_climber': {
-        // High-plank mountain climber with rigid FK legs (exact 44px thigh & 42px shin!)
+        // High-plank mountain climber with rigid FK legs (exact 44px thigh & 42px shin, zero floor penetration!)
         const s1 = Math.sin(st * Math.PI * 2 / cycleDur);
         const driveR = smooth(clamp(s1, 0, 1));
         const driveL = smooth(clamp(-s1, 0, 1));
 
-        const rWrist = [252, floorY - 7];
-        const sh = [248, 134];
+        const rWrist = [248, floorY - 7];
+        const sh = [242, 134];
         const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, -1);
-        const torsoAng = Math.PI - 0.17 + Math.abs(s1) * 0.04; // hip slightly lower than sh
+        const torsoAng = Math.PI - 0.14 + Math.abs(s1) * 0.03; // strong high-plank line
         const hip = fk(sh, BONE.TORSO, torsoAng);
         const head = fk(sh, BONE.NECK, -0.22);
 
         const buildClimberLeg = (drive) => {
-          // Extended back: thighAngle ≈ 2.52 rad (down-left), knee slightly bent -> ankle on mat
-          // Driven forward: thighAngle sweeps to ~0.58 rad (under chest), shin tucks cleanly above mat
-          const thighAng = lerp(2.50, 0.56, drive);
+          // Extended back: straight athletic plank leg touching mat at floorY-7
+          // Driven forward: knee sweeps smoothly forward while shin tucks UP parallel to mat (zero floor clipping!)
+          const arc = Math.sin(drive * Math.PI);
+          const thighAng = lerp(2.62, 0.66, drive) - arc * 0.18;
           const knee = fk(hip, BONE.THIGH, thighAng);
-          const shinAng = lerp(2.60, 2.38, drive);
+          const shinAng = lerp(2.64, 2.58, drive) + arc * 0.52;
           const ankle = fk(knee, BONE.SHIN, shinAng);
-          const footAng = lerp(0.92, 0.72, drive);
+          const footAng = lerp(0.88, 0.58, drive);
           return { knee, ankle, footAng };
         };
 
         const rLeg = buildClimberLeg(driveR);
         const lLeg = buildClimberLeg(driveL);
 
-        shadows.push({ cx: 186, rx: 82 }, { cx: rWrist[0], rx: 14 });
+        shadows.push({ cx: 184, rx: 80 }, { cx: rWrist[0], rx: 14 });
         pose = {
-          hip, sh, head, headAng: 0.42, facing: 1,
+          hip, sh, head, headAng: 0.40, facing: 1,
           lKnee: [lLeg.knee[0] - 4, lLeg.knee[1] - 2],
           lAnkle: [lLeg.ankle[0] - 4, lLeg.ankle[1] - 2],
           lFootAng: lLeg.footAng,
@@ -1163,7 +1165,7 @@
             ang: torsoAng - Math.PI,
             alpha: 0.45 + Math.abs(s1) * 0.45,
           },
-          arrow: [164, 166, 206, 158],
+          arrow: [164, 162, 206, 154],
         };
         break;
       }
@@ -1262,7 +1264,7 @@
       case 'bent_row':
       case 'backpack_row':
       case 'one_arm_row': {
-        props.push({ type: 'bench', x: 224, y: 128, bw: 56, bh: 11 });
+        props.push({ type: 'bench', x: 214, y: 128, bw: 58, bh: 11 });
         const rAnkle = [144, floorY - 7];
         const rKnee = fk(rAnkle, BONE.SHIN, -Math.PI / 2 + 0.16);
         const hip = fk(rKnee, BONE.THIGH, -Math.PI / 2 - 0.16);
@@ -1270,8 +1272,8 @@
         const sh = fk(hip, BONE.TORSO, torsoAng);
         const head = fk(sh, BONE.NECK, torsoAng - 0.06);
 
-        // Far supporting hand on bench
-        const lWrist = clampReach(sh, [242, 126], BONE.UPPER_ARM + BONE.FOREARM - 1);
+        // Far supporting hand planted squarely on bench top
+        const lWrist = clampReach(sh, [236, 126], BONE.UPPER_ARM + BONE.FOREARM - 1);
         const lElbow = solveIK(sh, lWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
 
         // Near rowing arm pulls elbow back & up with rigid bones
@@ -1334,15 +1336,16 @@
 
       case 'farmer_carry': {
         const s = Math.sin(st * Math.PI * 2 / cycleDur);
-        const bob = Math.abs(s) * 3.5;
-        const hip = [180, 108 - bob];
+        const bob = Math.abs(s) * 3.0;
+        // Exact grounded hip height so feet never sink below floorY; stageScale keeps head clear of HUD pill
+        const hip = [194, floorY - 7 - (BONE.THIGH + BONE.SHIN) - bob];
         const sh = fk(hip, BONE.TORSO, -Math.PI / 2 + 0.03);
         const head = fk(sh, BONE.NECK, -Math.PI / 2 + 0.05);
 
         const buildWalkLeg = (phase) => {
-          const thighAng = Math.PI / 2 - phase * 0.44;
+          const thighAng = Math.PI / 2 - phase * 0.42;
           const knee = fk(hip, BONE.THIGH, thighAng);
-          const kneeBend = phase > 0 ? 0.12 * phase : 0.42 * (-phase);
+          const kneeBend = phase > 0 ? 0.10 * phase : 0.38 * (-phase);
           const ankle = fk(knee, BONE.SHIN, thighAng + kneeBend);
           return { knee, ankle, footAng: phase * 0.22 };
         };
@@ -1352,15 +1355,16 @@
         const rElbow = fk(sh, BONE.UPPER_ARM, Math.PI / 2 + 0.04);
         const rWrist = fk(rElbow, BONE.FOREARM, Math.PI / 2);
 
-        shadows.push({ cx: 180, rx: 34 });
+        shadows.push({ cx: 194, rx: 34 });
         pose = {
           hip, sh, head, headAng: 0.04, facing: 1,
+          stageScale: 0.88,
           lKnee: lLeg.knee, lAnkle: lLeg.ankle, lFootAng: lLeg.footAng,
           rKnee: rLeg.knee, rAnkle: rLeg.ankle, rFootAng: rLeg.footAng,
           lElbow: [rElbow[0] - 5, rElbow[1]], lWrist: [rWrist[0] - 5, rWrist[1]],
           rElbow, rWrist,
-          muscle: { x: 180, y: 84 - bob, rx: 14, ry: 20, ang: 0, alpha: 0.48 },
-          pack: { x: rWrist[0], y: rWrist[1] + 14, ang: 0, behind: false },
+          muscle: { x: 194, y: hip[1] - 24, rx: 14, ry: 20, ang: 0, alpha: 0.48 },
+          pack: { x: rWrist[0], y: rWrist[1] + 13, ang: 0, behind: false },
         };
         break;
       }
@@ -1410,10 +1414,10 @@
       case 'incline_plank':
       case 'side_plank': {
         const isSide = animKey === 'side_plank';
-        if (!isSide) props.push({ type: 'bench', x: 236, y: 136, bw: 56, bh: 11 });
-        const br = Math.sin(st * 2.2) * 0.018;
-        const rAnkle = [98, floorY - 7];
-        const bodyAng = (isSide ? -0.24 : -0.36) + br;
+        if (!isSide) props.push({ type: 'bench', x: 224, y: 146, bw: 58, bh: 11 });
+        const br = Math.sin(st * 2.2) * 0.015;
+        const rAnkle = isSide ? [98, floorY - 7] : [104, floorY - 7];
+        const bodyAng = (isSide ? -0.24 : -0.66) + br;
         const rKnee = fk(rAnkle, BONE.SHIN, bodyAng);
         const hip = fk(rKnee, BONE.THIGH, bodyAng);
         const sh = fk(hip, BONE.TORSO, bodyAng);
@@ -1421,7 +1425,7 @@
 
         const rWrist = isSide
           ? clampReach(sh, [sh[0] + 22, floorY - 7], BONE.UPPER_ARM + BONE.FOREARM - 1)
-          : clampReach(sh, [252, 134], BONE.UPPER_ARM + BONE.FOREARM - 1);
+          : clampReach(sh, [238, 145], BONE.UPPER_ARM + BONE.FOREARM - 1);
         const rElbow = isSide
           ? fk(sh, BONE.UPPER_ARM, Math.PI / 2 - 0.06)
           : solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, 1);
@@ -1431,7 +1435,7 @@
 
         shadows.push({ cx: 176, rx: 80 });
         pose = {
-          hip, sh, head, headAng: 0.36, facing: 1,
+          hip, sh, head, headAng: isSide ? 0.36 : 0.30, facing: 1,
           lKnee: [rKnee[0] - 4, rKnee[1] - 3], lAnkle: [rAnkle[0] - 4, rAnkle[1]], lFootAng: 1.0,
           rKnee, rAnkle, rFootAng: 1.0,
           lElbow, lWrist,
@@ -1483,32 +1487,33 @@
       }
 
       case 'reverse_lunge': {
-        props.push({ type: 'chair', x: 222, seatY: 136 });
+        props.push({ type: 'chair', x: 232, seatY: 136 });
         // Front right leg planted firmly; hip drops vertically via FK
-        const rAnkle = [192, floorY - 7];
+        const rAnkle = [202, floorY - 7];
         const rShinAng = lerp(-Math.PI / 2 - 0.02, -Math.PI / 2 + 0.14, p);
         const rKnee = fk(rAnkle, BONE.SHIN, rShinAng);
-        const rThighAng = lerp(-Math.PI / 2 + 0.04, -Math.PI + 0.14, p);
+        const rThighAng = lerp(-Math.PI / 2 + 0.04, -Math.PI + 0.18, p);
         const hip = fk(rKnee, BONE.THIGH, rThighAng);
         const torsoAng = lerp(-Math.PI / 2 + 0.03, -Math.PI / 2 + 0.08, p);
         const sh = fk(hip, BONE.TORSO, torsoAng);
         const head = fk(sh, BONE.NECK, torsoAng);
 
-        // Back left leg steps back & drops knee toward mat via exact FK
-        const lThighAng = lerp(Math.PI / 2 + 0.04, Math.PI / 2 + 0.18, p);
+        // Back left leg steps back & drops knee cleanly above mat (zero floor penetration!)
+        const lThighAng = lerp(Math.PI / 2 + 0.02, Math.PI / 2 + 0.28, p);
         const lKnee = fk(hip, BONE.THIGH, lThighAng);
-        const lShinAng = lerp(Math.PI / 2 + 0.04, Math.PI - 0.22, p);
+        const lShinAng = lerp(Math.PI / 2 + 0.02, Math.PI - 0.16, p);
         const lAnkle = fk(lKnee, BONE.SHIN, lShinAng);
 
         // Right hand holds chair backrest for knee-safe balance
-        const rWrist = clampReach(sh, [223, 94], BONE.UPPER_ARM + BONE.FOREARM - 1);
+        const rWrist = clampReach(sh, [233, 94], BONE.UPPER_ARM + BONE.FOREARM - 1);
         const rElbow = solveIK(sh, rWrist, BONE.UPPER_ARM, BONE.FOREARM, -1);
         const lElbow = fk(sh, BONE.UPPER_ARM, Math.PI / 2 + 0.22);
         const lWrist = fk(lElbow, BONE.FOREARM, Math.PI / 2 - 0.15);
 
-        shadows.push({ cx: 168, rx: 50 });
+        shadows.push({ cx: 178, rx: 50 });
         pose = {
           hip, sh, head, headAng: 0.06, facing: 1,
+          stageScale: 0.92,
           lKnee, lAnkle, lFootAng: lerp(0, 0.85, p),
           rKnee, rAnkle, rFootAng: 0,
           lElbow, lWrist, rElbow, rWrist,
@@ -1519,7 +1524,7 @@
             ang: Math.atan2(rKnee[1] - hip[1], rKnee[0] - hip[0]),
             alpha: 0.35 + p * 0.65,
           },
-          arrow: p < 0.5 ? [146, 102, 146, 134] : [146, 134, 146, 102],
+          arrow: p < 0.5 ? [156, 102, 156, 134] : [156, 134, 156, 102],
         };
         break;
       }
@@ -1568,13 +1573,14 @@
         const s = Math.sin(st * Math.PI * 2 / cycleDur);
         const rUp = smooth(clamp(s, 0, 1));
         const lUp = smooth(clamp(-s, 0, 1));
-        const bob = Math.abs(s) * 4.5;
-        const hip = [176, 106 - bob];
+        const bob = Math.abs(s) * 4.0;
+        // Grounded hip height + stageScale keeps head cleanly clear of breath HUD pill!
+        const hip = [194, floorY - 7 - (BONE.THIGH + BONE.SHIN) - bob];
         const sh = fk(hip, BONE.TORSO, -Math.PI / 2 + 0.05);
         const head = fk(sh, BONE.NECK, -Math.PI / 2 + 0.07);
 
         const buildKneeDrive = (up) => {
-          const thighAng = lerp(Math.PI / 2 - 0.03, -0.06, up);
+          const thighAng = lerp(Math.PI / 2 - 0.02, -0.06, up);
           const knee = fk(hip, BONE.THIGH, thighAng);
           const shinAng = lerp(Math.PI / 2 + 0.02, Math.PI / 2 + 0.28, up);
           const ankle = fk(knee, BONE.SHIN, shinAng);
@@ -1593,14 +1599,15 @@
         const lElbow = fk(sh, BONE.UPPER_ARM, lUpperAng);
         const lWrist = fk(lElbow, BONE.FOREARM, lUpperAng - 1.35);
 
-        shadows.push({ cx: 176, rx: 30 });
+        shadows.push({ cx: 194, rx: 30 });
         pose = {
           hip, sh, head, headAng: 0.06, facing: 1,
+          stageScale: 0.88,
           lKnee: lLeg.knee, lAnkle: lLeg.ankle, lFootAng: lLeg.footAng,
           rKnee: rLeg.knee, rAnkle: rLeg.ankle, rFootAng: rLeg.footAng,
           lElbow, lWrist, rElbow, rWrist,
-          muscle: { x: 194, y: 112 - bob, rx: 18, ry: 10, ang: -0.1, alpha: 0.4 + Math.abs(s) * 0.45 },
-          arrow: [222, 142, 222, 108],
+          muscle: { x: 212, y: hip[1] + 6, rx: 18, ry: 10, ang: -0.1, alpha: 0.4 + Math.abs(s) * 0.45 },
+          arrow: [240, 140, 240, 106],
         };
         break;
       }

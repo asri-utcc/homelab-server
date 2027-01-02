@@ -30,6 +30,8 @@
   select { background:#0f172a; border:1px solid var(--line); border-radius:6px; padding:2px 4px; }
   .help td { padding:3px 4px; vertical-align:top; border-bottom:1px solid #1b2436; } .help td:first-child { white-space:nowrap; font-size:16px; }
   .note { color:var(--mut); font-size:11.5px; margin:6px 0; }
+  #mode-select { max-width:150px; }
+  .hide-mode { display:none !important; }
   #flash { position:absolute; inset:0; pointer-events:none; border:3px solid transparent; transition:border-color .12s; }
 </style>
 </head>
@@ -37,6 +39,11 @@
 <div id="app">
   <div class="bar">
     <span class="pill" id="arm-pill">…</span>
+    <select id="mode-select" title="วิธีบังคับเคอร์เซอร์">
+      <option value="index">☝ นิ้วชี้ (ไม่เมื่อย)</option>
+      <option value="head">🙂 หันหน้า + จีบ</option>
+      <option value="palm">🖐 ฝ่ามือ (แบบเดิม)</option>
+    </select>
     <span class="grow" id="status-line">กำลังเริ่ม…</span>
     <button id="btn-arm" class="primary" title="เปิด/หยุดการควบคุม (Ctrl+Alt+H)">⏸</button>
     <button id="btn-panel" title="ตั้งค่า / วิธีใช้">⚙</button>
@@ -47,13 +54,29 @@
     <div id="overlay-msg">กำลังโหลดโมเดลจับมือ…</div>
     <div id="hud"><span id="hud-mode">—</span><span id="hud-fps">0 FPS</span><span id="hud-gesture"></span></div>
     <div id="panel">
-      <h3>✋ วิธีใช้ (มือขวาคุมเมาส์ มือซ้ายสั่งงาน — สลับได้ด้านล่าง)</h3>
-      <table class="help">
+      <h3>✋ วิธีใช้</h3>
+      <p class="note">💡 <b>ไม่ต้องยกแขน:</b> วางศอกบนโต๊ะหรือที่วางแขน ให้มืออยู่ระดับอก/ท้อง แล้วกดกล้องลงนิดหน่อยให้เห็นมือ เคอร์เซอร์จะขยับตาม<b>การเคลื่อนของนิ้ว</b> ไม่ใช่ตำแหน่งแขน ขยับนิดเดียวก็ไปได้ทั้งจอ (ขยับเร็ว = ไปไกล, ขยับช้า = ละเอียด)</p>
+      <table class="help" data-for="index">
+        <tr><td>☝</td><td><b>ชี้นิ้วชี้</b> แล้วขยับปลายนิ้ว/ข้อมือเบาๆ = เลื่อนเมาส์ (เหมือนทัชแพด)</td></tr>
+        <tr><td>👉</td><td><b>กางนิ้วโป้งออก</b> (ท่าปืน) = พร้อมคลิก · <b>แตะโป้งลงข้างนิ้วชี้</b> แล้วยกขึ้น = คลิก · แตะสองครั้ง = ดับเบิลคลิก</td></tr>
+        <tr><td>⏱</td><td><b>กดโป้งค้างนิ่งๆ</b> ~0.65 วิ = คลิกขวา · <b>กดโป้งค้างแล้วขยับนิ้ว</b> = ลากวาง</td></tr>
+        <tr><td>✌</td><td><b>ชูสองนิ้ว</b> แล้วขยับขึ้น/ลง = เลื่อนหน้าจอ</td></tr>
+        <tr><td>✊</td><td><b>งอนิ้วชี้/กำมือ</b> = ยกนิ้วออกจากทัชแพด (เคอร์เซอร์ค้างอยู่) ย้ายมือไปตั้งหลักใหม่ได้</td></tr>
+      </table>
+      <table class="help" data-for="head">
+        <tr><td>🙂</td><td><b>หันหน้า/ขยับหัวเบาๆ</b> = เลื่อนเมาส์ (ตามปลายจมูก)</td></tr>
+        <tr><td>👌</td><td><b>จีบโป้ง+ชี้ มือไหนก็ได้</b> วางมือบนตัก/โต๊ะได้ แค่ให้กล้องเห็น = คลิก · จีบค้างนิ่ง = คลิกขวา · จีบค้างแล้วหันหน้า = ลากวาง</td></tr>
+        <tr><td>😮</td><td>(เปิดในตั้งค่า) <b>อ้าปาก</b> = คลิก (อ้าค้างแล้วหันหน้า = ลาก) · <b>ยิ้ม</b> = คลิกขวา · <b>เลิกคิ้ว</b> = คำสั่งที่เลือก</td></tr>
+        <tr><td>✌</td><td><b>ชูสองนิ้ว</b> แล้วขยับขึ้น/ลง = เลื่อนหน้าจอ</td></tr>
+      </table>
+      <table class="help" data-for="palm">
         <tr><td>🖐</td><td><b>แบมือ/ชี้</b> เคลื่อนมือในกรอบสีฟ้า = เลื่อนเมาส์ (เคอร์เซอร์ตามกลางฝ่ามือ)</td></tr>
         <tr><td>👌</td><td><b>จีบโป้ง+ชี้</b> = คลิกซ้าย · จีบสองครั้งเร็วๆ = ดับเบิลคลิก · จีบค้างแล้วลาก = ลากวาง</td></tr>
         <tr><td>🤏</td><td><b>จีบโป้ง+นิ้วกลาง</b> = คลิกขวา</td></tr>
         <tr><td>✌</td><td><b>ชูสองนิ้ว</b> แล้วยกขึ้น/ลง (ซ้าย/ขวา) = เลื่อนหน้าจอ</td></tr>
         <tr><td>✊</td><td><b>กำมือ</b> = ล็อกเคอร์เซอร์ไว้ (ยกมือไปตั้งหลักใหม่ได้)</td></tr>
+      </table>
+      <table class="help">
         <tr><td>👋</td><td><b>อีกมือ แบแล้วปัด</b> ซ้าย/ขวา/ขึ้น/ลง = คำสั่งด้านล่าง</td></tr>
         <tr><td>👍</td><td><b>อีกมือ ยกนิ้วโป้งค้าง</b> · <b>✌ อีกมือชูสองนิ้วค้าง</b> = คำสั่งด้านล่าง</td></tr>
         <tr><td>🎚</td><td><b>อีกมือ จีบแล้วยกขึ้น/ลง</b> = หมุนปุ่ม (เสียง/ซูม/เลื่อน)</td></tr>
@@ -62,16 +85,26 @@
       <p class="note">กล้องประมวลผลในเครื่องนี้เท่านั้น ภาพไม่ถูกส่งออก · หน้าต่างของโปรแกรมที่รันแบบ Administrator, หน้าจอ UAC และหน้าล็อกจอจะไม่รับคำสั่งจากมือ (ข้อจำกัดความปลอดภัยของ Windows)</p>
 
       <h3>🖱 เคอร์เซอร์</h3>
+      <div class="row"><label>วิธีบังคับ</label><select data-k="pointer"><option value="index">☝ นิ้วชี้ (ทัชแพดกลางอากาศ)</option><option value="head">🙂 หันหน้า + จีบนิ้ว</option><option value="palm">🖐 ฝ่ามือในกรอบ (แบบเดิม)</option></select></div>
+      <div class="row" data-for="index"><label>ความไวนิ้วชี้</label><input type="range" data-k="indexSpeed" min="0.3" max="3" step="0.1"><span class="val"></span></div>
+      <div class="row" data-for="index"><label>วิธีคลิก</label><select data-k="indexClick"><option value="thumb">แตะนิ้วโป้ง (ท่าปืน)</option><option value="pinch">จีบโป้ง+ชี้</option></select></div>
+      <div class="row" data-for="index"><label>ความไวนิ้วโป้ง (สูง = แตะเบาก็คลิก)</label><input type="range" data-k="thumbOn" min="0.35" max="0.65" step="0.01"><span class="val"></span></div>
+      <div class="row" data-for="head"><label>ความไวการหันหน้า</label><input type="range" data-k="headSpeed" min="0.3" max="3" step="0.1"><span class="val"></span></div>
+      <div class="row" data-for="head"><label>😮 อ้าปาก = คลิก · 😁 ยิ้ม = คลิกขวา</label><input type="checkbox" data-k="faceClicks"></div>
+      <div class="row" data-for="head"><label>ต้องทำหน้าชัดแค่ไหน (สูง = ต้องชัด)</label><input type="range" data-k="faceSize" min="0.6" max="1.6" step="0.05"><span class="val"></span></div>
+      <div class="row" data-for="head"><label>🤨 เลิกคิ้ว</label><select data-act="browRaise"></select></div>
+      <div class="row" data-for="index head"><label>กดค้างนิ่ง = คลิกขวา</label><input type="checkbox" data-k="longPressRight"></div>
+      <div class="row" data-for="index head"><label>เวลากดค้าง (ms)</label><input type="range" data-k="longPressMs" min="400" max="1500" step="50"><span class="val"></span></div>
       <div class="row"><label>มือที่คุมเมาส์</label><select data-k="cursorHand"><option value="right">มือขวา</option><option value="left">มือซ้าย</option><option value="any">มือไหนก็ได้</option></select></div>
-      <div class="row"><label>โหมดชี้</label><select data-k="pointerMode"><option value="adaptive">Adaptive (แม่น+เร็ว)</option><option value="absolute">Absolute (ตรงตำแหน่ง)</option><option value="relative">Relative (แบบทัชแพด)</option></select></div>
+      <div class="row" data-for="palm"><label>โหมดชี้</label><select data-k="pointerMode"><option value="adaptive">Adaptive (แม่น+เร็ว)</option><option value="absolute">Absolute (ตรงตำแหน่ง)</option><option value="relative">Relative (แบบทัชแพด)</option></select></div>
       <div class="row"><label>กรองสั่น (ต่ำ = นิ่ง, สูง = ไว)</label><input type="range" data-k="minCutoff" min="0.2" max="3" step="0.1"><span class="val"></span></div>
       <div class="row"><label>ความไว (ลดหน่วงตอนขยับเร็ว)</label><input type="range" data-k="beta" min="0" max="40" step="1"><span class="val"></span></div>
-      <div class="row"><label>ขนาดกรอบควบคุม</label><input type="range" data-k="zoneSize" min="0.3" max="0.95" step="0.05"><span class="val"></span></div>
+      <div class="row" data-for="palm"><label>ขนาดกรอบควบคุม</label><input type="range" data-k="zoneSize" min="0.3" max="0.95" step="0.05"><span class="val"></span></div>
       <div class="row"><label>จอที่ควบคุม</label><select data-k="screen"><option value="all">ทุกจอ</option><option value="primary">จอหลักจอเดียว</option></select></div>
-      <div class="row"><label>📐 กำหนดกรอบเอง (ขยับมือไปทั่วๆ 4 วิ)</label><button id="btn-calib">เริ่ม</button></div>
+      <div class="row" data-for="palm"><label>📐 กำหนดกรอบเอง (ขยับมือไปทั่วๆ 4 วิ)</label><button id="btn-calib">เริ่ม</button></div>
 
       <h3>👆 คลิก</h3>
-      <div class="row"><label>ความไวการจีบ</label><input type="range" data-k="pinchOn" min="0.18" max="0.5" step="0.01"><span class="val"></span></div>
+      <div class="row" data-for="palm head"><label>ความไวการจีบ</label><input type="range" data-k="pinchOn" min="0.18" max="0.5" step="0.01"><span class="val"></span></div>
       <div class="row"><label>จีบนิ้วกลาง = คลิกขวา</label><input type="checkbox" data-k="rightClick"></div>
       <div class="row"><label>คลิกด้วยการค้างนิ่ง (Dwell)</label><input type="checkbox" data-k="dwellClick"></div>
       <div class="row"><label>เวลาค้างก่อนคลิก (ms)</label><input type="range" data-k="dwellMs" min="400" max="2000" step="100"><span class="val"></span></div>
@@ -112,6 +145,7 @@ const MP_VER = '0.10.14';
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
 const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const FACE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
 const ACTIONS = [
   ['none', '— ไม่ใช้ —'], ['back', '⬅ ย้อนกลับ (Back)'], ['forward', '➡ ไปข้างหน้า'], ['taskview', '🗂 Task View (Win+Tab)'],
@@ -130,7 +164,7 @@ const video = document.createElement('video');
 video.muted = true; video.playsInline = true;
 
 let settings = { ...PAGE_DEFAULTS };
-let engine = null, landmarker = null, stream = null;
+let engine = null, landmarker = null, faceLandmarker = null, faceLoading = null, stream = null, mpVision = null, mpFileset = null;
 let armed = false, agentOk = true, stopped = false;
 let fps = 0, lastFrameT = 0, lastVideoTime = -1;
 let lastOut = null, calib = null, qaHold = false;
@@ -138,7 +172,18 @@ let lastOut = null, calib = null, qaHold = false;
 function engineSettings() {
   const z = settings.zoneSize || 0.6, cx = 0.5, cy = 0.42;
   const zone = settings.zone || { x0: cx - z / 2, x1: cx + z / 2, y0: Math.max(0.02, cy - z * 0.43), y1: Math.min(0.98, cy + z * 0.43) };
-  return { ...settings, zone, pinchOff: (settings.pinchOn || 0.32) + 0.14 };
+  const camAspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 4 / 3;
+  const screenAspect = screen.width && screen.height ? screen.width / screen.height : 16 / 9;
+  const thumbOn = settings.thumbOn || HandEngine.DEFAULTS.thumbOn;
+  return { ...settings, zone, pinchOff: (settings.pinchOn || 0.32) + 0.14, thumbOff: thumbOn + 0.14, camAspect, screenAspect };
+}
+const pointerMode = () => settings.pointer || HandEngine.DEFAULTS.pointer;
+
+function applyModeUI() {
+  const m = pointerMode();
+  document.querySelectorAll('[data-for]').forEach((el) => el.classList.toggle('hide-mode', !el.dataset.for.split(' ').includes(m)));
+  $('#mode-select').value = m;
+  if (m === 'head') ensureFaceModel();
 }
 
 // ---------- agent link: ordered, move-coalescing sender ----------
@@ -205,6 +250,7 @@ function renderStatus() {
 // ---------- settings ----------
 let saveTimer = null;
 function saveSettings() {
+  applyModeUI();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => api('/api/hand/settings', settings).catch(() => {}), 400);
   if (engine) engine.setSettings(engineSettings());
@@ -212,7 +258,8 @@ function saveSettings() {
 function fillActionSelects() {
   document.querySelectorAll('select[data-act]').forEach((sel) => {
     if (sel.dataset.act === 'otherPinch') return;
-    sel.innerHTML = ACTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+    const list = sel.dataset.act === 'browRaise' ? [ACTIONS[0], ['arm', '🙌 เปิด/หยุดการควบคุม'], ...ACTIONS.slice(1)] : ACTIONS;
+    sel.innerHTML = list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   });
 }
 function bindSettingsUI() {
@@ -238,6 +285,7 @@ function bindSettingsUI() {
   });
 }
 
+$('#mode-select').onchange = (e) => { settings.pointer = e.target.value; bindSettingsUI(); saveSettings(); };
 $('#btn-panel').onclick = () => $('#panel').classList.toggle('show');
 $('#btn-close-panel').onclick = () => $('#panel').classList.remove('show');
 $('#btn-arm').onclick = () => setArmed(!armed);
@@ -267,12 +315,25 @@ async function startCamera() {
 }
 
 async function loadModel() {
-  const { FilesetResolver, HandLandmarker } = await import(MP_URL);
-  const fileset = await FilesetResolver.forVisionTasks(WASM);
+  mpVision = await import(MP_URL);
+  mpFileset = await mpVision.FilesetResolver.forVisionTasks(WASM);
   const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numHands: 2,
     minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 });
-  try { return await HandLandmarker.createFromOptions(fileset, opts('GPU')); }
-  catch (_) { return await HandLandmarker.createFromOptions(fileset, opts('CPU')); }
+  try { return await mpVision.HandLandmarker.createFromOptions(mpFileset, opts('GPU')); }
+  catch (_) { return await mpVision.HandLandmarker.createFromOptions(mpFileset, opts('CPU')); }
+}
+
+// Face model (~3.6 MB) only loads when the head pointer is chosen.
+function ensureFaceModel() {
+  if (faceLandmarker || faceLoading || !mpFileset) return faceLoading;
+  $('#hud-gesture').textContent = '⏳ กำลังโหลดโมเดลใบหน้า…';
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: FACE_MODEL, delegate }, runningMode: 'VIDEO', numFaces: 1,
+    outputFaceBlendshapes: true, minFaceDetectionConfidence: 0.5, minFacePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+  faceLoading = mpVision.FaceLandmarker.createFromOptions(mpFileset, opts('GPU'))
+    .catch(() => mpVision.FaceLandmarker.createFromOptions(mpFileset, opts('CPU')))
+    .then((f) => { faceLandmarker = f; $('#hud-gesture').textContent = '🙂 โมเดลใบหน้าพร้อม'; return f; })
+    .catch((err) => { faceLoading = null; $('#hud-gesture').textContent = '⚠ โหลดโมเดลใบหน้าไม่ได้: ' + ((err && err.message) || err); });
+  return faceLoading;
 }
 
 // setTimeout loop instead of requestAnimationFrame: rAF pauses when the window is covered or
@@ -284,13 +345,22 @@ function loop() {
     lastVideoTime = video.currentTime;
     const res = landmarker.detectForVideo(video, now);
     const hd = res.handedness || res.handednesses || [];
-    processHands((res.landmarks || []).map((lm, i) => ({ landmarks: lm, label: hd[i] && hd[i][0] ? hd[i][0].categoryName : '' })), now);
+    let face = null;
+    if (faceLandmarker && pointerMode() === 'head') {
+      const fr = faceLandmarker.detectForVideo(video, now);
+      if (fr.faceLandmarks && fr.faceLandmarks[0]) {
+        const blend = {};
+        for (const c of (fr.faceBlendshapes && fr.faceBlendshapes[0] ? fr.faceBlendshapes[0].categories : [])) blend[c.categoryName] = c.score;
+        face = { landmarks: fr.faceLandmarks[0], blend };
+      }
+    }
+    processHands((res.landmarks || []).map((lm, i) => ({ landmarks: lm, label: hd[i] && hd[i][0] ? hd[i][0].categoryName : '' })), now, face);
   }
   setTimeout(loop, 4);
 }
 
-function processHands(hands, now) {
-  const out = engine.update(hands, now, { armed });
+function processHands(hands, now, face) {
+  const out = engine.update(hands, now, { armed, face });
   lastOut = out;
   for (const l of out.local) if (l.t === 'toggleArm') setArmed(!armed);
   if (armed && out.events.length) {
@@ -306,7 +376,7 @@ function processHands(hands, now) {
 }
 
 // QA hook: feed landmark frames through the same path as the camera (headless boxes run ~1 FPS).
-window.__hand = { hold: (v) => { qaHold = !!v; }, feed: (hands, now) => processHands(hands, now ?? performance.now()), state: () => ({ armed, agentOk, stopped, queued: queue.length, ready: !!landmarker }) };
+window.__hand = { hold: (v) => { qaHold = !!v; }, feed: (hands, now, face) => processHands(hands, now ?? performance.now(), face), settings: () => engineSettings(), faceReady: () => !!faceLandmarker, state: () => ({ armed, agentOk, stopped, queued: queue.length, ready: !!landmarker }) };
 
 function runCalib(out, now) {
   const h = out.cursorHand;
@@ -334,7 +404,7 @@ function flash(color) {
 }
 
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const MODE_TH = { move: '🖐 เลื่อนเมาส์', click: '👌 คลิก', rightclick: '🤏 คลิกขวา', drag: '✊ ลาก', scroll: '✌ เลื่อนหน้า', clutch: '✊ ล็อกเคอร์เซอร์', enter: '… จับมือ', idle: 'ไม่เห็นมือ', paused: '❚❚ หยุดอยู่', 'arm-hold': '🙌 ค้างไว้…' };
+const MODE_TH = { press: '👇 กดอยู่… (ปล่อย = คลิก, ค้าง = คลิกขวา, ขยับ = ลาก)', lift: '☝ ยกนิ้ว (เคอร์เซอร์ค้าง)', move: '🖐 เลื่อนเมาส์', click: '👌 คลิก', rightclick: '🤏 คลิกขวา', drag: '✊ ลาก', scroll: '✌ เลื่อนหน้า', clutch: '✊ ล็อกเคอร์เซอร์', enter: '… จับมือ', idle: 'ไม่เห็นมือ', paused: '❚❚ หยุดอยู่', 'arm-hold': '🙌 ค้างไว้…' };
 function draw(out) {
   const W = video.videoWidth || 640, H = video.videoHeight || 480;
   if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
@@ -342,9 +412,14 @@ function draw(out) {
   if (settings.showVideo !== false) { ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, W, H); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, 0, W, H); }
   else { ctx.fillStyle = '#05070c'; ctx.fillRect(0, 0, W, H); }
   ctx.restore();
-  const z = engineSettings().zone;
-  ctx.strokeStyle = armed ? 'rgba(34,211,238,.8)' : 'rgba(251,191,36,.7)'; ctx.setLineDash([10, 8]); ctx.lineWidth = 3;
-  ctx.strokeRect(z.x0 * W, z.y0 * H, (z.x1 - z.x0) * W, (z.y1 - z.y0) * H); ctx.setLineDash([]);
+  const mode = pointerMode();
+  if (mode === 'palm') {
+    const z = engineSettings().zone;
+    ctx.strokeStyle = armed ? 'rgba(34,211,238,.8)' : 'rgba(251,191,36,.7)'; ctx.setLineDash([10, 8]); ctx.lineWidth = 3;
+    ctx.strokeRect(z.x0 * W, z.y0 * H, (z.x1 - z.x0) * W, (z.y1 - z.y0) * H); ctx.setLineDash([]);
+  } else {
+    ctx.strokeStyle = armed ? 'rgba(34,211,238,.7)' : 'rgba(251,191,36,.7)'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, W - 6, H - 6);
+  }
   if (calib) { ctx.fillStyle = 'rgba(232,121,249,.15)'; ctx.fillRect(0, 0, W, H); }
   const drawHand = (h, color) => {
     if (!h) return;
@@ -357,7 +432,33 @@ function draw(out) {
   };
   drawHand(out.otherHand, '#e879f9');
   drawHand(out.cursorHand, '#22d3ee');
-  if (out.cursorHand) {
+  if (out.cursorHand && mode === 'index') {
+    const tip = out.cursorHand.tip, r = 16;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = out.press ? '#34d399' : out.thumbReady ? '#22d3ee' : 'rgba(148,163,184,.8)';
+    ctx.beginPath(); ctx.arc(tip.x * W, tip.y * H, r, 0, Math.PI * 2); ctx.stroke();
+    if (out.press && !out.press.drag) {
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 6; ctx.beginPath();
+      ctx.arc(tip.x * W, tip.y * H, r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * out.press.progress); ctx.stroke();
+    }
+  }
+  if (out.face) {
+    const n = out.face.nose;
+    ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(n.x * W, n.y * H, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(251,191,36,.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(n.x * W, n.y * H, out.face.fw * W * 0.75, 0, Math.PI * 2); ctx.stroke();
+    if (settings.faceClicks) {
+      const bars = [['😮', out.face.mouth, 0.35], ['😁', out.face.smile, 0.55], ['🤨', out.face.brows, 0.5]];
+      ctx.font = '20px sans-serif';
+      bars.forEach(([ic, v, thr], i) => {
+        const y = 24 + i * 30, k = settings.faceSize || 1;
+        ctx.fillStyle = 'rgba(15,23,42,.8)'; ctx.fillRect(40, y - 14, 120, 16);
+        ctx.fillStyle = v > thr * k ? '#34d399' : '#64748b'; ctx.fillRect(40, y - 14, 120 * Math.min(1, v), 16);
+        ctx.fillStyle = '#fbbf24'; ctx.fillRect(40 + 120 * Math.min(1, thr * k), y - 17, 3, 22);
+        ctx.fillText(ic, 10, y);
+      });
+    }
+  }
+  if (out.cursorHand && mode !== 'index') {
     const p = out.cursorHand.pinch, on = (settings.pinchOn || 0.32);
     ctx.fillStyle = 'rgba(15,23,42,.8)'; ctx.fillRect(W - 30, 20, 14, H - 40);
     const fill = Math.max(0, Math.min(1, 1 - p / 1.2));
@@ -368,10 +469,15 @@ function draw(out) {
     ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 10; ctx.beginPath();
     ctx.arc(W / 2, H / 2, 60, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * out.armProgress); ctx.stroke();
   }
-  $('#hud-mode').textContent = calib ? '📐 ขยับมือไปทั่วกรอบที่สบาย…' : (MODE_TH[out.mode] || out.mode);
+  const moveLabel = mode === 'index' ? '☝ เลื่อนเมาส์' : mode === 'head' ? '🙂 เลื่อนเมาส์' : null;
+  $('#hud-mode').textContent = calib ? '📐 ขยับมือไปทั่วกรอบที่สบาย…' : (out.mode === 'move' && moveLabel) || MODE_TH[out.mode] || out.mode;
   $('#hud-fps').textContent = `${Math.round(fps)} FPS · ${out.hands} มือ`;
   if (out.gesture) $('#hud-gesture').textContent = '⚡ ' + out.gesture;
-  $('#status-line').textContent = out.cursorHand ? `เมาส์: มือ${out.cursorHand.side === 'left' ? 'ซ้าย' : 'ขวา'} · ${out.cursorHand.pose}` : 'ยกมือขึ้นในกรอบสีฟ้า';
+  $('#status-line').textContent = mode === 'head'
+    ? (out.face ? `หัวคุมเมาส์${out.cursorHand ? ' · มือ' + (out.cursorHand.side === 'left' ? 'ซ้าย' : 'ขวา') + 'พร้อมจีบ' : ''}` : (faceLandmarker ? 'หันหน้าเข้ากล้อง' : 'กำลังโหลดโมเดลใบหน้า…'))
+    : mode === 'index'
+      ? (out.cursorHand ? (out.cursorHand.pose === 'fist' ? '✊ ยกนิ้ว' : out.thumbReady ? '👉 พร้อมคลิก (แตะโป้ง)' : '☝ ชี้อยู่ · กางโป้งออกเพื่อพร้อมคลิก') : 'ชี้นิ้วชี้ให้กล้องเห็น (วางศอกได้)')
+      : (out.cursorHand ? `เมาส์: มือ${out.cursorHand.side === 'left' ? 'ซ้าย' : 'ขวา'} · ${out.cursorHand.pose}` : 'ยกมือขึ้นในกรอบสีฟ้า');
 }
 
 function shutdown(msg) {
@@ -387,11 +493,13 @@ async function main() {
   try { const r = await api('/api/hand/settings'); if (r && r.settings && typeof r.settings === 'object') settings = { ...PAGE_DEFAULTS, ...r.settings }; } catch (_) {}
   engine = HandEngine.createEngine(engineSettings());
   bindSettingsUI();
+  applyModeUI();
   try { const st = await api('/api/hand/status'); armed = !!st.armed; } catch (_) { agentOk = false; }
   renderStatus();
   try {
     $('#overlay-msg').textContent = 'กำลังเปิดกล้อง…';
     await startCamera();
+    engine.setSettings(engineSettings()); // camera aspect is known now
     $('#overlay-msg').textContent = 'กำลังโหลดโมเดลจับมือ (ครั้งแรกอาจนาน 5–20 วิ)…';
     landmarker = await loadModel();
   } catch (err) {
@@ -399,6 +507,7 @@ async function main() {
     return;
   }
   $('#overlay-msg').style.display = 'none';
+  applyModeUI();
   loop();
 }
 window.addEventListener('beforeunload', () => {

@@ -14,6 +14,17 @@
  *    when the hand moves slowly (precision) and catches up when it moves fast.
  *  - Midas touch: a fist is the clutch (cursor frozen), a new hand is ignored for a short grace
  *    period, command gestures come from the other hand, and arming is explicit.
+ *
+ * v1.6 low-fatigue pointers (arm can rest; "gorilla arm" comes from holding the whole arm up):
+ *  - 'index' (default): the index fingertip is a relative trackpad with a pointer-acceleration curve
+ *    in hand-size units, so small finger/wrist moves with the elbow on the desk cover the screen
+ *    (Gunslinger, Liu et al. CHI 2015: arms-down pointing; transfer functions, Casiez et al.).
+ *    Click = thumb tap onto the side of the index ("trigger") or pinch; tap = click, hold still = right
+ *    click, hold + move = drag (touchpad semantics, so the press never drags the cursor off target).
+ *  - 'head': the nose tip steers the cursor (Camera Mouse / Project Gameface), and a pinch from a
+ *    resting hand anywhere in view clicks — the webcam version of Gaze + Pinch (Pfeuffer et al.,
+ *    SUI 2017). Optional face gestures from MediaPipe blendshapes: open mouth = press (hold to drag),
+ *    smile = right click, raised brows = a chosen action.
  */
 (function (root, factory) {
   const api = factory();
@@ -23,6 +34,7 @@
   'use strict';
 
   const DEFAULTS = {
+    pointer: 'index',           // 'index' (fingertip trackpad) | 'palm' (v1.5 palm in a zone) | 'head'
     cursorHand: 'right',        // 'right' | 'left' | 'any'
     swapHandedness: false,      // flip if the camera driver already mirrors frames
     pointerMode: 'adaptive',    // 'absolute' | 'adaptive' | 'relative'
@@ -54,6 +66,24 @@
     swipeCooldownMs: 850,
     holdMs: 650,
     knobStep: 0.04,
+    indexClick: 'thumb',        // 'thumb' (tap thumb onto the index side) | 'pinch'
+    thumbOn: 0.52,              // thumb tip → index knuckle / hand size: below = pressed
+    thumbOff: 0.66,             // above = thumb out, ready to click
+    indexSpeed: 1.0,            // multiplies the trackpad curve below
+    tpSlow: 0.35,               // screen widths per hand-size of fingertip travel, slow moves
+    tpFast: 2.6,                // ... fast moves
+    tpV1: 0.5, tpV2: 3.5,       // hand-sizes per second where the curve starts / saturates
+    headSpeed: 1.0,
+    hdSlow: 0.9, hdFast: 5.5,   // screen widths per face-width of nose travel
+    hdV1: 0.04, hdV2: 0.5,      // face-widths per second
+    longPressMs: 650,           // hold still = right click (index/head pointers)
+    longPressRight: true,
+    dragHand: 0.15,             // fingertip travel (hand sizes) while pressed that starts a drag
+    dragFace: 0.05,             // nose travel (face widths) while pressed that starts a drag
+    screenAspect: 16 / 9,
+    camAspect: 4 / 3,
+    faceClicks: false,          // head pointer: open mouth = press, smile = right click
+    faceSize: 1.0,              // >1 needs a bigger expression
     armGesture: true,           // both open palms held 1.5 s toggles control on/off
     armHoldMs: 1500,
     actions: {
@@ -64,6 +94,7 @@
       thumbsUp: 'playpause',
       peace: 'osk',
       otherPinch: 'volume',     // 'volume' | 'zoom' | 'scroll' | 'none'
+      browRaise: 'none',        // any action name, or 'arm' to toggle control
     },
   };
 
@@ -121,6 +152,13 @@
     const restUp = fingers.middle + fingers.ring + fingers.pinky;
     const pinchIdx = idxReach && restUp >= 2 ? d2(pts[4], pts[8]) / scale : 9;
     const pinchMid = fingers.index && (fingers.ring || fingers.pinky) ? d2(pts[4], pts[12]) / scale : 9;
+    // Thumb "trigger": thumb tip → index knuckle distance in pixel-aspect units / hand size. On real
+    // MediaPipe output a thumb held out (finger gun) reads ~0.75–0.9, while pressed onto the index side
+    // or resting tucked reads ~0.35–0.5 — pressed and tucked look the same, so a press only counts
+    // after the thumb was out (see pressSignal).
+    const ar = cfg.camAspect || 4 / 3;
+    const dA = (a, b) => Math.hypot((a.x - b.x) * ar, a.y - b.y);
+    const thumbPress = dA(pts[4], pts[5]) / Math.max(dA(pts[0], pts[9]), dA(pts[5], pts[17]) * 1.3, 1e-4);
     let pose = 'other';
     if (nExt === 0 && thumbOut && pts[4].y < pts[5].y - 0.45 * scale) pose = 'thumbsUp';
     else if (nExt === 0) pose = 'fist';
@@ -130,7 +168,27 @@
     // MediaPipe Tasks labels the subject's real hand on un-mirrored frames (a mirrored input would swap it).
     let side = label === 'Right' ? 'right' : label === 'Left' ? 'left' : 'unknown';
     if (cfg.swapHandedness && side !== 'unknown') side = side === 'right' ? 'left' : 'right';
-    return { pts, scale, palm, fingers, nExt, thumbOut, pinchIdx, pinchMid, pose, side };
+    return { pts, scale, palm, tip: pts[8], fingers, nExt, thumbOut, thumbPress, pinchIdx, pinchMid, pose, side };
+  }
+
+  function faceFeatures(face) {
+    if (!face || !face.landmarks || face.landmarks.length < 455) return null;
+    const lm = face.landmarks;
+    const P = (i) => ({ x: 1 - lm[i].x, y: lm[i].y });
+    const fw = Math.max(1e-3, d2(P(234), P(454)));
+    const b = face.blend || {};
+    return {
+      nose: P(1), fw,
+      mouth: b.jawOpen || 0,
+      smile: ((b.mouthSmileLeft || 0) + (b.mouthSmileRight || 0)) / 2,
+      brows: Math.max(b.browInnerUp || 0, ((b.browOuterUpLeft || 0) + (b.browOuterUpRight || 0)) / 2),
+    };
+  }
+
+  // Pointer acceleration: smoothstep between a slow (precise) gain and a fast (travel) gain.
+  function accel(v, slow, fast, v1, v2) {
+    const k = Math.min(1, Math.max(0, (v - v1) / Math.max(1e-6, v2 - v1)));
+    return slow + (fast - slow) * k * k * (3 - 2 * k);
   }
 
   function createEngine(userSettings) {
@@ -147,11 +205,18 @@
       other: { seen: 0, present: false, hist: [], cooldownUntil: 0, holdPose: null, holdSince: 0, holdFired: false, pinch: false, knobY: null },
       arm: { since: 0, fired: false, prev: null },
       gesture: '',
+      // relative pointers (index / head)
+      p: { present: false, seen: 0, prevIn: null, scale: 0, virt: { x: 0.5, y: 0.5 }, press: null, thumbArmed: false, pinch: false, mid: false },
+      face: { mouth: false, smile: false, brows: false, n: { mouth: 0, smile: 0, brows: 0 }, last: null },
     };
+    const hfx = new OneEuro({ minCutoff: 0.8, beta: 6, dCutoff: 1 }), hfy = new OneEuro({ minCutoff: 0.8, beta: 6, dCutoff: 1 });
 
     function setSettings(s) {
+      const before = cfg.pointer;
       cfg = merge(DEFAULTS, s || {});
       fx.p = fy.p = cfg;
+      // a new pointer source must not inherit the old one's reference point (cursor would jump)
+      if (cfg.pointer !== before) { st.p.present = false; st.p.press = null; st.p.prevIn = null; st.cursorPresent = false; }
     }
 
     function syncCursor(x, y) { if (Number.isFinite(x) && Number.isFinite(y)) st.hint = { x, y }; }
@@ -230,6 +295,34 @@
       st.lastTarget = target;
     }
 
+    function doScroll(h, t, ev) {
+      st.mode = 'scroll';
+      const sp = { x: sfx.filter(h.palm.x, t), y: sfy.filter(h.palm.y, t) };
+      if (st.scrollPrev) {
+        const dy = (sp.y - st.scrollPrev.y) / h.scale, dx = (sp.x - st.scrollPrev.x) / h.scale;
+        const sign = cfg.invertScroll ? -1 : 1;
+        if (Math.abs(dy) > 0.004) st.scrollAcc.y += -dy * 900 * cfg.scrollSpeed * sign;
+        if (Math.abs(dx) > 0.004) st.scrollAcc.x += dx * 900 * cfg.scrollSpeed * sign;
+        const out = { t: 'wheel', dy: 0, dx: 0 };
+        if (Math.abs(st.scrollAcc.y) >= 30) { out.dy = Math.round(st.scrollAcc.y); st.scrollAcc.y = 0; }
+        if (Math.abs(st.scrollAcc.x) >= 30 && Math.abs(out.dy) < 60) { out.dx = Math.round(st.scrollAcc.x); st.scrollAcc.x = 0; }
+        if (out.dy || out.dx) ev.push(out);
+      }
+      st.scrollPrev = sp;
+    }
+
+    function doDwell(t, ev) {
+      if (!cfg.dwellClick) return;
+      const dw = st.dwell, c = st.cursor;
+      if (!dw.anchor || Math.hypot(c.x - dw.anchor.x, c.y - dw.anchor.y) > cfg.dwellRadius * (dw.armed ? 1 : 2.5)) {
+        dw.anchor = { x: c.x, y: c.y }; dw.since = t; dw.armed = true;
+      } else if (dw.armed && t - dw.since >= cfg.dwellMs) {
+        ev.push({ t: 'down', b: 'left' }, { t: 'up', b: 'left' });
+        dw.armed = false;
+        st.gesture = 'dwell click';
+      }
+    }
+
     function updateCursorHand(h, t, dtMs, ev) {
       if (!h) {
         if (st.cursorPresent) { release(ev); st.cursorPresent = false; st.mode = 'idle'; }
@@ -277,39 +370,192 @@
 
       if (h.pose === 'fist') { st.mode = 'clutch'; st.lastTarget = target; st.scrollPrev = null; return; }
 
-      if (cfg.scrollEnabled && h.pose === 'two') {
-        st.mode = 'scroll';
-        const sp = { x: sfx.filter(h.palm.x, t), y: sfy.filter(h.palm.y, t) };
-        if (st.scrollPrev) {
-          const dy = (sp.y - st.scrollPrev.y) / h.scale, dx = (sp.x - st.scrollPrev.x) / h.scale;
-          const sign = cfg.invertScroll ? -1 : 1;
-          if (Math.abs(dy) > 0.004) st.scrollAcc.y += -dy * 900 * cfg.scrollSpeed * sign;
-          if (Math.abs(dx) > 0.004) st.scrollAcc.x += dx * 900 * cfg.scrollSpeed * sign;
-          const out = { t: 'wheel', dy: 0, dx: 0 };
-          if (Math.abs(st.scrollAcc.y) >= 30) { out.dy = Math.round(st.scrollAcc.y); st.scrollAcc.y = 0; }
-          if (Math.abs(st.scrollAcc.x) >= 30 && Math.abs(out.dy) < 60) { out.dx = Math.round(st.scrollAcc.x); st.scrollAcc.x = 0; }
-          if (out.dy || out.dx) ev.push(out);
-        }
-        st.scrollPrev = sp;
-        st.lastTarget = target;
-        return;
-      }
+      if (cfg.scrollEnabled && h.pose === 'two') { doScroll(h, t, ev); st.lastTarget = target; return; }
       st.scrollPrev = null; st.scrollAcc = { x: 0, y: 0 };
 
       st.mode = 'move';
       steer(target, h, dtMs, t >= st.freezeUntil);
       pushMove(ev, t);
 
-      if (cfg.dwellClick) {
-        const dw = st.dwell, c = st.cursor;
-        if (!dw.anchor || Math.hypot(c.x - dw.anchor.x, c.y - dw.anchor.y) > cfg.dwellRadius * (dw.armed ? 1 : 2.5)) {
-          dw.anchor = { x: c.x, y: c.y }; dw.since = t; dw.armed = true;
-        } else if (dw.armed && t - dw.since >= cfg.dwellMs) {
-          ev.push({ t: 'down', b: 'left' }, { t: 'up', b: 'left' });
-          dw.armed = false;
-          st.gesture = 'dwell click';
+      doDwell(t, ev);
+    }
+
+    // ---- relative pointers: 'index' (fingertip trackpad) and 'head' (nose) ----
+    function pressSignal(h, fromFace) {
+      const p = st.p;
+      let down = false;
+      if (h && cfg.pointer === 'index' && cfg.indexClick === 'thumb') {
+        // A thumb that is already tucked when the finger appears (natural pointing) must lift once
+        // before it can click, so resting the thumb never holds the button.
+        if (!h.fingers.index) { p.thumbArmed = false; p.pinch = false; }
+        else if (p.pinch) p.pinch = h.thumbPress < cfg.thumbOff;
+        else {
+          if (h.thumbPress > cfg.thumbOff) p.thumbArmed = true;
+          p.pinch = p.thumbArmed && h.thumbPress < cfg.thumbOn;
         }
+        down = p.pinch;
+      } else if (h) {
+        p.pinch = p.pinch ? h.pinchIdx < cfg.pinchOff : h.pinchIdx < cfg.pinchOn;
+        down = p.pinch;
+      } else p.pinch = false;
+      return down || !!fromFace;
+    }
+
+    function clickAt(pos, b, ev, t) {
+      st.cursor = { x: pos.x, y: pos.y }; st.lastSent = null; pushMove(ev, t);
+      ev.push({ t: 'down', b }, { t: 'up', b });
+    }
+
+    // Touchpad semantics: nothing is sent on press. Release = click at the pre-press position,
+    // pointer travel while pressed = drag, holding still = right click.
+    // inp: current pointer input; drag starts once it travels dragUnits hand/face sizes from the press.
+    function runPress(pressing, t, ev, inp, dragUnits) {
+      const p = st.p;
+      if (pressing && !p.press) {
+        const at = cursorAt(t - cfg.clickLookbackMs);
+        p.press = { t, pos: { x: at.x, y: at.y }, in0: inp, unit: p.scale, drag: false, long: false };
+        p.virt = { x: at.x, y: at.y };
+        st.cursor = { x: at.x, y: at.y };
+        st.mode = 'press';
+        return true;
       }
+      if (!p.press) return false;
+      const pr = p.press;
+      if (!pressing) {
+        if (pr.drag) { release(ev); st.gesture = 'drag'; }
+        else if (!pr.long) {
+          clickAt(pr.pos, 'left', ev, t);
+          st.gesture = st.lastClickT && t - st.lastClickT < 500 ? 'double click' : 'click';
+          st.lastClickT = t;
+        }
+        p.virt = { ...st.cursor };
+        p.press = null;
+        st.freezeUntil = t + cfg.releaseFreezeMs;
+        st.mode = 'move';
+        return true;
+      }
+      if (pr.drag) { st.cursor = { ...p.virt }; pushMove(ev, t); st.mode = 'drag'; return true; }
+      if (pr.long) { st.mode = 'rightclick'; return true; }
+      const moved = Math.hypot(inp.x - pr.in0.x, inp.y - pr.in0.y) / pr.unit;
+      if (moved > dragUnits) {
+        pr.drag = true;
+        st.cursor = { ...pr.pos }; st.lastSent = null; pushMove(ev, t);
+        ev.push({ t: 'down', b: 'left' }); st.pressed = 'left'; st.dragging = true;
+        st.cursor = { ...p.virt }; pushMove(ev, t);
+        st.mode = 'drag';
+      } else if (cfg.longPressRight && t - pr.t >= cfg.longPressMs) {
+        pr.long = true;
+        clickAt(pr.pos, 'right', ev, t);
+        st.gesture = 'long press → right click';
+        st.mode = 'rightclick';
+      } else st.mode = 'press';
+      return true;
+    }
+
+    function enterPointer(t) {
+      const p = st.p;
+      p.present = true; p.seen = t; p.prevIn = null; p.scale = 0; p.thumbArmed = false; p.pinch = false; p.mid = false;
+      fx.reset(); fy.reset(); hfx.reset(); hfy.reset(); sfx.reset(); sfy.reset(); st.scrollPrev = null;
+      if (st.hint) st.cursor = { ...st.hint };
+      p.virt = { ...st.cursor };
+    }
+
+    function leavePointer(ev) {
+      const p = st.p;
+      if (p.press && p.press.drag) release(ev);
+      p.press = null; p.present = false; p.prevIn = null; p.pinch = false;
+      st.mode = 'idle';
+    }
+
+    // moves the virtual pointer by an input delta measured in hand/face sizes
+    function nudge(dx, dy, dtMs, slow, fast, v1, v2, speedMul) {
+      const v = Math.hypot(dx, dy) / Math.max(0.001, dtMs / 1000);
+      const g = accel(v, slow, fast, v1, v2) * speedMul;
+      const p = st.p;
+      p.virt.x = Math.min(1, Math.max(0, p.virt.x + dx * g));
+      p.virt.y = Math.min(1, Math.max(0, p.virt.y + dy * g * cfg.screenAspect));
+    }
+
+    function updateIndexPointer(h, t, dtMs, ev) {
+      const p = st.p;
+      if (!h) { if (p.present) leavePointer(ev); return; }
+      if (!p.present) enterPointer(t);
+      p.scale = p.scale ? p.scale * 0.85 + h.scale * 0.15 : h.scale;
+      // Thumb style steers with the fingertip. Pinching bends the index, so pinch style steers with
+      // the index knuckle, which stays put while the fingers close.
+      const pinchStyle = cfg.indexClick === 'pinch';
+      const src = pinchStyle ? h.pts[5] : h.tip;
+      const inp = { x: fx.filter(src.x * cfg.camAspect, t), y: fy.filter(src.y, t) };
+      if (t - p.seen < cfg.enterGraceMs) { p.prevIn = inp; st.mode = 'enter'; return; }
+
+      const pointing = pinchStyle ? h.pose !== 'fist' && h.nExt > 0 || p.pinch : h.fingers.index;
+      if (pointing && p.prevIn && t >= st.freezeUntil) nudge((inp.x - p.prevIn.x) / p.scale, (inp.y - p.prevIn.y) / p.scale, dtMs, cfg.tpSlow, cfg.tpFast, cfg.tpV1, cfg.tpV2, cfg.indexSpeed);
+      p.prevIn = pointing ? inp : null;
+
+      // right click by thumb+middle pinch (pinch click style only; a pointing hand has the middle curled)
+      const wasMid = p.mid;
+      p.mid = cfg.rightClick && cfg.indexClick === 'pinch' && (wasMid ? h.pinchMid < cfg.pinchOff : h.pinchMid < cfg.pinchOn && h.pinchIdx > cfg.pinchOff);
+      if (p.mid && !wasMid && !p.press) { clickAt(cursorAt(t - cfg.clickLookbackMs), 'right', ev, t); st.gesture = 'right click'; st.mode = 'rightclick'; return; }
+
+      // curling the finger (e.g. closing a fist) cancels a pending tap instead of clicking
+      if (!pointing && p.press) { if (p.press.drag) release(ev); p.press = null; }
+      if (pointing && runPress(pressSignal(h), t, ev, inp, cfg.dragHand)) return;
+      if (!pointing) {
+        pressSignal(h);
+        if (st.mode === 'move') { const back = cursorAt(t - 120); st.cursor = { x: back.x, y: back.y }; p.virt = { ...st.cursor }; st.lastSent = null; pushMove(ev, t); }
+        if (cfg.scrollEnabled && h.pose === 'two') { doScroll(h, t, ev); return; }
+        st.mode = h.pose === 'fist' ? 'clutch' : 'lift'; st.scrollPrev = null; return;
+      }
+      if (cfg.scrollEnabled && h.pose === 'two') { doScroll(h, t, ev); p.virt = { ...st.cursor }; return; }
+      st.scrollPrev = null; st.scrollAcc = { x: 0, y: 0 };
+      st.mode = 'move';
+      st.cursor = { ...p.virt };
+      pushMove(ev, t);
+      doDwell(t, ev);
+    }
+
+    function faceGestures(f, ev, local, armed) {
+      const fs = st.face, k = cfg.faceSize || 1;
+      const thr = { mouth: 0.35 * k, smile: 0.55 * k, brows: 0.5 * k };
+      const rose = {};
+      for (const name of ['mouth', 'smile', 'brows']) {
+        const v = f ? f[name] : 0;
+        const on = fs[name] ? v > thr[name] * 0.6 : v > thr[name];
+        fs.n[name] = on === fs[name] ? 0 : fs.n[name] + 1;
+        if (fs.n[name] >= 2) { fs[name] = on; fs.n[name] = 0; if (on) rose[name] = true; }
+      }
+      const br = cfg.actions && cfg.actions.browRaise;
+      if (rose.brows && br && br !== 'none') {
+        if (br === 'arm') local.push({ t: 'toggleArm' });
+        else if (armed) ev.push({ t: 'action', name: br });
+        st.gesture = 'brows';
+      }
+      return rose;
+    }
+
+    function updateHeadPointer(f, h, t, dtMs, ev, rose) {
+      const p = st.p;
+      if (!f) { if (p.present) leavePointer(ev); return; }
+      if (!p.present) enterPointer(t);
+      p.scale = p.scale ? p.scale * 0.9 + f.fw * 0.1 : f.fw;
+      const inp = { x: hfx.filter(f.nose.x * cfg.camAspect, t), y: hfy.filter(f.nose.y, t) };
+      if (t - p.seen < cfg.enterGraceMs) { p.prevIn = inp; st.mode = 'enter'; return; }
+      if (p.prevIn && t >= st.freezeUntil) nudge((inp.x - p.prevIn.x) / p.scale, (inp.y - p.prevIn.y) / p.scale, dtMs, cfg.hdSlow, cfg.hdFast, cfg.hdV1, cfg.hdV2, cfg.headSpeed);
+      p.prevIn = inp;
+
+      const faceOn = cfg.faceClicks;
+      if (faceOn && rose.smile && !p.press) { clickAt(cursorAt(t - cfg.clickLookbackMs), 'right', ev, t); st.gesture = 'smile → right click'; return; }
+      const wasMid = p.mid;
+      p.mid = !!h && cfg.rightClick && (wasMid ? h.pinchMid < cfg.pinchOff : h.pinchMid < cfg.pinchOn && h.pinchIdx > cfg.pinchOff);
+      if (p.mid && !wasMid && !p.press) { clickAt(cursorAt(t - cfg.clickLookbackMs), 'right', ev, t); st.gesture = 'right click'; return; }
+
+      if (runPress(pressSignal(h, faceOn && st.face.mouth), t, ev, inp, cfg.dragFace)) return;
+      if (h && cfg.scrollEnabled && h.pose === 'two') { doScroll(h, t, ev); return; }
+      st.scrollPrev = null; st.scrollAcc = { x: 0, y: 0 };
+      st.mode = 'move';
+      st.cursor = { ...p.virt };
+      pushMove(ev, t);
+      doDwell(t, ev);
     }
 
     function updateOtherHand(h, t, ev) {
@@ -371,10 +617,13 @@
     let tPrev = null;
     function update(hands, tMs, opts) {
       const armed = !opts || opts.armed !== false;
+      const face = cfg.pointer === 'head' ? faceFeatures(opts && opts.face) : null;
       const dtMs = tPrev === null ? 33 : Math.max(1, tMs - tPrev);
       tPrev = tMs;
       const ev = [], local = [];
-      const { cur, other, feats } = pickHands(hands || []);
+      let { cur, other, feats } = pickHands(hands || []);
+      // head pointer: a single resting hand of either side is the clicking hand
+      if (cfg.pointer === 'head' && !cur && other && feats.length === 1) { cur = other; other = null; }
 
       // explicit arm/disarm: both hands open and held still (a swipe moves, so it never counts)
       const palms = feats.map((f) => f.palm);
@@ -388,11 +637,15 @@
       else if (!still) st.arm.since = 0;
       const armHolding = st.arm.since > 0 && tMs - st.arm.since > 300;
 
+      const rose = face || cfg.pointer === 'head' ? faceGestures(face, ev, local, armed) : {};
       if (!armed) {
         release(ev);
+        if (st.p.present) { st.p.press = null; st.p.present = false; }
         st.cursorPresent = false; st.other.present = false; st.mode = 'paused';
       } else {
-        updateCursorHand(cur, tMs, dtMs, ev);
+        if (cfg.pointer === 'index') updateIndexPointer(cur, tMs, dtMs, ev);
+        else if (cfg.pointer === 'head') updateHeadPointer(face, cur, tMs, dtMs, ev, rose);
+        else updateCursorHand(cur, tMs, dtMs, ev);
         updateOtherHand(other, tMs, ev);
       }
       if (armHolding) st.mode = 'arm-hold';
@@ -403,7 +656,11 @@
         mode: st.mode,
         gesture: st.gesture,
         armProgress: armHolding && !st.arm.fired ? Math.min(1, (tMs - st.arm.since) / cfg.armHoldMs) : 0,
-        cursorHand: cur ? { pose: cur.pose, side: cur.side, pinch: +cur.pinchIdx.toFixed(3), palm: cur.palm, pts: cur.pts } : null,
+        cursorHand: cur ? { pose: cur.pose, side: cur.side, pinch: +cur.pinchIdx.toFixed(3), thumb: +cur.thumbPress.toFixed(3), palm: cur.palm, tip: cur.tip, pts: cur.pts } : null,
+        pointer: cfg.pointer,
+        press: st.p.press ? { progress: st.p.press.drag || st.p.press.long ? 1 : Math.min(1, (tMs - st.p.press.t) / cfg.longPressMs), drag: st.p.press.drag } : null,
+        thumbReady: st.p.thumbArmed,
+        face: face ? { nose: face.nose, fw: face.fw, mouth: +face.mouth.toFixed(2), smile: +face.smile.toFixed(2), brows: +face.brows.toFixed(2) } : null,
         otherHand: other ? { pose: other.pose, side: other.side, palm: other.palm, pts: other.pts } : null,
         hands: feats.length,
       };
@@ -412,6 +669,7 @@
     function reset() {
       const ev = [];
       release(ev);
+      st.p.press = null; st.p.present = false;
       st.cursorPresent = false; st.other.present = false;
       return ev;
     }
@@ -419,5 +677,5 @@
     return { update, setSettings, syncCursor, reset, get settings() { return cfg; } };
   }
 
-  return { createEngine, DEFAULTS, features, OneEuro, merge };
+  return { createEngine, DEFAULTS, features, faceFeatures, accel, OneEuro, merge };
 });

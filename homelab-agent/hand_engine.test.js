@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { createEngine } = require('./hand_engine.js');
 
 // Synthetic hand in the user's (mirrored) view, units of hand size; y grows downward.
+// The synthetic frame is square (camAspect 1); real webcam frames use the default 4:3.
 const BASE = [
   [0, 0], [-0.35, -0.2], [-0.55, -0.4], [-0.7, -0.6], [-0.85, -0.8],
   [-0.3, -0.95], [-0.33, -1.35], [-0.35, -1.6], [-0.37, -1.85],
@@ -29,6 +30,12 @@ function pose(name) {
     p[4] = [-0.5, -1.2]; p[3] = [-0.6, -0.9]; p[6] = [-0.38, -1.3]; p[7] = [-0.42, -1.3]; p[8] = [-0.46, -1.24];
   } else if (name === 'midpinch') {
     p[4] = [-0.15, -1.3]; p[3] = [-0.5, -0.9]; p[12] = [-0.11, -1.33]; p[11] = [-0.05, -1.4];
+  } else if (name === 'gun' || name === 'gunPress' || name === 'point') {
+    // index straight up, middle/ring/little curled; thumb out sideways, pressed on the index, or tucked
+    curl(p, 9, 10, 11, 12); curl(p, 13, 14, 15, 16); curl(p, 17, 18, 19, 20);
+    if (name === 'gun') { p[3] = [-0.75, -0.8]; p[4] = [-1.0, -0.75]; }
+    if (name === 'gunPress') { p[3] = [-0.55, -0.9]; p[4] = [-0.4, -1.15]; }
+    else if (name === 'point') { p[3] = [-0.3, -0.55]; p[4] = [-0.02, -0.62]; }
   } else if (name === 'two') {
     curl(p, 13, 14, 15, 16); curl(p, 17, 18, 19, 20); p[3] = [-0.3, -0.6]; p[4] = [-0.1, -0.7];
   }
@@ -51,7 +58,7 @@ function run(engine, frames, t0 = 0, dt = 33) {
 const steady = (n, mk) => Array.from({ length: n }, (_, i) => mk(i));
 
 test('open hand moves the cursor across the zone (absolute)', () => {
-  const e = createEngine({ pointerMode: 'absolute' });
+  const e = createEngine({ pointer: 'palm', pointerMode: 'absolute' });
   const { events } = run(e, steady(40, (i) => [hand('open', 0.3 + i * 0.01, 0.6)]));
   const moves = events.filter((v) => v.t === 'move');
   assert.ok(moves.length > 20);
@@ -60,7 +67,7 @@ test('open hand moves the cursor across the zone (absolute)', () => {
 });
 
 test('pinch = click at the pre-pinch position, no drag', () => {
-  const e = createEngine({ pointerMode: 'absolute' });
+  const e = createEngine({ pointer: 'palm', pointerMode: 'absolute' });
   const frames = [...steady(15, () => [hand('open', 0.5, 0.6)]), ...steady(4, () => [hand('pinch', 0.5, 0.6)]), ...steady(6, () => [hand('open', 0.5, 0.6)])];
   const { events } = run(e, frames);
   const btn = events.filter((v) => v.t === 'down' || v.t === 'up');
@@ -71,7 +78,7 @@ test('pinch = click at the pre-pinch position, no drag', () => {
 });
 
 test('pinch held while moving = drag', () => {
-  const e = createEngine({ pointerMode: 'absolute' });
+  const e = createEngine({ pointer: 'palm', pointerMode: 'absolute' });
   const frames = [...steady(15, () => [hand('open', 0.4, 0.6)]), ...steady(20, (i) => [hand('pinch', 0.4 + i * 0.01, 0.6)]), [hand('open', 0.6, 0.6)]];
   const { events } = run(e, frames);
   const iDown = events.findIndex((v) => v.t === 'down');
@@ -81,21 +88,21 @@ test('pinch held while moving = drag', () => {
 });
 
 test('thumb+middle pinch = right click', () => {
-  const e = createEngine({});
+  const e = createEngine({ pointer: 'palm' });
   const frames = [...steady(12, () => [hand('open', 0.5, 0.6)]), ...steady(4, () => [hand('midpinch', 0.5, 0.6)]), ...steady(3, () => [hand('open', 0.5, 0.6)])];
   const btn = run(e, frames).events.filter((v) => v.t === 'down' || v.t === 'up');
   assert.deepEqual(btn.map((v) => v.t + ':' + v.b), ['down:right', 'up:right']);
 });
 
 test('fist is a clutch: no clicks, no moves', () => {
-  const e = createEngine({ pointerMode: 'absolute' });
+  const e = createEngine({ pointer: 'palm', pointerMode: 'absolute' });
   run(e, steady(12, () => [hand('open', 0.5, 0.6)]));
   const { events } = run(e, steady(20, (i) => [hand('fist', 0.5 + i * 0.01, 0.6)]), 1000);
   assert.equal(events.length, 0);
 });
 
 test('two fingers moving up scrolls up (positive wheel)', () => {
-  const e = createEngine({});
+  const e = createEngine({ pointer: 'palm' });
   run(e, steady(12, () => [hand('two', 0.5, 0.7)]));
   const { events } = run(e, steady(20, (i) => [hand('two', 0.5, 0.7 - i * 0.008)]), 1000);
   const wheel = events.filter((v) => v.t === 'wheel');
@@ -105,7 +112,7 @@ test('two fingers moving up scrolls up (positive wheel)', () => {
 });
 
 test('other hand: swipe left = back, thumbs-up hold = playpause once', () => {
-  const e = createEngine({});
+  const e = createEngine({ pointer: 'palm' });
   const R = () => hand('open', 0.65, 0.6, 'right');
   run(e, steady(12, () => [R(), hand('open', 0.35, 0.6, 'left')]));
   let r = run(e, steady(8, (i) => [R(), hand('open', 0.4 - i * 0.05, 0.6, 'left')]), 1000);
@@ -115,7 +122,7 @@ test('other hand: swipe left = back, thumbs-up hold = playpause once', () => {
 });
 
 test('other hand pinch knob raises volume', () => {
-  const e = createEngine({});
+  const e = createEngine({ pointer: 'palm' });
   const R = () => hand('open', 0.65, 0.6, 'right');
   run(e, steady(12, () => [R(), hand('open', 0.3, 0.6, 'left')]));
   const r = run(e, steady(15, (i) => [R(), hand('pinch', 0.3, 0.6 - i * 0.01, 'left')]), 1000);
@@ -124,28 +131,28 @@ test('other hand pinch knob raises volume', () => {
 });
 
 test('both open palms held = toggleArm, and no cursor events meanwhile', () => {
-  const e = createEngine({});
+  const e = createEngine({ pointer: 'palm' });
   const r = run(e, steady(60, () => [hand('open', 0.65, 0.6, 'right'), hand('open', 0.35, 0.6, 'left')]));
   assert.equal(r.outs.flatMap((o) => o.local).filter((l) => l.t === 'toggleArm').length, 1);
   assert.equal(r.events.filter((v) => v.t !== 'move').length, 0, 'no clicks or actions');
 });
 
 test('disarming releases a held button', () => {
-  const e = createEngine({});
+  const e = createEngine({ pointer: 'palm' });
   run(e, [...steady(12, () => [hand('open', 0.5, 0.6)]), ...steady(3, () => [hand('pinch', 0.5, 0.6)])]);
   const out = e.update([hand('pinch', 0.5, 0.6)], 2000, { armed: false });
   assert.deepEqual(out.events, [{ t: 'up', b: 'left' }]);
 });
 
 test('hand leaving the frame mid-drag releases the button', () => {
-  const e = createEngine({});
+  const e = createEngine({ pointer: 'palm' });
   run(e, [...steady(12, () => [hand('open', 0.5, 0.6)]), ...steady(3, () => [hand('pinch', 0.5, 0.6)])]);
   const out = e.update([], 2000, { armed: true });
   assert.deepEqual(out.events, [{ t: 'up', b: 'left' }]);
 });
 
 test('relative mode starts from the real cursor position', () => {
-  const e = createEngine({ pointerMode: 'relative' });
+  const e = createEngine({ pointer: 'palm', pointerMode: 'relative' });
   e.syncCursor(0.9, 0.1);
   const { events } = run(e, steady(15, () => [hand('open', 0.5, 0.6)]));
   const m = events.filter((v) => v.t === 'move').pop();
@@ -153,7 +160,133 @@ test('relative mode starts from the real cursor position', () => {
 });
 
 test('closing a fist sweeps the thumb over the fingertips without clicking', () => {
-  const e = createEngine({});
+  const e = createEngine({ pointer: 'palm' });
   const { events } = run(e, [...steady(12, () => [hand('open', 0.5, 0.6)]), ...steady(6, () => [hand('fistSweep', 0.5, 0.6)]), ...steady(6, () => [hand('fist', 0.5, 0.6)])]);
   assert.equal(events.filter((v) => v.t === 'down').length, 0, JSON.stringify(events.filter((v) => v.t !== 'move')));
+});
+
+// ---------- v1.6 index trackpad ----------
+const IDX = (o = {}) => createEngine({ pointer: 'index', camAspect: 1, ...o });
+const btns = (events) => events.filter((v) => v.t === 'down' || v.t === 'up').map((v) => v.t + ':' + v.b);
+
+test('index: fingertip moves the cursor relatively; fast moves travel further than slow ones', () => {
+  const travel = (dt) => {
+    const e = IDX();
+    e.syncCursor(0.5, 0.5);
+    const frames = [...steady(12, () => [hand('gun', 0.5, 0.6)]), ...steady(10, (i) => [hand('gun', 0.5 + (i + 1) * 0.006, 0.6)])];
+    const { events } = run(e, frames, 0, dt);
+    const m = events.filter((v) => v.t === 'move');
+    return m[m.length - 1].x - 0.5;
+  };
+  const slow = travel(100), fast = travel(16);
+  assert.ok(slow > 0.02, 'slow move still moves: ' + slow);
+  assert.ok(fast > slow * 1.8, `acceleration: fast ${fast} vs slow ${slow}`);
+});
+
+test('index: small hand motion covers the screen (no arm sweep needed)', () => {
+  const e = IDX();
+  e.syncCursor(0.1, 0.5);
+  const { events } = run(e, [...steady(12, () => [hand('gun', 0.5, 0.6)]), ...steady(8, (i) => [hand('gun', 0.5 + (i + 1) * 0.012, 0.6)])], 0, 33);
+  const m = events.filter((v) => v.t === 'move').pop();
+  assert.ok(m.x > 0.6, 'a ~0.1 frame-width flick crosses half the screen: ' + m.x);
+});
+
+test('index: thumb tap = one left click at the pre-press spot, nothing sent while pressed', () => {
+  const e = IDX();
+  const frames = [...steady(15, () => [hand('gun', 0.5, 0.6)]), ...steady(4, () => [hand('gunPress', 0.5, 0.6)]), ...steady(6, () => [hand('gun', 0.5, 0.6)])];
+  const { events } = run(e, frames);
+  assert.deepEqual(btns(events), ['down:left', 'up:left']);
+});
+
+test('index: pointing with the thumb already tucked never clicks until the thumb lifts once', () => {
+  const e = IDX();
+  let r = run(e, steady(40, () => [hand('point', 0.5, 0.6)]));
+  assert.deepEqual(btns(r.events), []);
+  r = run(e, [...steady(5, () => [hand('gun', 0.5, 0.6)]), ...steady(4, () => [hand('gunPress', 0.5, 0.6)]), ...steady(4, () => [hand('gun', 0.5, 0.6)])], 2000);
+  assert.deepEqual(btns(r.events), ['down:left', 'up:left']);
+});
+
+test('index: hold the thumb still = right click once, no left click on release', () => {
+  const e = IDX();
+  const frames = [...steady(15, () => [hand('gun', 0.5, 0.6)]), ...steady(30, () => [hand('gunPress', 0.5, 0.6)]), ...steady(5, () => [hand('gun', 0.5, 0.6)])];
+  assert.deepEqual(btns(run(e, frames).events), ['down:right', 'up:right']);
+});
+
+test('index: thumb held + finger moves = drag', () => {
+  const e = IDX();
+  const frames = [...steady(15, () => [hand('gun', 0.4, 0.6)]), ...steady(15, (i) => [hand('gunPress', 0.4 + i * 0.003, 0.6)]), ...steady(3, () => [hand('gun', 0.445, 0.6)])];
+  const { events } = run(e, frames);
+  assert.deepEqual(btns(events), ['down:left', 'up:left']);
+  const iDown = events.findIndex((v) => v.t === 'down'), iUp = events.findIndex((v) => v.t === 'up');
+  assert.ok(events.slice(iDown, iUp).filter((v) => v.t === 'move').length > 5, 'moves while held');
+});
+
+test('index: closing a fist from the gun pose never clicks', () => {
+  const e = IDX();
+  const frames = [...steady(15, () => [hand('gun', 0.5, 0.6)]), ...steady(2, () => [hand('gunPress', 0.5, 0.6)]), ...steady(10, () => [hand('fist', 0.5, 0.6)]), ...steady(5, () => [hand('gun', 0.5, 0.6)])];
+  assert.deepEqual(btns(run(e, frames).events), []);
+});
+
+test('index: fist is a clutch (cursor stays put while the hand moves)', () => {
+  const e = IDX();
+  run(e, steady(15, () => [hand('gun', 0.5, 0.6)]));
+  const r = run(e, steady(15, (i) => [hand('fist', 0.5 - i * 0.01, 0.6)]), 1000);
+  assert.equal(r.events.filter((v) => v.t !== 'move').length, 0);
+  assert.ok(r.events.filter((v) => v.t === 'move').length <= 1);
+});
+
+test('index: pinch click style and two-finger scroll still work', () => {
+  const e = IDX({ indexClick: 'pinch' });
+  const r = run(e, [...steady(15, () => [hand('open', 0.5, 0.6)]), ...steady(4, () => [hand('pinch', 0.5, 0.6)]), ...steady(6, () => [hand('open', 0.5, 0.6)])]);
+  assert.deepEqual(btns(r.events), ['down:left', 'up:left']);
+  const s = run(e, steady(25, (i) => [hand('two', 0.5, 0.7 - i * 0.008)]), 3000);
+  assert.ok(s.events.filter((v) => v.t === 'wheel').length > 2);
+});
+
+// ---------- v1.6 head pointer ----------
+function face(nx, ny, blend = {}) {
+  const lm = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.4, z: 0 }));
+  lm[234] = { x: 1 - (nx - 0.12), y: ny, z: 0 }; lm[454] = { x: 1 - (nx + 0.12), y: ny, z: 0 };
+  lm[1] = { x: 1 - nx, y: ny, z: 0 };
+  return { landmarks: lm, blend };
+}
+function runF(engine, frames, t0 = 0, dt = 33) {
+  const all = [];
+  frames.forEach(([hands, f], i) => all.push(...engine.update(hands, t0 + i * dt, { armed: true, face: f }).events));
+  return all;
+}
+
+test('head: turning the head moves the cursor; a resting hand pinch clicks', () => {
+  const e = createEngine({ pointer: 'head' });
+  e.syncCursor(0.5, 0.5);
+  let ev = runF(e, [...steady(12, () => [[], face(0.5, 0.4)]), ...steady(10, (i) => [[], face(0.5 + (i + 1) * 0.006, 0.4)])]);
+  const m = ev.filter((v) => v.t === 'move').pop();
+  assert.ok(m.x > 0.6, 'head turn moves right: ' + m.x);
+  ev = runF(e, [...steady(6, () => [[hand('open', 0.3, 0.85, 'left')], face(0.56, 0.4)]), ...steady(4, () => [[hand('pinch', 0.3, 0.85, 'left')], face(0.56, 0.4)]), ...steady(6, () => [[hand('open', 0.3, 0.85, 'left')], face(0.56, 0.4)])], 2000);
+  assert.deepEqual(btns(ev), ['down:left', 'up:left']);
+});
+
+test('head: face clicks only when enabled (open mouth = click, smile = right click)', () => {
+  const frames = [...steady(12, () => [[], face(0.5, 0.4)]), ...steady(4, () => [[], face(0.5, 0.4, { jawOpen: 0.7 })]), ...steady(6, () => [[], face(0.5, 0.4)]),
+    ...steady(4, () => [[], face(0.5, 0.4, { mouthSmileLeft: 0.8, mouthSmileRight: 0.8 })]), ...steady(4, () => [[], face(0.5, 0.4)])];
+  assert.deepEqual(btns(runF(createEngine({ pointer: 'head' }), frames)), []);
+  assert.deepEqual(btns(runF(createEngine({ pointer: 'head', faceClicks: true }), frames)), ['down:left', 'up:left', 'down:right', 'up:right']);
+});
+
+test('head: raised brows can toggle control', () => {
+  const e = createEngine({ pointer: 'head', actions: { browRaise: 'arm' } });
+  let n = 0;
+  [...steady(10, () => face(0.5, 0.4)), ...steady(4, () => face(0.5, 0.4, { browInnerUp: 0.8 })), ...steady(4, () => face(0.5, 0.4))]
+    .forEach((f, i) => { n += e.update([], i * 33, { armed: false, face: f }).local.filter((l) => l.t === 'toggleArm').length; });
+  assert.equal(n, 1);
+});
+
+test('switching pointer source mid-session does not jump the cursor', () => {
+  const e = IDX();
+  e.syncCursor(0.5, 0.5);
+  run(e, steady(20, () => [hand('gun', 0.7, 0.8)]));
+  e.setSettings({ pointer: 'head', camAspect: 1 });
+  const ev = runF(e, steady(20, () => [[], face(0.3, 0.3)]), 2000);
+  const m = ev.filter((v) => v.t === 'move');
+  assert.ok(m.every((v) => Math.abs(v.x - 0.5) < 0.05 && Math.abs(v.y - 0.5) < 0.05), JSON.stringify(m.slice(0, 3)));
 });

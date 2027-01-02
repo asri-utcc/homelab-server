@@ -41,8 +41,9 @@ Safety notes
 - HA xiaomi_miot can't show these two (it only proxies the last cloud motion clip: 500dh → "视频文件被删除", Free Home
   Surveillance thumbnails → "storageId invalidate"). Instead `xiaomi_cam.MiCam.miss_url` asks Mi cloud for one-shot P2P keys
   with HA's stored login, and local go2rtc (PM2 `go2rtc`, 127.0.0.1:1984, inline config so keys never hit disk) pulls live
-  frames: sd for diffing, 2.5K/1080p for vision. ufw allows UDP from 192.168.1.24 and .19 (CS2 replies from random ports) —
-  if a camera's DHCP IP changes, add a ufw rule for the new IP (or reserve the IPs on the router).
+  frames: sd for diffing, 2.5K/1080p for vision. /etc/ufw/before.rules allows UDP by camera MAC
+  (e4:aa:ec:d2:7a:a9 นอกบ้าน2, 60:7e:a4:1d:e2:8d ในบ้าน; CS2 replies from random ports), so a DHCP IP change needs
+  no firewall edit — the LAN IP is re-read from HA's Mi Home device cache. New camera → add its MAC there + `ufw reload`.
 - Alert rules assume the family is home all day: no alert for people in daytime or just because the owner is away;
   alert on people outside 22:00–05:00, parcels 07:00–21:00 (gate), Gemini `suspicious` at any time; nothing within 15 min
   of the owner arriving home. Tune in `~/.gemini/life-os/cameras.json` → `camera_rules`.

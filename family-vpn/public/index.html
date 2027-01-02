@@ -368,7 +368,7 @@ function renderAdmin() {
   </div>
 
   <div class="card"><div class="card-head"><h2>📊 สถิติการใช้งาน &amp; DNS กันโฆษณา / SafeSearch</h2>
-    <div class="row"><button class="sec sm ${chartRange === '7d' ? 'on' : ''}" id="ch7d">7 วัน</button><button class="sec sm ${chartRange === '24h' ? 'on' : ''}" id="ch24h">24 ชม.</button></div></div>
+    <div class="row"><button class="sec sm ${chartRange === '7d' ? 'on' : ''}" id="ch7d">7 วัน</button><button class="sec sm ${chartRange === '24h' ? 'on' : ''}" id="ch24h">24 ชม.</button><a class="guide-chip" href="${BASE}admin/guide#sec-metrics-dns">📘 คู่มือ DNS</a></div></div>
     <div class="grid2">
       <div class="subpanel">
         <div class="row" style="justify-content:space-between;margin-bottom:6px"><b>📈 ปริมาณข้อมูล VPN (${chartRange === '24h' ? '24 ชม.' : '7 วัน'})</b><span class="mut">รวม 7 วัน: ${bytes(total7d)} · บล็อก DNS ${blocked7d.toLocaleString()}</span></div>
@@ -421,7 +421,7 @@ function renderAdmin() {
   ${(A.magicLinks || []).length ? `<div class="mut" style="margin-top:8px">🔗 ลิงก์ตั้งค่าด่วนที่ยังไม่หมดอายุ: ${A.magicLinks.map((m) => `<span class="badge b-acc">${esc(m.deviceName)} (${m.views}/${m.maxViews} · หมด ${esc(date(m.expiresAt))}) <a href="#" data-mlrev="${m.id}" style="color:#f85149;margin-left:4px">ยกเลิก</a></span>`).join(' ')}</div>` : ''}
   </div>
 
-  <div class="card"><div class="card-head"><h2>🔀 กฎเชื่อมข้ามเครื่อง / LAN ชั่วคราว (Scoped P2P ACL · ${activeP2p.length})</h2></div>
+  <div class="card"><div class="card-head"><h2>🔀 กฎเชื่อมข้ามเครื่อง / LAN ชั่วคราว (Scoped P2P ACL · ${activeP2p.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-p2p-wol">📘 คู่มือ P2P</a></div>
     <p class="mut">ค่าเริ่มต้นทุกเครื่องในวง family แยกขาดจากกัน เพิ่มกฎที่นี่เพื่อให้คุยกันเฉพาะเครื่อง/พอร์ตที่อนุญาต (เช่น ซ่อมคอมทาง RDP/SSH 2 ชม. หรือให้เครื่องร้านพิมพ์ออกปริ้นเตอร์บ้าน) · <i>หมายเหตุ: หลังเพิ่มกฎ ถ้าเครื่องต้นทางใช้โหมด "บ้าน-แอป" ให้สแกน QR / โหลด .conf ใหม่เพื่อรับเส้นทาง IP ปลายทาง</i></p>
     <div class="row" style="margin-bottom:8px">
       <select id="p2pFrom" style="width:auto"><option value="">-- เครื่องต้นทาง --</option>${activeDevs.map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.address)})</option>`).join('')}</select>
@@ -439,7 +439,7 @@ function renderAdmin() {
     </table></div>` : '<p class="mut">ยังไม่มีกฎเชื่อมข้ามเครื่อง</p>'}
   </div>
 
-  <div class="card"><div class="card-head"><h2>🏠 Wake-on-LAN (ปลุกคอมบ้าน/ร้าน · ${(A.wolHosts || []).length})</h2><button class="sec sm" id="wolScanBtn">🔍 สแกน LAN บ้าน</button></div>
+  <div class="card"><div class="card-head"><h2>🏠 Wake-on-LAN (ปลุกคอมบ้าน/ร้าน · ${(A.wolHosts || []).length})</h2><div class="row"><button class="sec sm" id="wolScanBtn">🔍 สแกน LAN บ้าน</button><a class="guide-chip" href="${BASE}admin/guide#sec-p2p-wol">📘 คู่มือ WoL</a></div></div>
     <p class="mut">ส่ง Magic Packet ปลุกคอมที่หลับอยู่ (ตั้งใน Telegram ได้ด้วย <code>/vpnwol</code>) · เครื่องใน LAN บ้านใช้ Broadcast <code>192.168.1.255</code> · คอมร้านระบุ IP/DDNS ที่ forward UDP พอร์ต 9</p>
     <div id="wolLanBox" class="hide" style="margin-bottom:8px"></div>
     <div class="row" style="margin-bottom:8px">

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>คู่มือแอดมิน · Family VPN</title>
+<title>คู่มือแอดมิน · Family VPN v2 (เฟส A–E)</title>
 <style>
 :root{
   --bg:#0d1117;
@@ -27,7 +27,7 @@ html{scroll-behavior:smooth;scroll-padding-top:76px}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 "Noto Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif}
 a{color:#79c0ff;text-decoration:none}
 a:hover{text-decoration:underline}
-code{font-family:var(--mono);font-size:13px;background:#21262d;padding:1px 6px;border-radius:6px;color:#e6edf3;border:1px solid #30363d}
+code{font-family:var(--mono);font-size:13px;background:#21262d;padding:1px 6px;border-radius:6px;color:#e6edf3;border:1px solid #30363d;overflow-wrap:anywhere;word-break:break-word}
 kbd{font-family:var(--mono);font-size:12px;background:#0d1117;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 6px}
 
 /* Header */
@@ -49,22 +49,23 @@ header .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size
 .hbtn.pri:hover{background:#388bfd}
 #searchBox{
   background:#0d1117;border:1px solid var(--line);color:var(--fg);
-  border-radius:10px;padding:7px 12px;font:inherit;font-size:13.5px;width:240px;max-width:100%;
+  border-radius:10px;padding:7px 12px;font:inherit;font-size:13.5px;width:260px;max-width:100%;
 }
 #searchBox:focus{outline:2px solid var(--acc);outline-offset:1px}
 #tocToggle{display:none}
 
 /* Layout */
-.shell{max-width:1340px;margin:0 auto;display:grid;grid-template-columns:264px minmax(0,1fr);gap:24px;padding:22px 18px 80px}
+.shell{max-width:1360px;margin:0 auto;display:grid;grid-template-columns:270px minmax(0,1fr);gap:24px;padding:22px 18px 80px}
 aside.toc{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 96px);overflow:auto;padding-right:6px}
-.toc-group{margin-bottom:18px}
-.toc-title{font-size:12px;font-weight:700;color:var(--mut);padding:4px 10px;margin-bottom:4px}
+.toc-group{margin-bottom:16px}
+.toc-title{font-size:12px;font-weight:700;color:var(--mut);padding:4px 10px;margin-bottom:4px;text-transform:uppercase;letter-spacing:.3px}
 aside.toc a{
-  display:block;padding:6px 10px;border-radius:8px;color:#c9d1d9;font-size:13.5px;line-height:1.35;
+  display:block;padding:6px 10px;border-radius:8px;color:#c9d1d9;font-size:13.3px;line-height:1.35;
   border-left:2px solid transparent;
 }
 aside.toc a:hover{background:#161b22;text-decoration:none;color:#fff}
 aside.toc a.active{background:#132035;color:#79c0ff;border-left-color:var(--acc);font-weight:600}
+.new-tag{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:#1f3a29;color:#56d364;border:1px solid #238636;margin-left:5px;vertical-align:middle}
 
 main{min-width:0}
 .hero{
@@ -72,12 +73,13 @@ main{min-width:0}
   padding:22px 24px;margin-bottom:20px;
 }
 .hero h1{margin:0 0 8px;font-size:24px;line-height:1.3}
-.hero p{margin:0 0 14px;color:#c9d1d9;max-width:74ch}
+.hero p{margin:0 0 14px;color:#c9d1d9;max-width:78ch}
 .quick-stats{display:flex;flex-wrap:wrap;gap:8px}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12.5px;border:1px solid var(--line);background:#0d1117;color:#c9d1d9}
 .pill.ok{border-color:#238636;color:var(--ok)}
 .pill.blue{border-color:#1f6feb;color:#79c0ff}
 .pill.org{border-color:#9e4a27;color:#ffa657}
+.pill.pur{border-color:#8957e5;color:#d2a8ff}
 
 /* Sections */
 section{
@@ -86,10 +88,10 @@ section{
 }
 section.hidden-by-search{display:none!important}
 section h2{margin:0 0 6px;font-size:20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-section .lead{margin:0 0 16px;color:var(--mut);font-size:14px;max-width:76ch}
+section .lead{margin:0 0 16px;color:var(--mut);font-size:14px;max-width:78ch}
 section h3{margin:18px 0 8px;font-size:15.5px;color:#e6edf3}
-p{max-width:76ch;margin:0 0 10px}
-ul,ol{padding-left:22px;margin:6px 0 12px;max-width:76ch}
+p{max-width:78ch;margin:0 0 10px}
+ul,ol{padding-left:22px;margin:6px 0 12px;max-width:78ch}
 li{margin-bottom:6px}
 
 /* Screenshot Figure */
@@ -110,7 +112,7 @@ figure.shot figcaption span.hint{color:#79c0ff;font-size:12px}
 
 /* Pointer legend */
 .legend-grid{
-  display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin:12px 0 6px;
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px;margin:12px 0 6px;
 }
 .lg-item{
   display:flex;gap:10px;align-items:flex-start;
@@ -190,7 +192,7 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
 
 /* Lightbox */
 #lightbox{
-  position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.9);
+  position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.92);
   display:none;align-items:center;justify-content:center;padding:16px;
 }
 #lightbox.on{display:flex}
@@ -233,8 +235,8 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
 
 <header>
   <button id="tocToggle" class="hbtn" type="button">☰ สารบัญ</button>
-  <div class="brand">📘 คู่มือแอดมิน Family VPN</div>
-  <input id="searchBox" type="search" placeholder="ค้นหา เช่น DNS, OTP, 4G, 8123…">
+  <div class="brand">📘 คู่มือแอดมิน Family VPN v2</div>
+  <input id="searchBox" type="search" placeholder="ค้นหา เช่น DoH, WoL, P2P, TCP, 8443, GeoIP…">
   <a class="hbtn pri" href="../#admin">← กลับหน้าแอดมิน</a>
   <button class="hbtn" id="printBtn" type="button">🖨️ พิมพ์/PDF</button>
 </header>
@@ -242,211 +244,327 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
 <div class="shell">
   <aside class="toc" id="toc">
     <div class="toc-group">
-      <div class="toc-title">ภาพรวม</div>
-      <a href="#sec-overview">แผนผังการทำงานของระบบ</a>
-      <a href="#sec-urls">ลิงก์และพอร์ตสำคัญ</a>
+      <div class="toc-title">ภาพรวมระบบ</div>
+      <a href="#sec-overview">แผนผังสถาปัตยกรรม v2</a>
+      <a href="#sec-urls">ลิงก์ พอร์ต และไฟล์สำคัญ</a>
     </div>
     <div class="toc-group">
       <div class="toc-title">เริ่มต้นใช้งาน</div>
-      <a href="#sec-login">เข้าสู่ระบบด้วยอีเมล OTP</a>
-      <a href="#sec-quickstart">ทดสอบกับมือถือตัวเอง (และสอนญาติ)</a>
+      <a href="#sec-login">เข้าสู่ระบบ (OTP / Google / /vpnlogin)</a>
+      <a href="#sec-quickstart">หน้า "ของฉัน" · QR · .fam · ขอสิทธิ์</a>
       <a href="#sec-req-inet">วิธีขอออกเน็ตผ่านบ้าน</a>
     </div>
     <div class="toc-group">
       <div class="toc-title">งานประจำวันแอดมิน</div>
-      <a href="#sec-approvals">สถานะระบบ & คิวรออนุมัติ</a>
-      <a href="#sec-users">จัดการสมาชิก & เปิดพอร์ตเพิ่ม</a>
-      <a href="#sec-devices">จัดการเครื่อง โปรไฟล์ & ออกเน็ต</a>
-      <a href="#sec-invites">สร้างและยกเลิกลิงก์เชิญ</a>
-      <a href="#sec-legacy">Peer เดิม (นอกระบบ family)</a>
-      <a href="#sec-audit">การอ่าน Audit log</a>
-      <a href="#sec-mobile">ใช้งานแอดมินผ่านมือถือ</a>
+      <a href="#sec-approvals">สถานะระบบ (เฟส A–E) & คิวอนุมัติ</a>
+      <a href="#sec-metrics-dns">สถิติ · DNS กันโฆษณา · DoH & Cache <span class="new-tag">ใหม่</span></a>
+      <a href="#sec-devices">จัดการเครื่อง & ตั้งค่าขั้นสูง (tc/โควต้า/GeoIP) <span class="new-tag">ใหม่</span></a>
+      <a href="#sec-users">จัดการสมาชิก & พอร์ต 8123 / 8095</a>
+      <a href="#sec-p2p-wol">P2P ข้ามเครื่อง & Wake-on-LAN <span class="new-tag">ใหม่</span></a>
+      <a href="#sec-relay-magic">TCP/TLS Relay & ลิงก์ด่วน 15 นาที <span class="new-tag">ใหม่</span></a>
+      <a href="#sec-telegram">ศูนย์ควบคุม Telegram Bot <span class="new-tag">ใหม่</span></a>
+      <a href="#sec-invites">ลิงก์เชิญ · Peer เดิม · Audit log</a>
+      <a href="#sec-mobile">ใช้งานแอดมินบนมือถือ (5G / แอป Homelab)</a>
     </div>
     <div class="toc-group">
-      <div class="toc-title">ตั้งค่าเพิ่มเติม</div>
-      <a href="#sec-v2">ฟีเจอร์ขั้นสูง เฟส A–D (ใหม่!)</a>
-      <a href="#sec-google">เปิดปุ่ม Login ด้วย Google</a>
-      <a href="#sec-iot">เพิ่มอุปกรณ์ IoT / ESP32</a>
+      <div class="toc-title">ตั้งค่าเพิ่ม & ความปลอดภัย</div>
+      <a href="#sec-v2">สรุปฟีเจอร์ เฟส A–E ครบชุด</a>
+      <a href="#sec-google">ตั้งค่า Google Login (OAuth)</a>
+      <a href="#sec-iot">อุปกรณ์ IoT / ESP32 & MQTT</a>
     </div>
     <div class="toc-group">
       <div class="toc-title">กู้ชีพเวลาติดขัด</div>
-      <a href="#sec-troubleshoot">แก้ปัญหาตามอาการ (10 เคส)</a>
-      <a href="#sec-templates">ข้อความก๊อปส่งให้ญาติ</a>
+      <a href="#sec-troubleshoot">แก้ปัญหาตามอาการ (14 เคส)</a>
+      <a href="#sec-templates">ข้อความก๊อปส่งให้ญาติ (4 ชุด)</a>
       <a href="#sec-cli">รวมคำสั่งตรวจระบบบน homelab</a>
     </div>
   </aside>
 
   <main id="content">
     <div class="hero">
-      <h1>คู่มือแอดมิน · Family VPN (บ้านเรา)</h1>
-      <p>รวมทุกขั้นตอนการใช้งานพร้อมภาพแคปหน้าจอจริงและพอยเตอร์ชี้ตรงจุด ไว้เปิดดูเวลาลืมขั้นตอน ชวนญาติเข้าวง หรือแก้ปัญหาเฉพาะหน้าตอน VPN ติดขัด กดที่รูปภาพเพื่อซูมเต็มจอได้ทุกภาพ</p>
+      <h1>คู่มือแอดมิน · Family VPN v2 (ครบเฟส A–E)</h1>
+      <p>รวมทุกขั้นตอนการใช้งานพร้อม <b>ภาพแคปหน้าจอจริง 14 ภาพ + พอยเตอร์ชี้ตรงจุด</b> ครอบคลุมตั้งแต่ระบบพื้นฐานยันฟีเจอร์ขั้นสูง (DNS กันโฆษณา/SafeSearch + DoH + TTL Cache, จำกัดความเร็ว <code>tc</code>, โควต้า, เคอร์ฟิว, เตือน IP/ประเทศแปลกหน้า, Wake-on-LAN, Scoped P2P, โหมดสำรอง TCP/TLS, ESP32 และควบคุมครบวงจรจาก Telegram) กดที่รูปเพื่อซูมเต็มจอได้ทุกภาพ</p>
       <div class="quick-stats">
-        <span class="pill ok">✅ พอร์ต WireGuard: UDP 51820</span>
-        <span class="pill blue">🌐 พอร์ทัลนอกบ้าน: Funnel :10000/vpn/</span>
-        <span class="pill org">🧱 บังคับสิทธิ์ฝั่ง Server (iptables)</span>
-        <span class="pill">🔄 Auto-sync ทุก 30 วิ</span>
+        <span class="pill ok">✅ WireGuard UDP 51820 + WSS TCP Relay</span>
+        <span class="pill blue">🛡️ แอดมิน :8443 (5G) · แอป Homelab :443 · ญาติ :10000</span>
+        <span class="pill pur">🔐 Split DNS 3 พอร์ต + DoH + Cache</span>
+        <span class="pill org">🧱 iptables + FV_POST + ip6tables + tc HTB</span>
+        <span class="pill">🤖 Telegram /vpn /vpnlist /vpnwol /vpnlogin</span>
       </div>
     </div>
 
-    <div id="noResult">ไม่พบหัวข้อที่ตรงกับคำค้นหา ลองพิมพ์คำอื่น เช่น <code>DNS</code>, <code>QR</code>, <code>OTP</code>, <code>4G</code></div>
+    <div id="noResult">ไม่พบหัวข้อที่ตรงกับคำค้นหา ลองพิมพ์คำอื่น เช่น <code>DoH</code>, <code>WoL</code>, <code>P2P</code>, <code>TCP</code>, <code>8443</code>, <code>GeoIP</code>, <code>OTP</code></div>
 
     <!-- ═══ OVERVIEW ═══ -->
-    <section id="sec-overview" data-keywords="โครงสร้าง แผนผัง architecture control plane data plane firewall dns vip split tunnel exit node">
-      <h2>🗺️ แผนผังการทำงานของระบบ</h2>
-      <p class="lead">เข้าใจภาพใหญ่ใน 10 วินาที เวลาเกิดปัญหาจะได้รู้ทันทีว่าต้องไปไล่เช็กที่จุดไหน</p>
+    <section id="sec-overview" data-keywords="โครงสร้าง แผนผัง architecture control plane data plane firewall dns vip split tunnel exit node doh cache relay wss wol p2p">
+      <h2>🗺️ แผนผังสถาปัตยกรรม Family VPN v2 (เฟส A–E)</h2>
+      <p class="lead">มองทีเดียวเข้าใจครบทุกเส้นทาง: ประตูเข้าเว็บ 3 พอร์ต, ไฟร์วอลล์ฝั่ง Server, Split DNS 3 พอร์ต + DoH, โหมดสำรอง TCP/TLS และศูนย์คุม Telegram</p>
       <figure class="shot">
-        <img src="guide-assets/09-architecture-flow.png" alt="แผนผังการทำงานจริงของ Family VPN">
-        <figcaption><span>โครงสร้างจริง: <code>family-vpn</code> เป็นสมองคุม <code>lab-wireguard</code> (wg-easy) + DNS ภายใน</span><span class="hint">คลิกที่ภาพเพื่อซูมเต็มจอ</span></figcaption>
+        <img src="guide-assets/09-architecture-flow.png" alt="แผนผังสถาปัตยกรรม Family VPN v2 ครบเฟส A-E">
+        <figcaption><span>โครงสร้างจริง v2: แยกพอร์ตแอดมิน <code>:8443</code> / แอป Homelab <code>:443</code> / ญาติ <code>:10000</code> + ไฟร์วอลล์ <code>FV_FWD/FV_POST/ip6tables/tc</code> + Split DNS 3 พอร์ต + DoH</span><span class="hint">คลิกที่ภาพเพื่อซูมเต็มจอ</span></figcaption>
       </figure>
       <div class="callout ok">
-        <b>จำให้แม่น 2 Tunnel:</b> ค่าเริ่มต้นของญาติทุกคนคือ <b><code>บ้าน-แอป</code></b> (เข้าได้เฉพาะแอปบ้าน เว็บ 80/443 เน็ตทั่วไปยังวิ่งออกทางเน็ตมือถือญาติเอง) ส่วน <b><code>บ้าน-ออกเน็ต</code></b> จะโผล่ให้สแกนเฉพาะเครื่องที่แอดมินอนุมัติแล้วเท่านั้น
+        <b>จำให้แม่น 3 เส้นทางเชื่อมต่อ:</b> (1) <b><code>บ้าน-แอป</code></b> (ค่าเริ่มต้น เข้าได้เฉพาะแอปบ้าน + Extra Service ที่อนุมัติ เน็ตทั่วไปออกเน็ตมือถือเอง) · (2) <b><code>บ้าน-ออกเน็ต</code></b> (วิ่งผ่าน IP บ้าน + กรองโฆษณา/เด็ก + โควต้า/เคอร์ฟิว/ความเร็ว) · (3) <b><code>โหมดสำรอง TCP/TLS</code></b> (ใช้เมื่อ Wi-Fi โรงแรม/ออฟฟิศบล็อก UDP 51820)
       </div>
     </section>
 
     <!-- ═══ URLS ═══ -->
-    <section id="sec-urls" data-keywords="url ลิงก์ พอร์ต endpoint config path 8112 51820 51821 5454 10.10.10.1">
-      <h2>🔗 ลิงก์ ค่าสำคัญ และที่เก็บไฟล์</h2>
-      <p class="lead">เซฟไว้ใช้เวลาต้องเปิดหน้าพอร์ทัลหรือเข้าไปแก้ config บนเครื่อง <code>homelab</code></p>
+    <section id="sec-urls" data-keywords="url ลิงก์ พอร์ต endpoint config path 8112 8113 8443 10000 51820 51821 5454 5455 5456 8123 8095 10.10.10.1 emqx watchdog">
+      <h2>🔗 ลิงก์ พอร์ต และที่เก็บไฟล์สำคัญ</h2>
+      <p class="lead">รวมจุดเข้าใช้งานทั้งหมด (แยกพอร์ตแอดมินชัดเจนเพื่อไม่ให้ชนแอป PWA ฝากขายหน่อยนะบน Android)</p>
       <div class="scroll">
         <table>
           <tr><th>รายการ</th><th>ค่า / ที่อยู่</th><th>หมายเหตุ</th></tr>
-          <tr><td><b>หน้าแอดมิน (ออกเน็ต 5G ไม่ต้องเปิดแอป Tailscale · ไม่ชนฝากขาย)</b></td><td><code>https://homelab.tail285279.ts.net:8443/vpn/#admin</code></td><td>ผ่าน Tailscale Funnel · ล็อกอินด่วนด้วย <code>/vpnlogin</code> ใน Telegram (จำยาว 30 วัน)</td></tr>
-          <tr><td><b>หน้าแอดมิน (ในแอป Homelab · ล็อกอินอัตโนมัติ)</b></td><td><code>https://homelab.tail285279.ts.net/vpn/#admin</code></td><td>ผ่าน Caddy + <code>tsnet</code> ในแอป Homelab (ใช้คุกกี้ <code>lab_session</code> อัตโนมัติ)</td></tr>
-          <tr><td><b>พอร์ทัล (นอกบ้าน / ส่งให้ญาติ)</b></td><td><code>https://homelab.tail285279.ts.net:10000/vpn/</code></td><td>ผ่าน Tailscale Funnel (รองรับ Google Login + Email OTP)</td></tr>
-          <tr><td><b>อีเมลแอดมินหลัก</b></td><td><code>asri.utcc@gmail.com</code></td><td>กำหนดใน <code>adminEmails</code> ของ config.json</td></tr>
-          <tr><td><b>Endpoint WireGuard</b></td><td><code>asri-minipc.thaiddns.com:51820/udp</code></td><td>Router forward เปิดถึงข้างนอกแล้ว</td></tr>
-          <tr><td><b>ช่วง IP เครื่องญาติ (family)</b></td><td><code>10.10.10.129 – 10.10.10.254</code></td><td>Subnet <code>10.10.10.128/25</code> แยกจาก peer เดิม</td></tr>
-          <tr><td><b>VIP แอปบ้าน & DNS ภายใน</b></td><td><code>10.10.10.1</code></td><td>DNAT ไป <code>192.168.1.123</code> / DNS <code>172.19.0.1:5454</code></td></tr>
-          <tr><td><b>PM2 / พอร์ตแอป</b></td><td><code>family-vpn</code> · <code>:8112</code></td><td>รันอยู่ที่ <code>/home/dev/projects/homelab-server/family-vpn</code></td></tr>
-          <tr><td><b>ไฟล์ Config & ข้อมูลผู้ใช้</b></td><td><code>~/.config/family-vpn/</code></td><td><code>config.json</code> & <code>state.json</code> (ห้าม commit เข้า git)</td></tr>
-          <tr><td><b>API wg-easy (ภายใน)</b></td><td><code>http://127.0.0.1:51821</code></td><td>บล็อกไม่ให้ญาติเข้าถึงจากวง VPN</td></tr>
+          <tr><td><b>หน้าแอดมินบน 5G (ไม่ต้องเปิดแอป Tailscale · ไม่ชนฝากขาย)</b></td><td><code>https://homelab.tail285279.ts.net:8443/vpn/#admin</code></td><td>ผ่าน Tailscale Funnel · พิมพ์ <code>/vpnlogin</code> ใน Telegram เพื่อเข้าทันที จำยาว 30 วัน (Sliding)</td></tr>
+          <tr><td><b>หน้าแอดมินในแอป Homelab (ล็อกอินอัตโนมัติ)</b></td><td><code>https://homelab.tail285279.ts.net/vpn/#admin</code></td><td>ผ่าน Caddy + <code>tsnet</code> ในแอป Homelab (ใช้คุกกี้ <code>lab_session</code> แอดมินอัตโนมัติ)</td></tr>
+          <tr><td><b>พอร์ทัลนอกบ้าน (ส่งให้ญาติ / ลิงก์เชิญ / Google Login)</b></td><td><code>https://homelab.tail285279.ts.net:10000/vpn/</code></td><td>ผ่าน Tailscale Funnel (รองรับ Google OAuth + Email OTP + Magic Link + WSS TCP Relay)</td></tr>
+          <tr><td><b>อีเมลแอดมินหลัก</b></td><td><code>asri.utcc@gmail.com</code></td><td>กำหนดใน <code>adminEmails</code> ของ <code>config.json</code></td></tr>
+          <tr><td><b>Endpoint WireGuard</b></td><td><code>asri-minipc.thaiddns.com:51820/udp</code></td><td>Router forward เปิดถึงข้างนอก + DDNS Watchdog เช็กทุก 5 นาที</td></tr>
+          <tr><td><b>ช่วง IP เครื่องญาติ (family)</b></td><td><code>10.10.10.129 – 10.10.10.254</code></td><td>Subnet <code>10.10.10.128/25</code> แยกขาดจาก peer เดิม (<code>&lt; .128</code>)</td></tr>
+          <tr><td><b>VIP แอปบ้าน &amp; Split DNS 3 พอร์ต</b></td><td><code>10.10.10.1</code> → <code>172.19.0.1:5454 / 5455 / 5456</code></td><td><code>5454</code> ไม่กรอง · <code>5455</code> กันโฆษณา (OISD) · <code>5456</code> เด็ก+SafeSearch (ทั้งหมดใช้ DoH + TTL Cache)</td></tr>
+          <tr><td><b>Extra Services (ต้องขออนุมัติเพิ่ม)</b></td><td><code>8123</code> (Home Assistant) · <code>8095</code> (IoT Dashboard)</td><td><code>/iot/</code> ล็อก auth ใน Caddy + <code>UFW</code> จำกัดเฉพาะ LAN/VPN/Docker (ปิด Anywhere แล้ว)</td></tr>
+          <tr><td><b>MQTT สำหรับโปรไฟล์ IoT / ESP32</b></td><td><code>10.10.10.1:1883 / 8883</code> → <code>lab-emqx (172.19.0.6)</code></td><td>Resolve IP คอนเทนเนอร์ <code>lab-emqx</code> อัตโนมัติตอน reconcile</td></tr>
+          <tr><td><b>PM2 / โฟลเดอร์โค้ด / Watchdog</b></td><td><code>family-vpn</code> (<code>:8112</code>) · Cron ทุก 5 นาที</td><td><code>/home/dev/projects/homelab-server/family-vpn</code> · <code>/home/dev/.local/bin/family-vpn-watchdog</code></td></tr>
+          <tr><td><b>Config, State &amp; Snapshot Backup</b></td><td><code>~/.config/family-vpn/</code></td><td><code>config.json</code>, <code>state.json</code>, <code>metrics.json</code> + <code>backups/</code> ย้อนหลัง 7 วัน (สิทธิ์ 0600)</td></tr>
         </table>
       </div>
     </section>
 
     <!-- ═══ LOGIN ═══ -->
-    <section id="sec-login" data-keywords="login เข้าสู่ระบบ otp อีเมล gmail สแปม spam รหัส 6 หลัก">
-      <h2>🔑 ขั้นที่ 1: เข้าสู่ระบบด้วยอีเมล OTP</h2>
-      <p class="lead">ใช้ได้ทั้งแอดมินและญาติ ไม่บังคับ Gmail (แต่ใครมี Gmail จะรับรหัสเร็วสุด)</p>
+    <section id="sec-login" data-keywords="login เข้าสู่ระบบ otp google oauth vpnlogin อีเมล gmail สแปม spam รหัส 6 หลัก 8443 lab_session">
+      <h2>🔑 ขั้นที่ 1: เข้าสู่ระบบ (Google / อีเมล OTP / ล็อกอินแอดมินด่วน)</h2>
+      <p class="lead">ญาติเลือกเข้าด้วยปุ่ม <b>🔵 Google</b> หรือรับรหัส <b>OTP 6 หลัก</b> ทางอีเมลอะไรก็ได้ · ส่วนแอดมินมีทางลัดอีก 2 ช่องที่ไม่ต้องกรอกรหัสเลย</p>
+      <div class="callout ok">
+        <b>ทางเข้าแอดมินที่เร็วที่สุด (ไม่ต้องกรอก OTP และไม่ชนแอปฝากขาย):</b><br>
+        • <b>บนมือถือ 5G:</b> พิมพ์ <code>/vpnlogin</code> ใน Telegram → แตะปุ่มเข้า <code>:8443/vpn/#admin</code> (ลิงก์ใช้ครั้งเดียว 3 นาที กันบอทพรีวิวด้วย auto-POST · จำยาว 30 วัน)<br>
+        • <b>ในแอป Homelab:</b> กด <b>🛡️ Family VPN Admin</b> → ล็อกอินแอดมินอัตโนมัติด้วย <code>lab_session</code> ทันที
+      </div>
       <figure class="shot">
         <img src="guide-assets/01-login-otp.png" alt="หน้าเข้าสู่ระบบ Family VPN ขั้นที่ 1 และ 2 พร้อมพอยเตอร์">
-        <figcaption><span>ขั้นตอนการขอและกรอกรหัส OTP 6 หลัก (หน้าจริง)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+        <figcaption><span>ขั้นตอนการขอและกรอกรหัส OTP 6 หลักสำหรับอีเมลทั่วไป (หรือกดปุ่ม Google Login ด้านบนในหน้าจริงของ :10000)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
       </figure>
       <div class="legend-grid">
-        <div class="lg-item"><span class="num">1</span><div><b>ใส่อีเมล:</b> แอดมินต้องใช้ <code>asri.utcc@gmail.com</code> เท่านั้นถึงจะได้แท็บแอดมิน</div></div>
-        <div class="lg-item"><span class="num b">2</span><div><b>กดส่งรหัส OTP:</b> ระบบส่งรหัส 6 หลักผ่าน SMTP (ขอซ้ำได้หลังรอ 1 นาที)</div></div>
-        <div class="lg-item"><span class="num g">3</span><div><b>กรอกรหัส 6 หลัก:</b> รหัสหมดอายุใน 10 นาที พิมพ์ผิดได้ไม่เกิน 5 ครั้ง · <b>อย่าลืมดูโฟลเดอร์สแปม/Junk</b></div></div>
-        <div class="lg-item"><span class="num y">4</span><div><b>ชื่อที่แสดงในบ้าน:</b> เช่น "ป้าแดง" เพื่อให้อ่านง่ายในตารางแอดมินและ Telegram</div></div>
-        <div class="lg-item"><span class="num b">5</span><div><b>เข้าสู่ระบบ:</b> เบราว์เซอร์จะจำ session ไว้ 30 วัน</div></div>
+        <div class="lg-item"><span class="num">1</span><div><b>ใส่อีเมล:</b> แอดมินใช้ <code>asri.utcc@gmail.com</code> (หรือกดเข้าด้วย Google บน <code>:10000</code>)</div></div>
+        <div class="lg-item"><span class="num b">2</span><div><b>กดส่งรหัส OTP:</b> ส่งรหัส 6 หลักผ่าน SMTP (ขอซ้ำได้หลังรอ 1 นาที · มี Rate Limit กันยิงถล่ม)</div></div>
+        <div class="lg-item"><span class="num g">3</span><div><b>กรอกรหัส 6 หลัก:</b> หมดอายุใน 10 นาที ผิดได้ไม่เกิน 5 ครั้ง · <b>เช็กโฟลเดอร์สแปม/Junk ด้วย</b></div></div>
+        <div class="lg-item"><span class="num y">4</span><div><b>ชื่อที่แสดงในบ้าน:</b> เช่น "ป้าแดง" เพื่อให้อ่านง่ายในตารางแอดมินและแจ้งเตือน Telegram</div></div>
+        <div class="lg-item"><span class="num b">5</span><div><b>เข้าสู่ระบบ:</b> จำเซสชันยาว 30 วันแบบต่ออายุอัตโนมัติทุกครั้งที่ใช้งาน (Sliding Session)</div></div>
       </div>
       <div class="callout warn">
-        <b>ข้อควรระวัง:</b> ถ้าคนใหม่ล็อกอินโดย <b>ไม่ได้กดผ่านลิงก์เชิญ</b> บัญชีจะติดสถานะ <code>pending</code> (รออนุมัติ) และมีแจ้งเตือนเด้งเข้า Telegram ของแอดมินทันที
+        <b>ข้อควรระวัง:</b> ถ้าคนใหม่ล็อกอินโดย <b>ไม่ได้กดผ่านลิงก์เชิญ</b> บัญชีจะติดสถานะ <code>pending</code> (รออนุมัติ) และเด้งการ์ดพร้อมปุ่มอนุมัติ (เลือกโหมดกรอง DNS ได้เลย) เข้า Telegram ของแอดมินทันที
       </div>
     </section>
 
     <!-- ═══ QUICKSTART ═══ -->
-    <section id="sec-quickstart" data-keywords="เพิ่มเครื่อง qr conf มือถือ android iphone wireguard ทดสอบ 4g สอนญาติ ต่ออายุ">
-      <h2>📱 ขั้นที่ 2: เพิ่มเครื่อง สแกน QR และทดสอบจริง</h2>
-      <p class="lead">หน้า <b>"ของฉัน"</b> เป็นหน้าที่ญาติใช้บ่อยที่สุด และแอดมินก็ใช้ทดสอบกับมือถือตัวเองก่อนเปิดให้ญาติใช้</p>
+    <section id="sec-quickstart" data-keywords="เพิ่มเครื่อง qr conf มือถือ android iphone wireguard ทดสอบ 4g สอนญาติ ต่ออายุ fam pos english ha iot ตัวเลือกขั้นสูง tcp rotate esp32">
+      <h2>📱 ขั้นที่ 2: หน้า "ของฉัน" — เพิ่มเครื่อง, QR, ชื่อสั้น <code>.fam</code> &amp; ขอสิทธิ์เพิ่ม</h2>
+      <p class="lead">หน้า <b>"ของฉัน"</b> เวอร์ชัน v2 แสดงป้ายโหมดกรอง DNS, แถบโควต้าวันนี้, ตัวเลือกขั้นสูง (TCP Relay / หมุนคีย์ / ESP32), แถบชื่อสั้น <code>.fam</code> และบริการพิเศษที่ต้องขออนุมัติแยก</p>
       <figure class="shot">
-        <img src="guide-assets/02-member-devices.png" alt="หน้าของฉัน รายการเครื่อง และปุ่มเพิ่มเครื่องพร้อมพอยเตอร์">
-        <figcaption><span>หน้า "ของฉัน" แสดงสถานะเครื่อง ปุ่ม QR และช่องเพิ่มเครื่องใหม่</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+        <img src="guide-assets/02-member-devices.png" alt="หน้าของฉัน v2 รายการเครื่อง ตัวเลือกขั้นสูง ชื่อสั้น .fam และกล่องขอสิทธิ์เพิ่มพร้อมพอยเตอร์">
+        <figcaption><span>หน้า "ของฉัน" v2 แสดงป้าย DNS/ความเร็ว/เคอร์ฟิว, แถบโควต้า, ตัวเลือกขั้นสูง, แถบชื่อสั้น <code>.fam</code> และ <code>IoT Dashboard (8095)</code></span><span class="hint">คลิกเพื่อซูม</span></figcaption>
       </figure>
       <div class="legend-grid">
-        <div class="lg-item"><span class="num b">1</span><div><b>ปุ่มคู่มือแอดมิน:</b> กดเปิดคู่มือนี้ได้จากทุกหน้า (เห็นเฉพาะแอดมิน)</div></div>
-        <div class="lg-item"><span class="num g">2</span><div><b>สถานะออนไลน์:</b> ขึ้นสีเขียวเมื่อมี Handshake ภายใน 3 นาทีล่าสุด</div></div>
-        <div class="lg-item"><span class="num">3</span><div><b>QR บ้าน-แอป (ค่าเริ่มต้น):</b> สแกนเข้าแอป WireGuard ตั้งชื่อว่า <code>บ้าน-แอป</code></div></div>
-        <div class="lg-item"><span class="num p">4</span><div><b>QR บ้าน-ออกเน็ต:</b> จะโผล่ก็ต่อเมื่อแอดมินอนุมัติแล้วเท่านั้น ให้เพิ่มเป็นอีก tunnel</div></div>
-        <div class="lg-item"><span class="num y">5</span><div><b>ขอออกเน็ตผ่านบ้าน:</b> กดส่งคำขอแยกรายเครื่องได้จากตรงนี้</div></div>
-        <div class="lg-item"><span class="num g">6</span><div><b>เพิ่มเครื่องใหม่:</b> ตั้งชื่อให้จำง่าย เช่น <code>มือถือป้าแดง</code> เลือกประเภท แล้วกด <b>เพิ่ม</b></div></div>
+        <div class="lg-item"><span class="num b">1</span><div><b>ปุ่มคู่มือแอดมิน:</b> เปิดคู่มือนี้ได้จากทุกหน้า (แสดงเฉพาะบัญชีแอดมิน)</div></div>
+        <div class="lg-item"><span class="num p">2</span><div><b>ป้ายนโยบายเครื่อง:</b> แสดงโหมดกรอง DNS (<code>🛡️ กันโฆษณา</code> / <code>👨‍👩‍👧 เด็ก</code>), ความเร็วสูงสุด (<code>⚡ Mbps</code>), และตารางเวลา (<code>🕒</code>)</div></div>
+        <div class="lg-item"><span class="num y">3</span><div><b>แถบโควต้าวันนี้:</b> แสดงยอดใช้ GB/วัน เทียบโควต้า (สีเหลืองเมื่อ &ge;80%, สีแดงเมื่อเต็ม 100% · รีเซ็ตเที่ยงคืนไทย)</div></div>
+        <div class="lg-item"><span class="num">4</span><div><b>QR บ้าน-แอป &amp; บ้าน-ออกเน็ต:</b> สแกนเข้าแอป WireGuard (ระบบส่ง DNS เดียว <code>10.10.10.1</code> เพื่อไม่ให้ Ad-Block/SafeSearch/<code>.fam</code> รั่ว)</div></div>
+        <div class="lg-item"><span class="num g">5</span><div><b>ตัวเลือกขั้นสูง (พับเก็บได้):</b> เปิดดู <b>🛡️ โหมดสำรอง TCP/TLS</b>, <b>🔄 หมุนคีย์ใหม่</b>, และ <b>📡 โหลด ESP32 <code>wg_config.h</code></b></div></div>
+        <div class="lg-item"><span class="num b">6</span><div><b>แถบชื่อสั้น <code>.fam</code>:</b> เมื่อเปิด VPN พิมพ์ <code>pos.fam</code>, <code>english.fam</code>, <code>files.fam</code>, <code>ha.fam</code>, <code>iot.fam</code>, <code>vpn.fam</code> ได้เลย</div></div>
+        <div class="lg-item"><span class="num r">7</span><div><b>ขอสิทธิ์เพิ่ม (Extra Services):</b> ทั้ง <b>Home Assistant (8123)</b> และ <b>IoT Dashboard (8095)</b> ต้องกดขอสิทธิ์และรอแอดมินอนุมัติแยก</div></div>
       </div>
 
       <h3>เช็กลิสต์ทดสอบมือถือตัวเอง (5 ข้อผ่าน = พร้อมชวนญาติ)</h3>
       <ol>
-        <li>ลงแอป <b>WireGuard</b> บนมือถือ (<b>สำคัญ:</b> บน Android เปิด VPN ได้ทีละตัว ถ้าเปิด Tailscale อยู่ให้ปิดก่อน)</li>
-        <li>เปิดพอร์ทัลบนคอม → กด <b>📷 QR บ้าน-แอป</b> แล้วใช้มือถือสแกนตั้งชื่อว่า <code>บ้าน-แอป</code> (ถ้ามีมือถือเครื่องเดียว ให้กด <b>⬇️ .conf</b> แล้ว Import จากไฟล์)</li>
-        <li><b>ปิด Wi-Fi ให้เหลือแค่ 4G/5G</b> เพื่อพิสูจน์ว่าวิ่งมาจากนอกบ้านจริง</li>
-        <li>เปิดสวิตช์ <code>บ้าน-แอป</code> → กดเปิดแอปในบ้าน 1 ตัว (เช่น BrightSpeak) ต้องโหลดขึ้น</li>
-        <li>ลองเปิด Google/YouTube ทั่วไป ต้องเร็วปกติ และในพอร์ทัลเครื่องต้องขึ้น <b>● ออนไลน์</b></li>
+        <li>ลงแอป <b>WireGuard</b> บนมือถือ (บน Android เปิด VPN ระดับเครื่องได้ทีละตัว ถ้าเปิด Tailscale แยกอยู่ให้ปิดก่อน · ส่วนแอป Homelab <code>tsnet</code> ไม่ชน)</li>
+        <li>กด <b>📷 QR บ้าน-แอป</b> แล้วใช้มือถือสแกนตั้งชื่อ <code>บ้าน-แอป</code> (หรือใช้ปุ่ม <b>🔗 ลิงก์ด่วน 15 นาที</b> ส่งให้ญาติสแกนโดยไม่ต้องล็อกอิน)</li>
+        <li><b>ปิด Wi-Fi ให้เหลือแค่ 4G/5G</b> เพื่อพิสูจน์ว่าวิ่งผ่านเน็ตนอกบ้านจริง</li>
+        <li>เปิดสวิตช์ <code>บ้าน-แอป</code> → ลองพิมพ์ <code>http://pos.fam</code> หรือ <code>http://english.fam</code> ต้องโหลดขึ้นทันที</li>
+        <li>เปิด Google/YouTube ทั่วไปต้องเร็วปกติ และในหน้าพอร์ทัลเครื่องต้องขึ้น <b>● ออนไลน์</b> พร้อมโชว์ <code>🌍 TH · ISP</code></li>
       </ol>
       <div class="callout">
-        <b>เรื่องอายุเครื่อง:</b> เครื่องทั่วไปหมดอายุใน <b>180 วัน</b> เมื่อเหลือ &lt;14 วัน (หรือหมดอายุแล้ว) ปุ่ม <b>🔄 ต่ออายุ</b> จะโผล่ให้ญาติกดเองได้ ไม่ต้องรบกวนแอดมิน
+        <b>เรื่องอายุเครื่อง:</b> เครื่องทั่วไปหมดอายุใน <b>180 วัน</b> (แจ้งเตือนล่วงหน้า 7 วัน / 1 วันทาง Telegram) เมื่อเหลือ &lt;14 วัน ปุ่ม <b>🔄 ต่ออายุ</b> จะโผล่ให้ญาติกดต่อเองได้ทันที
       </div>
     </section>
 
     <!-- ═══ REQUEST INTERNET ═══ -->
-    <section id="sec-req-inet" data-keywords="ขอออกเน็ต ผ่านบ้าน exit node modal วัน ถาวร whatismyip 171.4.201.43">
+    <section id="sec-req-inet" data-keywords="ขอออกเน็ต ผ่านบ้าน exit node modal วัน ถาวร whatismyip">
       <h2>🌐 วิธีขอออกเน็ตผ่านบ้าน (Exit Node)</h2>
-      <p class="lead">เมื่อญาติไปต่างประเทศหรือใช้ Wi-Fi สาธารณะแล้วอยากมุดกลับ IP บ้าน (<code>171.4.201.43</code>) ต้องขออนุมัติแยกต่างหาก</p>
+      <p class="lead">เมื่อญาติไปต่างประเทศหรือใช้ Wi-Fi สาธารณะแล้วอยากมุดกลับ IP บ้าน (พร้อมระบบกันโฆษณา/SafeSearch) ต้องขออนุมัติแยกรายเครื่อง</p>
       <figure class="shot">
         <img src="guide-assets/03-request-internet-modal.png" alt="หน้าต่างขอออกเน็ตผ่านบ้านพร้อมพอยเตอร์">
         <figcaption><span>หน้าต่าง "ขอออกเน็ตผ่านบ้าน" หลังจากกดปุ่ม 🌐 ที่การ์ดเครื่อง</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
       </figure>
       <div class="legend-grid">
-        <div class="lg-item"><span class="num">1</span><div><b>เลือกระยะเวลา:</b> 1 วัน / 3 วัน / 7 วัน / 30 วัน หรือถาวร (แอดมินปรับลด-เพิ่มวันตอนอนุมัติได้)</div></div>
-        <div class="lg-item"><span class="num y">2</span><div><b>เหตุผล:</b> ข้อความนี้จะเด้งเข้า Telegram ให้แอดมินอ่านก่อนตัดสินใจ</div></div>
-        <div class="lg-item"><span class="num g">3</span><div><b>ส่งคำขอ:</b> พอแอดมินกดอนุมัติ ระบบส่งอีเมลแจ้ง และปุ่ม <b>QR บ้าน-ออกเน็ต</b> จะโผล่ทันที</div></div>
+        <div class="lg-item"><span class="num">1</span><div><b>เลือกระยะเวลา:</b> 1 / 3 / 7 / 30 วัน หรือถาวร (แอดมินปรับลด-เพิ่มวันก่อนอนุมัติได้)</div></div>
+        <div class="lg-item"><span class="num y">2</span><div><b>เหตุผล:</b> ข้อความนี้จะเด้งเข้า Telegram ให้แอดมินอ่านก่อนกดตัดสิน</div></div>
+        <div class="lg-item"><span class="num g">3</span><div><b>ส่งคำขอ:</b> พออนุมัติ ระบบส่งอีเมลแจ้ง และปุ่ม <b>QR บ้าน-ออกเน็ต</b> จะโผล่ทันที (พร้อมเตือนก่อนหมดอายุ 24 ชม.)</div></div>
       </div>
       <div class="callout warn">
-        <b>เตือนญาติเรื่องหมดเวลา:</b> พอครบกำหนด สิทธิ์ออกเน็ตจะตัดอัตโนมัติและมีอีเมลแจ้งเตือน <b>ให้ญาติสลับสวิตช์ในแอป WireGuard กลับไปที่ <code>บ้าน-แอป</code></b> (ถ้ายังเปิด <code>บ้าน-ออกเน็ต</code> ค้างไว้จะเล่นเน็ตไม่ได้เลย)
+        <b>เตือนญาติเรื่องหมดเวลา:</b> พอครบกำหนด สิทธิ์ออกเน็ตจะตัดอัตโนมัติ <b>ให้ญาติสลับสวิตช์ในแอป WireGuard กลับไปที่ <code>บ้าน-แอป</code></b> (ถ้ายังเปิด <code>บ้าน-ออกเน็ต</code> ค้างไว้จะเล่นเน็ตไม่ได้)
       </div>
     </section>
 
     <!-- ═══ ADMIN STATUS & APPROVALS ═══ -->
-    <section id="sec-approvals" data-keywords="สถานะระบบ firewall dns sync reconcile อนุมัติ ปฏิเสธ คิว คำขอ pending">
-      <h2>🩺 หน้าแอดมิน: สถานะระบบ & คิวรออนุมัติ</h2>
-      <p class="lead">จุดแรกที่ควรเช็กทุกครั้งที่เปิดหน้า <code>#admin</code> หรือได้รับแจ้งเตือนจาก Telegram</p>
+    <section id="sec-approvals" data-keywords="สถานะระบบ firewall dns doh cache ddns relay sync reconcile อนุมัติ ปฏิเสธ คิว คำขอ pending tc">
+      <h2>🩺 หน้าแอดมิน: สถานะระบบ (เฟส A–E) &amp; คิวรออนุมัติ</h2>
+      <p class="lead">จุดแรกที่เช็กสุขภาพทั้งระบบใน 3 วินาที: Firewall + <code>tc</code>, DNS + DoH + Cache Hit, DDNS Match, TCP Relay และคำขอที่รอตัดสิน</p>
       <figure class="shot">
-        <img src="guide-assets/04-admin-status-approvals.png" alt="หน้าแอดมินส่วนสถานะระบบและคิวรออนุมัติพร้อมพอยเตอร์">
-        <figcaption><span>การ์ดสถานะระบบ (Firewall/DNS) และคิวคำขอรออนุมัติทั้งหมด</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+        <img src="guide-assets/04-admin-status-approvals.png" alt="หน้าแอดมินส่วนสถานะระบบเฟส A-E และคิวรออนุมัติพร้อมพอยเตอร์">
+        <figcaption><span>การ์ดสถานะระบบ v2 (Firewall/tc, DNS DoH+Cache, DDNS, TCP Relay, ปุ่มควบคุมด่วน) และคิวรออนุมัติ</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
       </figure>
       <div class="legend-grid">
-        <div class="lg-item"><span class="num g">1</span><div><b>Firewall OK:</b> ต้องเป็นสีเขียวเสมอ ถ้าขึ้นสีแดง <b>FAIL</b> กดปุ่ม Sync แล้วดูวิธีแก้ที่ <a href="#ts-fw">#ts-fw</a></div></div>
-        <div class="lg-item"><span class="num b">2</span><div><b>DNS OK:</b> ตัวนับ <code>local</code> = ชื่อในบ้าน / <code>fwd</code> = ออก 1.1.1.1 / <code>fail</code> ถ้าพุ่งสูงให้เช็ก <a href="#ts-dns">#ts-dns</a></div></div>
-        <div class="lg-item"><span class="num">3</span><div><b>Sync ตอนนี้:</b> บังคับอัปเดต wg-easy + เขียน rules iptables ใหม่ทันที (ปกติทำเองทุก 30 วิ)</div></div>
-        <div class="lg-item"><span class="num y">4</span><div><b>ปรับวันก่อนอนุมัติ:</b> เช่นญาติขอ 30 วัน แต่แอดมินอยากให้แค่ 7 วัน เลือกเปลี่ยนตรงนี้ก่อนกดอนุมัติได้</div></div>
-        <div class="lg-item"><span class="num g">5</span><div><b>✅ อนุมัติ:</b> มีผลทันที ส่งอีเมลแจ้งผู้ขอ และสั่ง reconcile อัตโนมัติ</div></div>
-        <div class="lg-item"><span class="num r">6</span><div><b>✖ ไม่อนุมัติ:</b> จะเด้งถามเหตุผลเพื่อส่งกลับทางอีเมลให้ผู้ขอรู้</div></div>
+        <div class="lg-item"><span class="num g">1</span><div><b>Firewall OK · tc N:</b> กฎ <code>FV_FWD / FV_IN / FV_DNAT / FV_POST / ip6tables</code> และ <code>tc HTB</code> พร้อมใช้งาน ถ้าแดงดู <a href="#ts-fw">#ts-fw</a></div></div>
+        <div class="lg-item"><span class="num b">2</span><div><b>DNS OK · 🔐 DoH · ⚡ Cache % · 🚫 blocked:</b> แสดงสถานะ Split DNS 3 พอร์ต + การเข้ารหัส DoH + อัตรา Cache Hit ใน RAM + ยอดโดเมนที่ถูกบล็อก</div></div>
+        <div class="lg-item"><span class="num p">3</span><div><b>🌐 DDNS ตรง:</b> เช็ก IP บ้านจริงเทียบ <code>asri-minipc.thaiddns.com</code> ทุก 5 นาที ถ้าไม่ตรง 2 รอบติดจะเด้งแดง + แจ้ง Telegram</div></div>
+        <div class="lg-item"><span class="num">4</span><div><b>ปุ่มควบคุมด่วน:</b> <b>🧹 ล้าง Cache</b> (ล้าง DNS cache ใน RAM ทันทีหลังแก้ Allowlist/DNS) · <b>🌐 เช็ก DDNS</b> สด · <b>🔁 Sync ตอนนี้</b></div></div>
+        <div class="lg-item"><span class="num y">5</span><div><b>ปรับวันก่อนอนุมัติ:</b> แก้จำนวนวันออกเน็ตได้ทันที (เช่น ญาติขอ 7 วัน แต่ให้ 3 วัน)</div></div>
+        <div class="lg-item"><span class="num g">6</span><div><b>✅ อนุมัติ / ✖ ไม่อนุมัติ:</b> มีผลทันที ส่งอีเมลแจ้ง และ reconcile กฎอัตโนมัติ (หรือกดอนุมัติจาก Telegram ได้เลย)</div></div>
       </div>
     </section>
 
-    <!-- ═══ ADMIN USERS & DEVICES ═══ -->
-    <section id="sec-users" data-keywords="สมาชิก user ระงับ suspended แก้ บทบาท role deviceLimit พอร์ตเพิ่ม extraPorts 8123 home assistant">
-      <h2>👥 หน้าแอดมิน: จัดการสมาชิก & เปิดพอร์ตพิเศษ</h2>
-      <p class="lead">ควบคุมบัญชีญาติทุกคน ระงับสิทธิ์ทันทีเมื่อจำเป็น และเปิดสิทธิ์เข้าบริการพิเศษเช่น Home Assistant (8123)</p>
+    <!-- ═══ METRICS & DNS BLOCKLIST ═══ -->
+    <section id="sec-metrics-dns" data-keywords="สถิติ กราฟ metrics dns blocklist adblock oisd hagezi safesearch doh cache allowlist custom block">
+      <h2>📊 สถิติการใช้งาน &amp; DNS กันโฆษณา / SafeSearch / DoH <span class="new-tag">ใหม่</span></h2>
+      <p class="lead">ติดตามปริมาณข้อมูล VPN ย้อนหลัง, จัดการรายการบล็อกโฆษณา/เว็บผู้ใหญ่/พนัน (OISD + HaGeZi) และเพิ่มโดเมนยกเว้นเองได้ทันที</p>
       <figure class="shot">
-        <img src="guide-assets/05-admin-users-devices.png" alt="ตารางสมาชิกและเครื่องในวง family พร้อมพอยเตอร์">
-        <figcaption><span>ตารางสมาชิก (บน) และตารางเครื่องในวง family (ล่าง)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+        <img src="guide-assets/10-admin-metrics-dns.png" alt="การ์ดสถิติการใช้งานและ DNS Blocklist พร้อมพอยเตอร์">
+        <figcaption><span>กราฟ SVG ปริมาณข้อมูล VPN (7 วัน / 24 ชม.) และแผงควบคุม DNS Blocklist + Allow/Block เอง</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
       </figure>
       <div class="legend-grid">
-        <div class="lg-item"><span class="num r">1</span><div><b>ระงับ / เปิด:</b> กด <b>ระงับ</b> แล้วระบบลบ session + ปิด peer ทุกเครื่องของคนนั้นทันที (ใช้ตอนมือถือหาย)</div></div>
-        <div class="lg-item"><span class="num b">2</span><div><b>แก้:</b> เปิดหน้าต่างแก้ไขชื่อ บทบาท จำนวนเครื่องสูงสุด และพอร์ตเพิ่ม</div></div>
-        <div class="lg-item"><span class="num p">3</span><div><b>โปรไฟล์เครื่อง:</b> สลับระหว่าง <code>apps</code> (เว็บบ้าน) / <code>iot</code> (MQTT) / <code>full</code> (LAN บ้าน+เน็ต — ใช้เฉพาะแอดมิน!)</div></div>
-        <div class="lg-item"><span class="num">4</span><div><b>ออกเน็ต:</b> เปิด/ปิดสิทธิ์ออกเน็ตผ่านบ้านรายเครื่องได้ทันทีโดยไม่ต้องรอญาติขอ</div></div>
-        <div class="lg-item"><span class="num g">5</span><div><b>+180 วัน:</b> ต่ออายุให้เครื่องนั้นทันที (แก้ปัญหาเครื่องขึ้น <code>device-expired</code>)</div></div>
-        <div class="lg-item"><span class="num y">6</span><div><b>ปิด / เปิด:</b> ระงับเฉพาะเครื่องเดียว (เช่น แท็บเล็ตเลิกใช้) โดยที่เครื่องอื่นของญาติยังใช้ได้</div></div>
+        <div class="lg-item"><span class="num b">1</span><div><b>สลับช่วงเวลา:</b> ดูยอดรวมย้อนหลัง <b>7 วัน</b> หรือเจาะลึกรายชั่วโมง <b>24 ชม.</b></div></div>
+        <div class="lg-item"><span class="num">2</span><div><b>กราฟปริมาณข้อมูล:</b> ชี้เมาส์ (หรือแตะ) บนแต่ละแท่งเพื่อดูยอด ↓/↑ และจำนวนโดเมนที่ DNS บล็อกได้ในวัน/ชั่วโมงนั้น</div></div>
+        <div class="lg-item"><span class="num g">3</span><div><b>🔄 อัปเดต List:</b> ดึงรายการ Blocklist ล่าสุด (<b>OISD Small</b> + <b>HaGeZi Multi/Family</b>) ทันที ปกติอัปเดตอัตโนมัติทุกสัปดาห์</div></div>
+        <div class="lg-item"><span class="num p">4</span><div><b>สถิติการกรอง:</b> แสดงจำนวนโดเมนในชุดกันโฆษณา / ชุดเด็ก-พนัน, ยอดบล็อกสะสม และจำนวนครั้งที่บังคับ <b>SafeSearch</b> (Google/YouTube/Bing/DDG)</div></div>
+        <div class="lg-item"><span class="num y">5</span><div><b>Top Blocked:</b> 6 โดเมนโฆษณา/ตัวตามรอยที่โดนบล็อกบ่อยที่สุดในบ้าน</div></div>
+        <div class="lg-item"><span class="num b">6</span><div><b>⚙️ โดเมนยกเว้น / บล็อกเพิ่ม:</b> ถ้าแอป/เว็บไหนพังเพราะโดน Ad-Block (เช่น ลิงก์โปรโมชัน) ใส่โดเมนใน <b>Allowlist</b> แล้วกด <b>🧹 ล้าง Cache</b> หายทันที!</div></div>
+      </div>
+      <div class="callout ok">
+        <b>🔐 DoH + ⚡ TTL Cache (เฟส E):</b> คำขอ DNS ออกนอกบ้านทั้งหมดถูกห่อเข้ารหัส <b>DNS-over-HTTPS</b> (Cloudflare + Google fallback อัตโนมัติ และถอยกลับ UDP เมื่อ DoH ล่ม) ป้องกัน ISP แอบดู/ปลอม DNS พร้อมแคชตาม TTL ใน RAM สูงสุด 5,000 รายการ ทำให้เปิดเว็บเดิมซ้ำตอบใน &lt;1 ms!
+      </div>
+    </section>
+
+    <!-- ═══ DEVICES & ADVANCED CONFIG ═══ -->
+    <section id="sec-devices" data-keywords="เครื่อง devices โปรไฟล์ dns policy ออกเน็ต speed tc htb quota โควต้า curfew เคอร์ฟิว watch offline geoip anomaly ip แปลกหน้า wol rotate key magic link esp32">
+      <h2>🖥️ จัดการเครื่องในวง family &amp; ตั้งค่าขั้นสูง (เฟส B–E) <span class="new-tag">ใหม่</span></h2>
+      <p class="lead">ควบคุมทุกเครื่องแบบละเอียดรายเครื่อง: เปลี่ยนโปรไฟล์/โหมด DNS สด, ดู GeoIP ISP, จัดการ IP แปลกหน้า, ปลุกคอม, หมุนคีย์ และตั้งค่าขีดจำกัด</p>
+      <figure class="shot">
+        <img src="guide-assets/05-admin-users-devices.png" alt="ตารางเครื่องในวง family v2 และตารางสมาชิกพร้อมพอยเตอร์">
+        <figcaption><span>ตารางเครื่อง v2 (บน) พร้อมนโยบาย DNS/GeoIP/ปุ่มควบคุมครบชุด และตารางสมาชิก (ล่าง)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num y">1</span><div><b>ป้ายนโยบายเครื่อง:</b> มองเห็นทันทีว่าเครื่องไหนตั้ง <code>⚡Mbps</code>, <code>📊โควต้า</code>, <code>🕒เคอร์ฟิว</code>, <code>👁️เฝ้าหลุด</code>, <code>⚡WoL</code>, หรือกำลังติดป้ายแดง <code>🚨IPแปลก</code></div></div>
+        <div class="lg-item"><span class="num p">2</span><div><b>โปรไฟล์ &amp; โหมด DNS:</b> เปลี่ยน <code>apps / iot / full</code> (บน) และ <code>ไม่กรอง / กันโฆษณา / เด็ก+SafeSearch</code> (ล่าง) มีผลทันทีผ่าน DNAT พอร์ต 5454–5456</div></div>
+        <div class="lg-item"><span class="num b">3</span><div><b>⚙️ ตั้งค่าขั้นสูง:</b> เปิดหน้าต่างกำหนดความเร็ว, โควต้า, เคอร์ฟิว, เฝ้าหลุด, เตือน IP แปลก และ MAC Wake-on-LAN (ดูภาพถัดไป)</div></div>
+        <div class="lg-item"><span class="num g">4</span><div><b>⚡ ปลุก &amp; 🔗 ลิงก์ด่วน:</b> ส่ง Magic Packet ปลุกเครื่องที่ผูก MAC ไว้ · หรือสร้างลิงก์ 15 นาทีส่งเข้า LINE ให้ญาติสแกน QR</div></div>
+        <div class="lg-item"><span class="num r">5</span><div><b>🚨 GeoIP &amp; ปุ่ม ✅ ปกติ:</b> โชว์ประเทศ+ISP (<code>🌍 TH · AIS</code> หรือ <code>🌍 SG · Singtel</code>) ถ้าขึ้น <code>🚨IPแปลก</code> กด <b>✅ ปกติ</b> ถ้ารู้ว่าเจ้าของไปเที่ยวจริง หรือกด <b>🔄 คีย์</b> ดีดคนแอบใช้ออกทันที</div></div>
+        <div class="lg-item"><span class="num">6</span><div><b>🔄 คีย์ · 🛡️ TCP · 📡 ESP32:</b> หมุนคีย์ใหม่คง IP เดิม · เปิดหน้าโหลดสคริปต์ TCP Relay · โหลดไฟล์ <code>wg_config.h</code> สำหรับบอร์ด ESP32</div></div>
+        <div class="lg-item"><span class="num r">7</span><div><b>ระงับสมาชิก:</b> ลบ session และปิด VPN ทุกเครื่องของคนนั้นทันที (ใช้ตอนมือถือหาย)</div></div>
+        <div class="lg-item"><span class="num b">8</span><div><b>แก้สมาชิก:</b> ปรับบทบาท, จำนวนเครื่องสูงสุด และพอร์ตพิเศษ (<code>8123</code> Home Assistant / <code>8095</code> IoT Dashboard)</div></div>
       </div>
 
-      <h3 id="sec-devices">หน้าต่าง "แก้สมาชิก" (วิธีเปิดสิทธิ์ Home Assistant หรือเพิ่มเครื่อง)</h3>
+      <h3>หน้าต่าง "⚙️ ตั้งค่าขั้นสูง" ของแต่ละเครื่อง</h3>
+      <figure class="shot">
+        <img src="guide-assets/11-admin-device-config-modal.png" alt="หน้าต่างตั้งค่าขั้นสูงของเครื่อง (ความเร็ว โควต้า เคอร์ฟิว เฝ้าหลุด IP แปลก WoL) พร้อมพอยเตอร์">
+        <figcaption><span>เปิดขึ้นเมื่อกดปุ่ม <b>⚙️ ตั้งค่า</b> ที่แถวของเครื่องใดก็ได้ — บังคับผลจริงฝั่ง Server ทันทีที่กดบันทึก</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num">1</span><div><b>⚡ จำกัดความเร็ว (Mbps):</b> ใช้ Linux <code>tc HTB</code> บนอินเทอร์เฟซ <code>wg0</code> ในคอนเทนเนอร์ (ใส่ <code>0</code> = ไม่จำกัด) กันเครื่องเดียวดูดเน็ตบ้านหมด</div></div>
+        <div class="lg-item"><span class="num b">2</span><div><b>📊 โควต้าเน็ต/วัน (GB):</b> นับจาก 00:00 น. เวลาไทย เลือกได้ว่าพอเต็มให้ <b>ตัดเฉพาะออกเน็ต</b> (แอปบ้านยังเข้าได้) หรือ <b>ปิดเครื่องทั้งหมดจนเที่ยงคืน</b></div></div>
+        <div class="lg-item"><span class="num p">3</span><div><b>🕒 ตารางเวลา/เคอร์ฟิว:</b> เลือกช่วงเวลาไทย + วันในสัปดาห์ (เช่น มือถือเด็กเล่นเน็ตได้ 07:00–21:00) เลือกคุมเฉพาะออกเน็ตหรือทั้ง VPN</div></div>
+        <div class="lg-item"><span class="num y">4</span><div><b>👁️ เฝ้าเตือนหลุด (Dead-Man Alert):</b> ตั้งช่วงเวลา (เช่น <code>08:00-21:00</code> สำหรับคอมร้าน หรือ <code>24/7</code> สำหรับ ESP32) ถ้าเครื่องขาดเกิน X นาทีจะเด้งแจ้ง Telegram ทันที</div></div>
+        <div class="lg-item"><span class="num r">5</span><div><b>🚨 เตือน IP/ประเทศแปลกหน้า:</b> จับ 3 สัญญาณอันตราย — (1) ต่อจากต่างประเทศนอก TH, (2) สลับ 3+ IP ภายใน 15 นาที (สัญญาณก๊อปไฟล์ <code>.conf</code> เปิดซ้อน!), (3) เปลี่ยน ISP/วง IP กะทันหัน</div></div>
+        <div class="lg-item"><span class="num g">6</span><div><b>🏠 Wake-on-LAN:</b> ผูก MAC Address + Broadcast (<code>192.168.1.255</code>) + พอร์ต UDP (<code>9</code>) เพื่อให้ปุ่ม <b>⚡ ปลุก</b> โผล่ทั้งบนตารางเว็บและใน <code>/vpnlist</code> / <code>/vpnwol</code></div></div>
+      </div>
+    </section>
+
+    <!-- ═══ ADMIN USERS ═══ -->
+    <section id="sec-users" data-keywords="สมาชิก user ระงับ suspended แก้ บทบาท role deviceLimit พอร์ตเพิ่ม extraPorts 8123 8095 home assistant iot">
+      <h2>👥 จัดการสมาชิก &amp; เปิดพอร์ตพิเศษ (<code>8123</code> HA · <code>8095</code> IoT)</h2>
+      <p class="lead">วิธีเปิดสิทธิ์เข้า <b>Home Assistant (8123)</b> หรือ <b>IoT Dashboard (8095)</b> ให้สมาชิกที่ไว้ใจ (หลังเฟส E ตัว <code>/iot/</code> ถูกล็อกไว้ไม่ให้พนักงานร้านหรือสมาชิกทั่วไปเข้าโดยไม่ได้รับอนุญาต)</p>
       <figure class="shot">
         <img src="guide-assets/07-admin-edit-user-modal.png" alt="หน้าต่างแก้สมาชิกพร้อมพอยเตอร์ชี้พอร์ตพิเศษและบันทึก">
         <figcaption><span>หน้าต่างเปิดขึ้นเมื่อกดปุ่ม <b>แก้</b> ที่แถวของสมาชิก</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
       </figure>
       <div class="legend-grid">
-        <div class="lg-item"><span class="num b">1</span><div><b>บทบาท:</b> <code>member</code> สำหรับญาติ · <code>admin</code> เข้าหน้าจัดการทั้งหมดได้ (ตั้งเฉพาะคนที่ไว้ใจสุดๆ)</div></div>
+        <div class="lg-item"><span class="num b">1</span><div><b>บทบาท:</b> <code>member</code> สำหรับญาติ/พนักงาน · <code>admin</code> เข้าหน้าจัดการทั้งหมดได้ (ตั้งเฉพาะคนที่ไว้ใจสุดๆ)</div></div>
         <div class="lg-item"><span class="num y">2</span><div><b>จำนวนเครื่องสูงสุด:</b> ค่าเริ่มต้น 5 เครื่อง ปรับได้ 0–50 เครื่อง</div></div>
-        <div class="lg-item"><span class="num">3</span><div><b>พอร์ตบน homelab เพิ่ม:</b> ใส่เลขพอร์ตคั่นด้วยจุลภาค เช่น <code>8123</code> (Home Assistant)</div></div>
-        <div class="lg-item"><span class="num g">4</span><div><b>บันทึก:</b> ระบบอัปเดต iptables + DNAT บน VIP <code>10.10.10.1</code> ให้อัตโนมัติทันที</div></div>
+        <div class="lg-item"><span class="num">3</span><div><b>พอร์ตบน homelab เพิ่ม:</b> ใส่คั่นด้วยจุลภาค เช่น <code>8123</code> (Home Assistant) หรือ <code>8123,8095</code> (รวม IoT Dashboard)</div></div>
+        <div class="lg-item"><span class="num g">4</span><div><b>บันทึก:</b> อัปเดต <code>iptables</code> + DNAT บน VIP <code>10.10.10.1</code> และชื่อสั้น <code>ha.fam</code> / <code>iot.fam</code> ให้อัตโนมัติทันที</div></div>
       </div>
       <div class="callout bad">
-        <b>กฎความปลอดภัย:</b> อย่าให้โปรไฟล์ <code>full</code> กับเครื่องญาติเด็ดขาด เพราะมันเปิดทางเข้าวง LAN บ้าน (192.168.1.x), router, docker และหน้าจัดการทั้งหมด
+        <b>กฎความปลอดภัย:</b> อย่าให้โปรไฟล์ <code>full</code> กับเครื่องญาติหรือพนักงานร้านเด็ดขาด เพราะมันเปิดทางเข้าวง LAN บ้าน (<code>192.168.1.x</code>), router, docker และหน้าจัดการทั้งหมด · หากต้องการเปิดเฉพาะบางพอร์ตให้ใช้ <b>Scoped P2P ACL</b> ด้านล่างแทน!
+      </div>
+    </section>
+
+    <!-- ═══ SCOPED P2P & WAKE-ON-LAN ═══ -->
+    <section id="sec-p2p-wol" data-keywords="p2p acl ข้ามเครื่อง lan ชั่วคราว rdp 3389 ssh 9100 ปริ้นเตอร์ wake on lan wol magic packet mac arp สแกน lan ปลุกคอม">
+      <h2>🔀 กฎเชื่อมข้ามเครื่อง (Scoped P2P ACL) &amp; 🏠 Wake-on-LAN <span class="new-tag">ใหม่</span></h2>
+      <p class="lead">ค่าเริ่มต้นทุกเครื่องในวง family แยกขาดจากกัน (Client Isolation) — ใช้การ์ดนี้เปิดช่องคุยเฉพาะเครื่อง/พอร์ตแบบมีเวลาหมดอายุ และใช้การ์ด Wake-on-LAN ปลุกคอมบ้านหรือคอมร้านจากนอกบ้าน</p>
+      <figure class="shot">
+        <img src="guide-assets/12-admin-p2p-wol.png" alt="การ์ด Scoped P2P ACL และ Wake-on-LAN พร้อมผลสแกน LAN บ้านและพอยเตอร์">
+        <figcaption><span>ส่วนสร้างกฎเชื่อมข้ามเครื่อง/LAN ชั่วคราว (บน) และระบบ Wake-on-LAN พร้อมสแกน ARP ใน LAN บ้าน (ล่าง)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num b">1</span><div><b>เลือกต้นทาง → ปลายทาง:</b> เลือกเครื่องต้นทาง แล้วเลือกปลายทางเป็นอีกเครื่องในวง VPN หรือกรอก IP ใน LAN บ้าน (เช่น <code>192.168.1.50</code>)</div></div>
+        <div class="lg-item"><span class="num">2</span><div><b>พอร์ต · โปรโตคอล · อายุชั่วคราว:</b> ระบุพอร์ตเฉพาะ เช่น <code>3389</code> (RDP ซ่อมคอม), <code>22</code> (SSH), <code>9100</code> (ปริ้นเตอร์) แล้วตั้งหมดอายุ <b>2 ชม.</b> อัตโนมัติ</div></div>
+        <div class="lg-item"><span class="num r">3</span><div><b>ยกเลิกทันที:</b> กดปุ่ม <b>ยกเลิก</b> เพื่อถอดกฎออกจาก <code>FV_FWD</code> ทันทีที่ซ่อมเสร็จ</div></div>
+        <div class="lg-item"><span class="num p">4</span><div><b>🔍 สแกน LAN บ้าน:</b> อ่าน ARP neighbor table ของ <code>homelab</code> เพื่อดึง IP + MAC Address ของคอมในบ้านมาให้เลือก</div></div>
+        <div class="lg-item"><span class="num y">5</span><div><b>แตะเพื่อเติม MAC:</b> คลิกที่ปุ่ม IP·MAC ที่สแกนเจอ ระบบจะกรอกช่อง MAC และ Broadcast <code>192.168.1.255</code> ให้อัตโนมัติ</div></div>
+        <div class="lg-item"><span class="num g">6</span><div><b>⚡ ปลุกคอม:</b> ส่ง Magic Packet (UDP พอร์ต 9) ปลุกคอมทันที — คอมบ้านใช้ <code>192.168.1.255</code> · คอมร้านใช้ IP/DDNS ที่ forward UDP 9 ไว้</div></div>
+      </div>
+      <div class="callout warn">
+        <b>ข้อควรจำ 2 เรื่อง:</b> (1) หลังเพิ่มกฎ P2P ถ้าเครื่องต้นทางต่อโหมด <code>บ้าน-แอป</code> ให้สแกน QR / โหลด <code>.conf</code> ใหม่เพื่อรับเส้นทาง <code>AllowedIPs</code> ไปหา IP ปลายทาง · (2) คอมปลายทางที่จะใช้ Wake-on-LAN ต้องเปิด <b>Wake on PCI-E / LAN</b> ใน BIOS และต่อสาย LAN ไว้
+      </div>
+    </section>
+
+    <!-- ═══ TCP RELAY & MAGIC LINK ═══ -->
+    <section id="sec-relay-magic" data-keywords="tcp tls relay wss fallback udp 51820 wifi โรงแรม ออฟฟิศ fv-relay magic link ลิงก์ด่วน 15 นาที anti preview rotate key หมุนคีย์">
+      <h2>🛡️ โหมดสำรอง TCP/TLS Relay &amp; 🔗 ลิงก์ตั้งค่าด่วน 15 นาที <span class="new-tag">ใหม่</span></h2>
+      <p class="lead">แก้ 2 ปัญหาคลาสสิกหน้างาน: Wi-Fi โรงแรม/ออฟฟิศบล็อก WireGuard UDP 51820 และญาติไม่สะดวกเข้าอีเมลรับรหัส OTP เอง</p>
+      <figure class="shot">
+        <img src="guide-assets/13-member-relay-magic.png" alt="หน้าต่างโหมดสำรอง TCP/TLS Relay และลิงก์ตั้งค่าด่วน 15 นาทีกันบอทพรีวิว พร้อมพอยเตอร์">
+        <figcaption><span>โหมดสำรอง TCP/TLS Relay วิ่งผ่าน WSS :10000 (ซ้าย) และลิงก์ตั้งค่าด่วน 15 นาทีพร้อมหน้ายืนยันกันบอทพรีวิว (ขวา)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num">1</span><div><b>โหลด <code>fv-relay.py</code> + <code>*-tcp.conf</code>:</b> สคริปต์ใช้ Python 3 stdlib ล้วนไม่ต้อง <code>pip install</code> รันทิ้งไว้ในเทอร์มินัลแล้วเปิด tunnel <code>*-tcp.conf</code> ใน WireGuard แพ็กเก็ตจะถูกห่อวิ่งผ่าน WSS/TLS พอร์ต <code>:10000</code> ทะลุไฟร์วอลล์โรงแรมโดยไม่ต้องเช่า VPS</div></div>
+        <div class="lg-item"><span class="num y">2</span><div><b>ผูกกับ PublicKey เครื่อง:</b> โทเค็นในสคริปต์ Relay ผูกตรงกับคีย์ของเครื่องนั้น หากกด <b>🔄 หมุนคีย์ใหม่ (Rotate Key)</b> สคริปต์และไฟล์ <code>.conf</code> เก่าจะใช้ไม่ได้ทันที</div></div>
+        <div class="lg-item"><span class="num b">3</span><div><b>ลิงก์ตั้งค่าด่วน 15 นาที:</b> แอดมินกดสร้างจากเว็บหรือ <code>/vpnlist</code> ใน Telegram เลือกได้ทั้ง <b>🏠 บ้าน-แอป</b> และ <b>🌐 บ้าน-ออกเน็ต</b> (เปิดได้สูงสุด 3 ครั้งใน 15 นาที และกดยกเลิกก่อนหมดเวลาได้)</div></div>
+        <div class="lg-item"><span class="num g">4</span><div><b>Anti-Preview Guard:</b> หน้าเว็บจะไม่ส่ง QR/PrivateKey ตอนถูก <code>GET</code> เพื่อกันบอทพรีวิวของ LINE/Telegram แอบกินโควต้าหรือดูดกุญแจ — ต้องให้ญาติกดปุ่มสีเขียว (<code>POST</code>) ถึงจะแสดง QR</div></div>
+      </div>
+    </section>
+
+    <!-- ═══ TELEGRAM CONTROL CENTER ═══ -->
+    <section id="sec-telegram" data-keywords="telegram bot lifeos vpn vpnlist vpnwol vpnlogin vpnstatus อนุมัติ สลับ dns ลิงก์ด่วน ปลุกคอม geoip แปลกหน้า">
+      <h2>🤖 ศูนย์ควบคุมผ่าน Telegram (<code>lifeos-bot</code>) <span class="new-tag">ใหม่</span></h2>
+      <p class="lead">คุมงานเกือบ 100% จากแชท Telegram บนมือถือได้ทันทีโดยไม่ต้องเปิดคอม มีครบทั้งคำสั่ง, ปุ่มกดสด และแจ้งเตือนภัยอัตโนมัติ</p>
+      <figure class="shot">
+        <img src="guide-assets/14-telegram-control.png" alt="ศูนย์ควบคุม Family VPN ผ่าน Telegram 4 การ์ดจริงพร้อมพอยเตอร์">
+        <figcaption><span>4 การ์ดควบคุมจริงใน Telegram: อนุมัติพร้อมตั้ง DNS · คุมรายเครื่อง <code>/vpnlist</code> · เตือนภัย IP แปลกหน้า · ทางลัด <code>/vpnlogin</code> &amp; <code>/vpnwol</code></span><span class="hint">คลิกเพื่อซูม</span></figcaption>
+      </figure>
+      <div class="legend-grid">
+        <div class="lg-item"><span class="num g">1</span><div><b>อนุมัติพร้อมตั้งโหมด DNS:</b> เวลามีสมาชิกใหม่ขอเข้าวง เลือกกดได้ทันทีว่าจะให้ติดโปรไฟล์ <b>🛡️ กันโฆษณา</b>, <b>👨‍👩‍👧 เด็ก</b>, หรือ <b>🔓 ไม่กรอง</b> เป็นค่าเริ่มต้น</div></div>
+        <div class="lg-item"><span class="num p">2</span><div><b>สลับ DNS รายเครื่องสด (<code>/vpnlist</code>):</b> แตะสลับ <code>🔓 ไม่กรอง</code> / <code>🛡️ โฆษณา</code> / <code>👨‍👩‍👧 เด็ก</code> ได้จากแชท (เครื่องหมาย <code>✓</code> บอกโหมดปัจจุบัน)</div></div>
+        <div class="lg-item"><span class="num b">3</span><div><b>ลิงก์ด่วน · ปลุกคอม · ระงับ:</b> กด <b>🔗 ลิงก์ด่วน 15น.</b> ได้ลิงก์ส่งต่อเข้า LINE ทันที · กด <b>⚡ ปลุกเครื่อง</b> · หรือตัดออกเน็ต/ระงับเครื่องใน 1 จิ้ม</div></div>
+        <div class="lg-item"><span class="num r">4</span><div><b>รับมือ IP/ประเทศแปลกหน้าทันที:</b> ถ้าเจอต่อจากต่างประเทศหรือสลับ 3+ IP ใน 15 นาที กด <b>🔄 หมุนคีย์ + ระงับทันที</b> ดีดผู้บุกรุกออกเดี๋ยวนั้น หรือกด <b>✅ ปกติ</b> ถ้ารู้ว่าเจ้าของเดินทาง</div></div>
+        <div class="lg-item"><span class="num">5</span><div><b><code>/vpnlogin</code> (เข้าแอดมิน 5G ใน 1 แตะ):</b> ออกลิงก์ใช้ครั้งเดียวหมดอายุ 3 นาที พาเข้า <code>:8443/vpn/#admin</code> โดยไม่ต้องเปิดแอป Tailscale และไม่ชนแอปฝากขาย</div></div>
+        <div class="lg-item"><span class="num y">6</span><div><b><code>/vpnwol</code> (ปลุกคอมบ้าน/ร้าน):</b> แสดงปุ่มปลุกคอมทุกเครื่องที่บันทึก MAC Address ไว้</div></div>
+      </div>
+      <div class="scroll">
+        <table>
+          <tr><th>คำสั่ง Telegram</th><th>หน้าที่</th></tr>
+          <tr><td><code>/vpn</code></td><td>แสดงคิวคำขอที่ค้างอยู่พร้อมปุ่มอนุมัติ/ไม่อนุมัติ (ถ้าไม่มีคิวค้างจะโชว์สถานะระบบ <code>/vpnstatus</code> ให้เลย)</td></tr>
+          <tr><td><code>/vpnstatus</code></td><td>เช็กสุขภาพสด: Firewall, DNS (DoH + Cache %), DDNS, ยอดบล็อกโฆษณา, TCP Relay, จำนวนเครื่องออนไลน์</td></tr>
+          <tr><td><code>/vpnlist</code></td><td>แสดงการ์ดคุมรายเครื่องทุกเครื่อง (สลับ DNS, ลิงก์ด่วน 15น., ปลุก WoL, ตัดออกเน็ต, เปิด-ปิดเฝ้าหลุด, ระงับ)</td></tr>
+          <tr><td><code>/vpnwol</code></td><td>เปิดรายการปุ่มกด <b>⚡ ปลุกคอม</b> บ้าน/ร้านด้วย Wake-on-LAN</td></tr>
+          <tr><td><code>/vpnlogin</code></td><td>ขอลิงก์ล็อกอินหน้าแอดมิน <code>:8443</code> แบบครั้งเดียว (3 นาที · จำยาว 30 วัน)</td></tr>
+        </table>
       </div>
     </section>
 
     <!-- ═══ INVITES & LEGACY ═══ -->
     <section id="sec-invites" data-keywords="ลิงก์เชิญ invite คัดลอก ยกเลิก revoke peer เดิม legacy lab-dashboard audit">
       <h2>🎟️ ลิงก์เชิญ · Peer เดิม · Audit log</h2>
-      <p class="lead">วิธีชวนญาติแบบปลอดภัยไม่ต้องมานั่งรออนุมัติทีละคน พร้อมจุดดูประวัติการใช้งานทั้งหมด</p>
+      <p class="lead">วิธีชวนญาติแบบปลอดภัยไม่ต้องมานั่งรออนุมัติทีละคน พร้อมจุดตรวจสอบประวัติการทำงานย้อนหลังทั้งหมด</p>
       <figure class="shot">
         <img src="guide-assets/06-admin-invites-legacy.png" alt="ส่วนลิงก์เชิญ Peer เดิม และ Audit log พร้อมพอยเตอร์">
         <figcaption><span>ส่วนสร้างลิงก์เชิญ (บน) · ตาราง Peer เดิม (กลาง) · Audit log (ล่าง)</span><span class="hint">คลิกเพื่อซูม</span></figcaption>
@@ -455,64 +573,83 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
         <div class="lg-item"><span class="num">1</span><div><b>ล็อกอีเมล:</b> ถ้าระบุอีเมล ลิงก์นี้ใช้ได้เฉพาะอีเมลนั้น (ปลอดภัยสุด) · เว้นว่างถ้าจะโยนเข้ากลุ่มไลน์</div></div>
         <div class="lg-item"><span class="num y">2</span><div><b>อายุลิงก์:</b> แนะนำ <b>7 วัน</b> เพื่อลดความเสี่ยงลิงก์เก่าหลุด</div></div>
         <div class="lg-item"><span class="num b">3</span><div><b>จำนวนคนใช้:</b> ส่งส่วนตัวเลือก <b>1 คน</b> · ส่งกลุ่มไลน์ครอบครัวเลือก <b>5</b> หรือ <b>20 คน</b></div></div>
-        <div class="lg-item"><span class="num g">4</span><div><b>สร้างลิงก์:</b> กดปุ๊บระบบคัดลอกลิงก์ลง Clipboard ให้อัตโนมัติ (ติ๊กส่งอีเมลเชิญได้ถ้าใส่ช่องอีเมล)</div></div>
+        <div class="lg-item"><span class="num g">4</span><div><b>สร้างลิงก์:</b> กดปุ๊บคัดลอกลง Clipboard อัตโนมัติ (ติ๊กส่งอีเมลเชิญได้ถ้าใส่ช่องอีเมล)</div></div>
         <div class="lg-item"><span class="num r">5</span><div><b>ยกเลิก:</b> กดทันทีถ้าส่งผิดกลุ่มหรือลิงก์หลุดออกไปข้างนอก</div></div>
       </div>
 
       <h3 id="sec-legacy">🔑 Peer เดิม (นอกระบบ family)</h3>
-      <p>ตารางนี้แสดง peer เก่าของเจ้าของบ้านที่ IP ต่ำกว่า <code>10.10.10.128</code> (เช่น <code>Poco-Asri-Pc</code>, <code>Asri-Pc</code>) ระบบ <code>family-vpn</code> <b>อ่านอย่างเดียว ไม่ไปยุ่งหรือลบ</b> — หากต้องการแก้ไขต้องไปจัดการใน <code>lab-dashboard</code> (<code>WG_CLIENT_POLICIES</code>)</p>
+      <p>ตารางนี้แสดง peer เก่าของเจ้าของบ้านที่ IP ต่ำกว่า <code>10.10.10.128</code> (เช่น <code>Poco-Asri-Pc</code>, <code>Asri-Pc</code>) ระบบ <code>family-vpn</code> <b>อ่านอย่างเดียว ไม่ไปยุ่งหรือลบ</b> — หากต้องการแก้ไขให้จัดการใน <code>lab-dashboard</code> (<code>WG_CLIENT_POLICIES</code>)</p>
 
       <h3 id="sec-audit">📜 การอ่าน Audit log (ย้อนหลัง 200 รายการ)</h3>
       <div class="scroll">
         <table>
           <tr><th>action</th><th>แปลว่าอะไร</th></tr>
-          <tr><td><code>otp.sent</code></td><td>มีการขอรหัส OTP ทางอีเมล (เช็ก IP ต้นทางได้ถ้าเจอสแปม)</td></tr>
-          <tr><td><code>login</code> / <code>user.signup</code></td><td>ล็อกอินสำเร็จ / มีสมาชิกใหม่สมัครเข้ามา (ดู <code>via</code> และ <code>invite</code>)</td></tr>
-          <tr><td><code>device.create</code> / <code>device.remove</code></td><td>เพิ่มหรือลบเครื่องในวง family</td></tr>
-          <tr><td><code>device.config</code></td><td>มีการกดเปิดดู QR หรือดาวน์โหลดไฟล์ <code>.conf</code> (ระวังถ้าคนอื่นมากดดูบ่อย)</td></tr>
-          <tr><td><code>request.approved</code> / <code>request.denied</code></td><td>แอดมินตัดสินคำขอแล้ว</td></tr>
-          <tr><td><code>device.expired</code> / <code>internet.expired</code></td><td>ระบบตัดอายุเครื่องหรือสิทธิ์ออกเน็ตอัตโนมัติ</td></tr>
-          <tr><td><code>device.vanished</code></td><td>มีใครไปลบ peer ใน wg-easy ตรงๆ จนหายไป ระบบเลยซิงก์เป็น <code>removed</code></td></tr>
+          <tr><td><code>otp.sent</code> / <code>login</code> / <code>user.signup</code></td><td>ขอ OTP / ล็อกอินสำเร็จ / สมาชิกใหม่สมัครเข้ามา (ดู <code>via</code>, IP และ <code>invite</code>)</td></tr>
+          <tr><td><code>admin.login_link</code></td><td>มีการสร้างหรือกดใช้ลิงก์ <code>/vpnlogin</code> จาก Telegram เพื่อเข้าหน้าแอดมิน <code>:8443</code></td></tr>
+          <tr><td><code>device.create</code> / <code>device.remove</code> / <code>device.rotate</code></td><td>เพิ่ม, ลบ หรือ <b>หมุนคีย์ใหม่ (Rotate Key)</b> ของเครื่อง</td></tr>
+          <tr><td><code>device.config</code> / <code>magic_link.*</code></td><td>มีการเปิดดู QR / โหลด <code>.conf</code> หรือสร้าง/เปิดใช้ลิงก์ด่วน 15 นาที</td></tr>
+          <tr><td><code>request.approved</code> / <code>request.denied</code></td><td>แอดมินตัดสินคำขอ (ทั้งจากหน้าเว็บและจากปุ่มใน Telegram)</td></tr>
+          <tr><td><code>p2p.add</code> / <code>p2p.revoke</code> / <code>wol.wake</code></td><td>เพิ่ม-ยกเลิกกฎเชื่อมข้ามเครื่อง P2P หรือสั่งปลุกคอมด้วย Wake-on-LAN</td></tr>
+          <tr><td><code>anomaly.*</code> / <code>device.trust</code></td><td>ตรวจพบ IP/ประเทศแปลกหน้าหรือสลับหลาย IP / แอดมินกดยืนยันว่าปกติ</td></tr>
+          <tr><td><code>device.expired</code> / <code>internet.expired</code> / <code>device.vanished</code></td><td>ระบบตัดอายุเครื่องหรือสิทธิ์ออกเน็ตอัตโนมัติ / peer ถูกลบตรงจาก wg-easy</td></tr>
         </table>
       </div>
     </section>
 
     <!-- ═══ MOBILE ADMIN ═══ -->
-    <section id="sec-mobile" data-keywords="มือถือ mobile telegram ลิงก์ แอดมิน">
-      <h2>📲 ใช้งานหน้าแอดมินผ่านมือถือ</h2>
-      <p class="lead">เวลาแจ้งเตือนเด้งใน Telegram แล้วกดลิงก์ <code>#admin</code> จากมือถือนอกบ้าน หน้าจอจะจัดเรียงให้อ่านง่ายแบบนี้</p>
+    <section id="sec-mobile" data-keywords="มือถือ mobile telegram ลิงก์ แอดมิน 8443 ฝากขาย pwa android homelab">
+      <h2>📲 ใช้งานหน้าแอดมินผ่านมือถือ (5G ไม่เปิด Tailscale &amp; ไม่ชนฝากขาย)</h2>
+      <p class="lead">ออกแบบให้เปิดได้ 2 ทางหลักโดยไม่ต้องเปิดแอป Tailscale แยก และไม่โดนแอป PWA "ฝากขายหน่อยนะ" แย่งเปิด</p>
       <div class="split-mobile">
         <figure class="shot" style="margin:0">
-          <img src="guide-assets/08-mobile-admin-overview.png" alt="มุมมองหน้าแอดมินบนมือถือ 390px พร้อมพอยเตอร์">
-          <figcaption><span>มุมมองมือถือ (410px)</span><span class="hint">ซูม</span></figcaption>
+          <img src="guide-assets/08-mobile-admin-overview.png" alt="มุมมองหน้าแอดมิน v2 บนมือถือ 410px พร้อมพอยเตอร์">
+          <figcaption><span>มุมมองมือถือ (410px · เฟส A–E)</span><span class="hint">ซูม</span></figcaption>
         </figure>
         <div>
           <div class="legend-grid" style="grid-template-columns:1fr">
             <div class="lg-item"><span class="num b">1</span><div><b>ปุ่มคู่มือแอดมิน:</b> อยู่แถวแท็บบนสุด เปิดดูวิธีแก้ปัญหาจากมือถือได้ตลอดเวลา</div></div>
-            <div class="lg-item"><span class="num">2</span><div><b>กด Sync ตอนนี้:</b> สั่งซิงก์ iptables จากมือถือได้ทันทีถ้า Firewall ขึ้นแดง</div></div>
-            <div class="lg-item"><span class="num g">3</span><div><b>กดอนุมัติในคลิกเดียว:</b> คำขอที่ค้างอยู่จะเรียงจากใหม่สุดลงมาข้างล่าง ตารางกว้างๆ เลื่อนซ้าย-ขวาได้</div></div>
+            <div class="lg-item"><span class="num g">2</span><div><b>สถานะสดครบชุด:</b> ดู Firewall, DNS DoH + Cache %, DDNS และ TCP Relay จากจอมือถือได้ทันที</div></div>
+            <div class="lg-item"><span class="num">3</span><div><b>ปุ่มควบคุมด่วน:</b> ล้างแคช DNS, เช็ก DDNS สด หรือกด Sync กฎ firewall ได้จากมือถือ</div></div>
+            <div class="lg-item"><span class="num g">4</span><div><b>อนุมัติในคลิกเดียว:</b> คำขอค้างจะเรียงอยู่บนสุด ตารางกว้างๆ เลื่อนซ้าย-ขวาได้</div></div>
           </div>
-          <div class="callout">
-            <b>ทริก:</b> เปิด <code>https://homelab.tail285279.ts.net:8443/vpn/#admin</code> บน Chrome/Safari (หรือกดลิงก์จาก <code>/vpnlogin</code> ใน Telegram) แล้วกด "เพิ่มลงหน้าจอหลัก" (Add to Home Screen) จะได้แอป <b>VPN Admin</b> แยกต่างหาก ใช้งานได้ทั้ง 5G และ Wi-Fi โดยไม่ต้องเปิดแอป Tailscale แยก และไม่ชนกับแอป "ฝากขายหน่อยนะ" ที่อยู่พอร์ต <code>:10000</code>! หรือเปิดผ่านแอป <b>Homelab</b> → <b>Family VPN Admin</b> ก็เข้าได้อัตโนมัติทันที!
+          <div class="callout ok">
+            <b>2 วิธีเข้าบนมือถือที่สะดวกที่สุด:</b><br>
+            1. <b>ทำไอคอนแอป "VPN Admin" แยกบนหน้าจอโฮม:</b> พิมพ์ <code>/vpnlogin</code> ใน Telegram → แตะเปิด <code>https://homelab.tail285279.ts.net:8443/vpn/#admin</code> บน Chrome/Safari → กด <b>เพิ่มลงหน้าจอหลัก</b> (Add to Home Screen) จะได้แอป <b>VPN Admin</b> ใช้ได้ทั้ง 5G/Wi-Fi ไม่ต้องเปิด Tailscale และไม่ชนแอป "ฝากขายหน่อยนะ" ที่อยู่พอร์ต <code>:10000</code><br>
+            2. <b>เปิดในแอป Homelab:</b> เข้าเมนู <b>Applications → 🛡️ Family VPN Admin</b> (หรือการ์ด WireGuard) ล็อกอินแอดมินอัตโนมัติทันทีผ่าน <code>lab_session</code>
           </div>
         </div>
       </div>
     </section>
 
+    <!-- ═══ PHASE A-E SUMMARY ═══ -->
+    <section id="sec-v2" data-keywords="เฟส a b c d e ddns watchdog backup adblock dns doh cache safesearch fam quota speed tc curfew p2p rotate key magic link relay tcp wss esp32 telegram wol geoip ufw ipv6">
+      <h2>🚀 สรุปฟีเจอร์ขั้นสูงครบทุกเฟส (เฟส A–E)</h2>
+      <p class="lead">ตารางอ้างอิงเร็วสำหรับตรวจสอบว่าแต่ละเฟสทำอะไรบ้างและกดใช้งานตรงไหน</p>
+      <div class="scroll"><table>
+        <tr><th>เฟส / ฟีเจอร์</th><th>ทำงานยังไง / กดใช้ตรงไหน</th></tr>
+        <tr><td><b>🛡️ เฟส A: Watchdog + Backup + DDNS + เตือนหมดอายุ</b></td><td>Cron ทุก 5 นาทีรัน <code>family-vpn-watchdog</code> เช็ก <code>/healthz</code> รีสตาร์ต PM2 อัตโนมัติถ้าค้าง + เก็บ snapshot 7 วัน (0600) ใน <code>~/.config/family-vpn/backups/</code> คู่กับ GPG Backup ขึ้น Google Drive · เช็ก DDNS ทุก 5 นาที · เตือนหมดอายุล่วงหน้า 7 วัน / 1 วัน / ออกเน็ต 24 ชม.</td></tr>
+        <tr><td><b>🚫 เฟส B: DNS กันโฆษณา + SafeSearch + <code>.fam</code></b></td><td>Split DNS 3 พอร์ต (<code>5454</code> ไม่กรอง / <code>5455</code> OISD Ad-Block / <code>5456</code> เด็ก+พนัน+SafeSearch) + Custom Allow/Block · ชื่อสั้น <code>pos.fam</code>, <code>english.fam</code>, <code>files.fam</code>, <code>ha.fam</code>, <code>iot.fam</code>, <code>vpn.fam</code></td></tr>
+        <tr><td><b>⚡ เฟส B: ความเร็ว + โควต้า + เคอร์ฟิว + เฝ้าหลุด</b></td><td>กด <b>⚙️ ตั้งค่า</b> รายเครื่อง: จำกัดความเร็วด้วย Linux <code>tc HTB</code>, โควต้า GB/วัน (รีเซ็ตเที่ยงคืนไทย), ตารางเวลาไทย, และ <b>👁️ เฝ้าหลุด</b> แจ้ง Telegram เมื่อคอมร้านหรือ IoT หายเกิน X นาที</td></tr>
+        <tr><td><b>🔀 เฟส C: Scoped P2P + หมุนคีย์ + ลิงก์ด่วน + TCP Relay</b></td><td>เปิดช่องข้ามเครื่อง/LAN เฉพาะพอร์ตแบบตั้งหมดอายุได้ · หมุนคีย์ใหม่คง IP เดิม · ลิงก์ด่วน 15 นาที (Anti-Preview) · โหมดสำรอง TCP/TLS (<code>fv-relay.py</code> ผ่าน WSS <code>:10000</code> ทะลุ Wi-Fi บล็อก UDP)</td></tr>
+        <tr><td><b>📡 เฟส D: ESP32 Ready-to-Flash</b></td><td>อุปกรณ์ <code>iot</code> โหลดไฟล์ <b><code>wg_config.h</code></b> ไปวางใน Arduino/ESP-IDF ได้เลย ชี้ MQTT ตรงไป <code>lab-emqx</code> (<code>172.19.0.6:1883/8883</code>) + อายุคีย์ 10 ปี + เฝ้าหลุด 24/7</td></tr>
+        <tr><td><b>🔒 เฟส E: ล็อก <code>/iot/</code> + UFW + IPv6 Lock + <code>FV_POST</code></b></td><td>ล็อก auth <code>/iot/</code>, <code>/os/</code>, <code>/portainer/</code> ใน Caddy · แยก IoT Dashboard (<code>8095</code>) เป็น Extra Service · จำกัด UFW พอร์ต <code>8095/8099</code> เฉพาะ LAN/VPN/Docker · บังคับ <code>FV_POST MASQUERADE</code> และ <code>ip6tables</code> กัน IPv6 leak</td></tr>
+        <tr><td><b>🚨 เฟส E: GeoIP / จับก๊อป <code>.conf</code> + WoL + DoH/Cache + Telegram</b></td><td>โชว์ <code>🌍 ประเทศ · ISP</code> สด + เตือน IP ต่างประเทศหรือสลับ 3+ IP/15น. พร้อมปุ่มหมุนคีย์+ระงับทันที · Wake-on-LAN สแกน ARP ใน LAN + <code>/vpnwol</code> · DNS เข้ารหัส <b>DoH + TTL Cache</b> · Telegram คุมครบ <code>/vpn</code> <code>/vpnlist</code> <code>/vpnwol</code> <code>/vpnlogin</code></td></tr>
+      </table></div>
+    </section>
+
     <!-- ═══ GOOGLE LOGIN ═══ -->
-    <section id="sec-google" data-keywords="google oauth login clientId clientSecret redirect uri เปิดปุ่ม">
-      <h2>🔵 ตั้งค่าเพิ่ม: เปิดปุ่ม Login ด้วย Google</h2>
-      <p class="lead">ตอนนี้ระบบใช้รหัส OTP ทางอีเมลได้ครบ 100% อยู่แล้ว แต่ถ้าอยากได้ปุ่ม "เข้าด้วยบัญชี Google" ทีเดียวจบ ให้ทำตามนี้</p>
+    <section id="sec-google" data-keywords="google oauth login clientId clientSecret redirect uri เปิดปุ่ม 10000">
+      <h2>🔵 ตั้งค่า/ดูแล: ปุ่ม Login ด้วย Google (OAuth)</h2>
+      <p class="lead">ตอนนี้เปิดใช้งานแล้วบนพอร์ต <code>:10000/vpn/</code> (และจงใจซ่อนบน <code>:8443</code> เพื่อไม่ให้แอดมินเด้งกลับไปชนแอปฝากขายบน <code>:10000</code>) หากต้องย้ายหรือสร้าง OAuth Client ใหม่ทำตามนี้</p>
       <ol>
-        <li>เข้า <b>Google Cloud Console</b> → สร้างโปรเจกต์ใหม่ (หรือเลือกที่มีอยู่) → เมนู <b>APIs & Services → OAuth consent screen</b> ตั้งเป็น External แล้วเพิ่มอีเมลทดสอบหรือเผยแพร่แอป</li>
-        <li>ไปที่ <b>Credentials → Create Credentials → OAuth client ID</b> เลือกชนิด <b>Web application</b></li>
+        <li>เข้า <b>Google Cloud Console</b> → <b>APIs &amp; Services → OAuth consent screen</b> (External) → <b>Credentials → Create OAuth client ID (Web application)</b></li>
         <li>ช่อง <b>Authorized redirect URIs</b> ใส่ค่านี้เป๊ะๆ:
           <div class="codeblock">
             <div class="bar"><span>Redirect URI</span><button class="copy-btn" data-copy="https://homelab.tail285279.ts.net:10000/vpn/auth/google/callback">คัดลอก</button></div>
             <pre>https://homelab.tail285279.ts.net:10000/vpn/auth/google/callback</pre>
           </div>
         </li>
-        <li>นำ <code>clientId</code> และ <code>clientSecret</code> ใส่ใน <code>~/.config/family-vpn/config.json</code> ภายใต้คีย์ <code>"google"</code> แล้วสั่ง <code>pm2 restart family-vpn</code></li>
+        <li>ใส่ <code>clientId</code> และ <code>clientSecret</code> ลงใน <code>~/.config/family-vpn/config.json</code> ภายใต้คีย์ <code>"google"</code> แล้วสั่ง <code>pm2 restart family-vpn</code></li>
       </ol>
       <div class="codeblock">
         <div class="bar"><span>ตัวอย่างบางส่วนของ ~/.config/family-vpn/config.json</span><button class="copy-btn" data-copy='"google": {\n  "clientId": "XXXX.apps.googleusercontent.com",\n  "clientSecret": "GOCSPX-XXXX"\n}'>คัดลอก</button></div>
@@ -524,92 +661,95 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
     </section>
 
     <!-- ═══ IOT ═══ -->
-    <section id="sec-iot" data-keywords="iot esp32 mqtt 1883 8883 rf ir เซนเซอร์ โปรไฟล์">
+    <section id="sec-iot" data-keywords="iot esp32 mqtt 1883 8883 emqx wg_config.h rf ir เซนเซอร์ โปรไฟล์">
       <h2>📡 ตั้งค่าเพิ่ม: อุปกรณ์ IoT / ESP32 (โปรไฟล์ <code>iot</code>)</h2>
-      <p class="lead">เตรียมไว้สำหรับบอร์ด ESP32 ที่ต่อ RF/IR วางไว้นอกบ้าน ให้ส่งข้อมูลกลับ MQTT ที่บ้านอย่างปลอดภัย</p>
+      <p class="lead">สำหรับบอร์ด ESP32 (RF/IR/เซนเซอร์) ที่วางไว้นอกบ้าน ให้ส่งข้อมูลกลับ MQTT ที่บ้านอย่างปลอดภัยโดยไม่เปิดพอร์ต MQTT ออกเน็ตสาธารณะ</p>
       <ul>
-        <li>มีเฉพาะ <b>แอดมิน</b> เท่านั้นที่เลือกประเภทเครื่อง <code>📡 IoT</code> ได้</li>
-        <li>ระบบตั้งโปรไฟล์เป็น <code>iot</code> ให้อัตโนมัติ → คุยได้เฉพาะพอร์ต <b>MQTT 1883 / 8883</b> กับเครื่อง homelab เท่านั้น <b>ออกเน็ตไม่ได้และเข้าเว็บ/LAN บ้านไม่ได้</b></li>
-        <li>อายุคีย์ตั้งไว้ <b>10 ปี (3,650 วัน)</b> จะได้ไม่ต้องปีนขึ้นไปแฟลชไฟล์ config บ่อยๆ</li>
-        <li>บนบอร์ด ESP32 ให้ตั้ง MQTT Broker ไปที่ <code>10.10.10.1:1883</code></li>
+        <li>มีเฉพาะ <b>แอดมิน</b> เท่านั้นที่เลือกประเภทเครื่อง <code>📡 IoT</code> ได้ (อายุคีย์ <b>10 ปี</b> และเปิด <b>👁️ เฝ้าเตือนหลุด 24/7</b> ให้อัตโนมัติ)</li>
+        <li>ไฟร์วอลล์ <code>FV_FWD</code> อนุญาตเฉพาะพอร์ต <b>MQTT 1883 / 8883</b> โดยชี้ DNAT ตรงเข้าคอนเทนเนอร์ <b><code>lab-emqx</code></b> (<code>172.19.0.6</code> — ระบบ resolve IP อัตโนมัติตอน reconcile) <b>ออกเน็ตไม่ได้และเข้าเว็บ/LAN บ้านไม่ได้</b></li>
+        <li>กดปุ่ม <b>📡 ESP32</b> ในตารางแอดมิน (หรือใน <b>⚙️ ตัวเลือกขั้นสูง</b> ของหน้าของฉัน) เพื่อดาวน์โหลดไฟล์ <b><code>wg_config.h</code></b> พร้อม PrivateKey, Peer PublicKey, IP และ <code>MQTT_HOST = "10.10.10.1"</code> ไปวางในโปรเจกต์ Arduino / ESP-IDF ได้เลย</li>
       </ul>
     </section>
 
     <!-- ═══ TROUBLESHOOTING ═══ -->
-    <section id="sec-troubleshoot" data-keywords="แก้ปัญหา ติดขัด troubleshoot error firewall fail dns down handshake ต่อไม่ติด qr otp email 4g ช้า">
-      <h2>🛠️ แก้ปัญหาเวลาติดขัด (10 อาการที่เจอบ่อย)</h2>
+    <section id="sec-troubleshoot" data-keywords="แก้ปัญหา ติดขัด troubleshoot error firewall fail dns down handshake ต่อไม่ติด qr otp email 4g ช้า ฝากขาย 8443 udp โรงแรม adblock geoip wol">
+      <h2>🛠️ แก้ปัญหาเวลาติดขัด (14 อาการที่เจอบ่อย)</h2>
       <p class="lead">กดเลือกอาการด้านล่างเพื่อดูสาเหตุ ขั้นตอนไล่เช็ก และคำสั่งแก้จริงบนเครื่อง <code>homelab</code></p>
       <div class="chips">
         <a class="chip" href="#ts-fw">Firewall FAIL</a>
-        <a class="chip" href="#ts-dns">DNS DOWN</a>
-        <a class="chip" href="#ts-nohandshake">เปิดสวิตช์แล้วไม่ขึ้นออนไลน์</a>
-        <a class="chip" href="#ts-noapp">ออนไลน์แต่เปิดแอปบ้านไม่ขึ้น</a>
-        <a class="chip" href="#ts-noinet">ออกเน็ตผ่านบ้านไม่ได้</a>
-        <a class="chip" href="#ts-otp">ไม่ได้รับรหัส OTP</a>
-        <a class="chip" href="#ts-tailscale">Android เตะ Tailscale หลุด</a>
-        <a class="chip" href="#ts-expired">เครื่องหมดอายุ / ถูกปิด</a>
-        <a class="chip" href="#ts-portal">เปิดหน้าพอร์ทัลไม่ขึ้น</a>
-        <a class="chip" href="#ts-ipchange">DDNS / IP บ้านเปลี่ยน</a>
+        <a class="chip" href="#ts-dns">DNS DOWN / DoH</a>
+        <a class="chip" href="#ts-nohandshake">เปิดแล้วไม่ขึ้นออนไลน์</a>
+        <a class="chip" href="#ts-noapp">ออนไลน์แต่เปิดแอปไม่ขึ้น</a>
+        <a class="chip" href="#ts-noinet">เปิด VPN แล้วเน็ตหาย</a>
+        <a class="chip" href="#ts-otp">ไม่ได้รับ OTP</a>
+        <a class="chip" href="#ts-tailscale">Android เตะ Tailscale</a>
+        <a class="chip" href="#ts-expired">เครื่องหมดอายุ/เคอร์ฟิว/โควต้า</a>
+        <a class="chip" href="#ts-portal">เปิดพอร์ทัลไม่ขึ้น</a>
+        <a class="chip" href="#ts-ipchange">DDNS ไม่ตรง</a>
+        <a class="chip" href="#ts-pwa">เด้งเข้าฝากขาย/5G เข้าไม่ได้</a>
+        <a class="chip" href="#ts-udpblock">Wi-Fi บล็อก UDP</a>
+        <a class="chip" href="#ts-adblock">เว็บพังเพราะ Ad-Block</a>
+        <a class="chip" href="#ts-geoip-wol">เตือน IP แปลก / WoL ไม่ตื่น</a>
       </div>
 
       <details class="ts" id="ts-fw">
         <summary><span class="sev high">ด่วน</span> 1. ป้าย <code>Firewall FAIL</code> ขึ้นสีแดง</summary>
         <div class="body">
-          <p><b>สาเหตุที่พบบ่อย:</b> คอนเทนเนอร์ <code>lab-wireguard</code> เพิ่ง restart หรือหยุดทำงาน ทำให้ <code>iptables-restore</code> เข้าไปใส่ chain <code>FV_FWD / FV_IN / FV_DNAT</code> ไม่สำเร็จ (ถ้าเป็นแบบนี้ระบบจะกันไม่ให้เครื่องใหม่เปิดใช้งานจนกว่า firewall จะกลับมากันพลาด)</p>
+          <p><b>สาเหตุที่พบบ่อย:</b> คอนเทนเนอร์ <code>lab-wireguard</code> เพิ่ง restart หรือหยุดทำงาน ทำให้ <code>iptables-restore</code> / <code>ip6tables</code> เข้าไปใส่ chain <code>FV_FWD / FV_IN / FV_DNAT / FV_POST</code> ไม่สำเร็จ</p>
           <ol>
             <li>กดปุ่ม <b>🔁 Sync ตอนนี้</b> ในหน้าแอดมินก่อน รอ 5 วินาที</li>
-            <li>ถ้ายังแดง ให้รันคำสั่งเช็กสถานะคอนเทนเนอร์และ log:</li>
+            <li>ถ้ายังแดง ให้เช็กสถานะคอนเทนเนอร์และ log:</li>
           </ol>
           <div class="codeblock">
             <div class="bar"><span>เช็กคอนเทนเนอร์ + log firewall</span><button class="copy-btn" data-copy="docker ps -a --filter name=lab-wireguard && pm2 logs family-vpn --lines 40 --nostream">คัดลอก</button></div>
             <pre>docker ps -a --filter name=lab-wireguard && pm2 logs family-vpn --lines 40 --nostream</pre>
           </div>
-          <p>ถ้าคอนเทนเนอร์หยุดอยู่ ให้สั่ง <code>docker start lab-wireguard</code> แล้วรอ ~5 วินาที <code>watchDockerEvents</code> จะใส่ rules คืนให้อัตโนมัติ</p>
+          <p>ถ้าคอนเทนเนอร์หยุดอยู่ สั่ง <code>docker start lab-wireguard</code> แล้วรอ ~5 วินาที <code>watchDockerEvents</code> จะใส่ rules คืนให้อัตโนมัติ</p>
         </div>
       </details>
 
       <details class="ts" id="ts-dns">
         <summary><span class="sev high">ด่วน</span> 2. ป้าย <code>DNS DOWN</code> ขึ้นสีแดง หรือ <code>fail</code> พุ่งสูง</summary>
         <div class="body">
-          <p><b>สาเหตุที่พบบ่อย:</b> พอร์ต <code>172.19.0.1:5454</code> bind ไม่ขึ้น (เช่น docker bridge IP เปลี่ยน) หรือ ufw บล็อกทราฟฟิกจากวง docker <code>172.16.0.0/12</code></p>
+          <p><b>สาเหตุที่พบบ่อย:</b> พอร์ต <code>172.19.0.1:5454–5456</code> bind ไม่ขึ้น หรือ UFW บล็อกทราฟฟิกจากวง docker <code>172.16.0.0/12</code></p>
           <div class="codeblock">
-            <div class="bar"><span>ตรวจพอร์ต DNS + ufw</span><button class="copy-btn" data-copy="ss -tulnp | grep 5454 && sudo ufw status | grep 5454">คัดลอก</button></div>
-            <pre>ss -tulnp | grep 5454 && sudo ufw status | grep 5454</pre>
+            <div class="bar"><span>ตรวจพอร์ต DNS 3 พอร์ต + ufw</span><button class="copy-btn" data-copy="ss -tulnp | grep -E '545[456]' && sudo ufw status | grep -E '545[456]'">คัดลอก</button></div>
+            <pre>ss -tulnp | grep -E '545[456]' && sudo ufw status | grep -E '545[456]'</pre>
           </div>
-          <p>ถ้าไม่เห็นพอร์ต 5454 ให้สั่ง <code>pm2 restart family-vpn</code> แล้วดู log ว่า bind IP ไหน (แก้ได้ที่ <code>dnsBind</code> ใน <code>config.json</code>)</p>
+          <p>ถ้าไม่เห็นพอร์ต 5454–5456 ให้สั่ง <code>pm2 restart family-vpn</code> แล้วดู log ว่า bind IP ไหน (ถ้า DoH ช้าหรือล่ม ระบบจะสลับไป UDP 1.1.1.1 อัตโนมัติ)</p>
         </div>
       </details>
 
       <details class="ts" id="ts-nohandshake">
         <summary><span class="sev high">พบบ่อย</span> 3. ญาติเปิดสวิตช์ WireGuard แล้ว แต่ไม่ขึ้น <code>● ออนไลน์</code></summary>
         <div class="body">
-          <p><b>ไล่เช็กตามลำดับ:</b></p>
           <ol>
             <li><b>ญาติต่อ Wi-Fi เดียวกับบ้านอยู่หรือเปล่า?</b> Router บางรุ่นไม่ทำ Hairpin NAT → ให้ลอง<b>ปิด Wi-Fi ใช้ 4G/5G</b></li>
-            <li><b>สแกน QR เก่า / ลบเครื่องไปแล้ว?</b> ถ้าแอดมินเคยลบแล้วเพิ่มใหม่ QR เก่าจะใช้ไม่ได้ ต้องให้ลบ tunnel เดิมในแอปแล้วสแกนอันใหม่</li>
-            <li><b>เช็กสถานะฝั่งเซิร์ฟเวอร์:</b> มี handshake วิ่งเข้า UDP 51820 หรือไม่ และ DDNS ชี้ IP บ้านถูกหรือเปล่า</li>
+            <li><b>Wi-Fi โรงแรม/ออฟฟิศบล็อก UDP 51820?</b> → ให้ใช้ <b>🛡️ โหมดสำรอง TCP/TLS Relay</b> (ดู <a href="#ts-udpblock">ข้อ 12</a>)</li>
+            <li><b>สแกน QR เก่า / เพิ่งกดหมุนคีย์?</b> QR เก่าจะใช้ไม่ได้แล้ว ให้ลบ tunnel เดิมแล้วสแกนอันใหม่ (หรือส่ง <b>🔗 ลิงก์ด่วน 15น.</b>)</li>
+            <li><b>เช็ก Handshake จริง + DDNS + NAT:</b></li>
           </ol>
           <div class="codeblock">
             <div class="bar"><span>เช็ก Handshake จริง + IP บ้าน vs DDNS</span><button class="copy-btn" data-copy="docker exec lab-wireguard wg show && echo '--- IP บ้าน ---' && curl -sS --max-time 5 ifconfig.me && echo '' && getent hosts asri-minipc.thaiddns.com">คัดลอก</button></div>
             <pre>docker exec lab-wireguard wg show && echo '--- IP บ้าน ---' && curl -sS --max-time 5 ifconfig.me && echo '' && getent hosts asri-minipc.thaiddns.com</pre>
           </div>
-          <p>ถ้า <code>wg show</code> เห็น rx เพิ่มแต่ tx = 0 หรือไม่เห็นเลย เช็ก port forward UDP <code>51820</code> ที่ router บ้าน</p>
         </div>
       </details>
 
       <details class="ts" id="ts-noapp">
-        <summary><span class="sev mid">พบบ่อย</span> 4. ขึ้นออนไลน์แล้ว แต่กดเปิดแอปในบ้านไม่ขึ้น</summary>
+        <summary><span class="sev mid">พบบ่อย</span> 4. ขึ้นออนไลน์แล้ว แต่กดเปิดแอปในบ้านหรือชื่อ <code>.fam</code> ไม่ขึ้น</summary>
         <div class="body">
           <ol>
-            <li>ลองพิมพ์ตรงๆ ในเบราว์เซอร์มือถือ: <code>https://homelab.tail285279.ts.net/brightspeak/</code> หรือ <code>http://10.10.10.1/</code> เพื่อแยกปัญหาว่า DNS พังหรือ Caddy พัง</li>
-            <li>ถ้าเป็น <b>Home Assistant (พอร์ต 8123)</b> ต้องมั่นใจว่าแอดมินเปิดพอร์ต <code>8123</code> ให้สมาชิกคนนั้นแล้ว (ดู <a href="#sec-devices">หน้าต่างแก้สมาชิก</a>)</li>
-            <li>เช็กว่า <b>Private DNS</b> บนมือถือ Android/iCloud Private Relay บน iPhone ไม่ไปแย่ง DNS ไปทางอื่น (ลองปิดชั่วคราวแล้วรีเฟรช)</li>
+            <li>ลองเปิด <code>http://pos.fam</code> หรือ <code>http://10.10.10.1/</code> เพื่อแยกปัญหาว่า DNS พังหรือ Caddy พัง</li>
+            <li>ถ้าเป็น <b>Home Assistant (<code>8123</code>)</b> หรือ <b>IoT Dashboard (<code>8095</code>)</b> ต้องมั่นใจว่าแอดมินเปิดพอร์ตนั้นให้สมาชิกแล้ว (ดู <a href="#sec-users">จัดการสมาชิก</a>)</li>
+            <li>เช็กว่า <b>Private DNS</b> บน Android หรือ <b>iCloud Private Relay</b> บน iPhone ไม่ไปแย่ง DNS ออกนอก (ลองปิดชั่วคราวแล้วรีเฟรช)</li>
+            <li>เช็ก <code>FV_POST MASQUERADE</code> และ DNS ภายใน:</li>
           </ol>
           <div class="codeblock">
-            <div class="bar"><span>ทดสอบ DNS ภายในจากเครื่อง homelab</span><button class="copy-btn" data-copy="dig @172.19.0.1 -p 5454 homelab.tail285279.ts.net +short">คัดลอก</button></div>
-            <pre>dig @172.19.0.1 -p 5454 homelab.tail285279.ts.net +short</pre>
+            <div class="bar"><span>ทดสอบ DNS 3 พอร์ต + FV_POST NAT</span><button class="copy-btn" data-copy="dig @172.19.0.1 -p 5454 pos.fam +short && docker exec lab-wireguard iptables -t nat -S FV_POST">คัดลอก</button></div>
+            <pre>dig @172.19.0.1 -p 5454 pos.fam +short && docker exec lab-wireguard iptables -t nat -S FV_POST</pre>
           </div>
-          <p>ค่าที่ถูกต้องต้องตอบกลับว่า <code>10.10.10.1</code></p>
+          <p>ค่าที่ถูกต้องต้องตอบ <code>10.10.10.1</code> และเห็นกฎ <code>-A FV_POST -s 10.10.10.0/24 -o eth0 -j MASQUERADE</code></p>
         </div>
       </details>
 
@@ -617,9 +757,8 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
         <summary><span class="sev mid">พบบ่อย</span> 5. ญาติบ่นว่า "เปิด VPN แล้วเน็ตหายทั้งเครื่อง"</summary>
         <div class="body">
           <ol>
-            <li><b>90% เกิดจากสิทธิ์ <code>บ้าน-ออกเน็ต</code> หมดอายุ</b> แต่ญาติยังเปิด tunnel <code>บ้าน-ออกเน็ต</code> ค้างไว้ → บอกให้สลับสวิตช์กลับไปเปิด <code>บ้าน-แอป</code> แทน (หรือแอดมินกดขยายวันให้ในตารางเครื่อง)</li>
-            <li>ถ้าเพิ่งกดอนุมัติแล้วใช้ไม่ได้ ให้ญาติ<b>ปิด-เปิดสวิตช์ WireGuard 1 ครั้ง</b> และเช็กว่าสแกน QR ตัว <code>บ้าน-ออกเน็ต</code> (ไม่ใช่ <code>บ้าน-แอป</code>)</li>
-            <li>เช็กในหน้าแอดมินว่าช่อง <code>ออกเน็ต</code> ของเครื่องนั้นยังไม่ได้ขึ้นคำว่า <code>ปิด</code></li>
+            <li><b>90% เกิดจากสิทธิ์ <code>บ้าน-ออกเน็ต</code> หมดอายุ หรือชนโควต้า/เคอร์ฟิว</b> แต่ญาติยังเปิด tunnel <code>บ้าน-ออกเน็ต</code> ค้างไว้ → บอกให้สลับกลับไปเปิด <code>บ้าน-แอป</code> (หรือเช็กป้าย <code>📊โควต้าเต็ม</code> / <code>🕒เคอร์ฟิว</code> ในตารางแอดมิน)</li>
+            <li>ถ้าเพิ่งกดอนุมัติ ให้ญาติ<b>ปิด-เปิดสวิตช์ WireGuard 1 ครั้ง</b> และตรวจว่าเปิด tunnel <code>บ้าน-ออกเน็ต</code></li>
           </ol>
         </div>
       </details>
@@ -628,9 +767,9 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
         <summary><span class="sev mid">ปานกลาง</span> 6. ไม่ได้รับอีเมลรหัส OTP 6 หลัก</summary>
         <div class="body">
           <ol>
-            <li>ให้เช็กโฟลเดอร์ <b>จดหมายขยะ (Spam / Junk)</b> และรอประมาณ 30–60 วินาที</li>
-            <li>ระบบจำกัดการขอรหัส <b>1 ครั้ง/นาที</b>, สูงสุด <b>5 ครั้ง/ชม. ต่ออีเมล</b> และ <b>10 ครั้ง/ชม. ต่อ IP</b> (ถ้ากดรัวๆ จะโดน 429)</li>
-            <li>ถ้าขึ้น error <code>ส่งอีเมลไม่สำเร็จ</code> ให้เช็กไฟล์ <code>/home/dev/projects/.gmail.env</code> และ App Password</li>
+            <li>เช็กโฟลเดอร์ <b>จดหมายขยะ (Spam / Junk)</b> และรอ 30–60 วินาที (หรือแนะนำให้ญาติกดปุ่ม <b>🔵 เข้าด้วย Google</b> แทน)</li>
+            <li>ระบบจำกัด <b>1 ครั้ง/นาที</b>, สูงสุด <b>5 ครั้ง/ชม./อีเมล</b> และ <b>10 ครั้ง/ชม./IP</b> (กดรัวจะติด 429)</li>
+            <li>ถ้า error <code>ส่งอีเมลไม่สำเร็จ</code> เช็ก <code>/home/dev/projects/.gmail.env</code> และ log SMTP:</li>
           </ol>
           <div class="codeblock">
             <div class="bar"><span>เช็ก log การส่ง OTP</span><button class="copy-btn" data-copy="pm2 logs family-vpn --lines 30 --nostream | grep -iE 'otp|mail|smtp|error'">คัดลอก</button></div>
@@ -642,119 +781,173 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
       <details class="ts" id="ts-tailscale">
         <summary><span class="sev low">ข้อจำกัด OS</span> 7. บนมือถือ Android เปิด WireGuard แล้ว Tailscale หลุด</summary>
         <div class="body">
-          <p>Android และ iOS อนุญาตให้เปิด VPN ที่ทำงานระดับระบบได้ <b>ทีละ 1 ตัวเท่านั้น</b> เป็นปกติ ไม่ใช่บั๊ก — สำหรับเครื่องแอดมินให้ปิด Tailscale เฉพาะตอนทดสอบ WireGuard เสร็จแล้วสลับเปิด Tailscale กลับได้ ส่วนมือถือญาติไม่ต้องลง Tailscale อยู่แล้ว</p>
+          <p>Android/iOS อนุญาตให้เปิด VPN ระดับเครื่องได้ <b>ทีละ 1 ตัว</b> เป็นปกติ — แอดมินไม่จำเป็นต้องเปิดแอป Tailscale แยกอยู่แล้ว เพราะเข้าหน้าแอดมินได้ทั้งทาง <code>:8443</code> (ผ่าน <code>/vpnlogin</code> บน 5G) และทางแอป <b>Homelab</b> (<code>tsnet</code> ฝังในตัว ไม่ชน WireGuard)</p>
         </div>
       </details>
 
       <details class="ts" id="ts-expired">
-        <summary><span class="sev low">ทั่วไป</span> 8. เครื่องขึ้นป้ายแดง <code>device-expired</code> / <code>device-disabled</code> / <code>user-not-active</code></summary>
+        <summary><span class="sev low">ทั่วไป</span> 8. เครื่องขึ้นป้ายแดง <code>device-expired</code> / <code>quota-exceeded</code> / <code>schedule-curfew</code></summary>
         <div class="body">
           <ul>
-            <li><code>device-expired</code> → เครื่องหมดอายุ 180 วัน ให้ญาติกด <b>🔄 ต่ออายุ</b> เอง หรือแอดมินกด <b>+180 วัน</b> ในตารางเครื่อง</li>
-            <li><code>device-disabled</code> → แอดมินเคยกดปิดเครื่องไว้ กดปุ่ม <b>เปิด</b> สีเขียวในตารางเครื่อง</li>
-            <li><code>user-not-active</code> → บัญชีเจ้าของยังเป็น <code>pending</code> หรือถูก <code>suspended</code> ไปกด <b>เปิด</b> ในตารางสมาชิก</li>
+            <li><code>device-expired</code> → เครื่องหมดอายุ 180 วัน กด <b>+180ด.</b> ในตารางแอดมิน หรือให้ญาติกด <b>🔄 ต่ออายุ</b> เอง</li>
+            <li><code>quota-exceeded</code> → ใช้ครบโควต้า GB วันนี้แล้ว จะรีเซ็ตอัตโนมัติเวลา 00:00 น. (หรือไปเพิ่มโควต้าใน <b>⚙️ ตั้งค่า</b>)</li>
+            <li><code>schedule-curfew</code> → อยู่นอกเวลาที่อนุญาต ปรับช่วงเวลาใน <b>⚙️ ตั้งค่า</b></li>
+            <li><code>device-disabled</code> / <code>user-not-active</code> → กดปุ่ม <b>เปิด</b> สีเขียวในตารางเครื่องหรือตารางสมาชิก</li>
           </ul>
         </div>
       </details>
 
       <details class="ts" id="ts-portal">
-        <summary><span class="sev high">ด่วน</span> 9. เปิดหน้าพอร์ทัล <code>:10000/vpn/</code> จากข้างนอกไม่ขึ้น</summary>
+        <summary><span class="sev high">ด่วน</span> 9. เปิดหน้าพอร์ทัล <code>:10000/vpn/</code> หรือ <code>:8443/vpn/</code> จากข้างนอกไม่ขึ้น</summary>
         <div class="body">
-          <p>พอร์ทัลสาธารณะวิ่งผ่าน Tailscale Funnel ไปที่ <code>127.0.0.1:8112</code> เช็กทีละชั้น:</p>
+          <p>เช็กทีละชั้น: PM2 <code>family-vpn</code>, Watchdog และ Tailscale Funnel ทั้งสองพอร์ต</p>
           <div class="codeblock">
             <div class="bar"><span>เช็ก healthz + PM2 + Tailscale Funnel</span><button class="copy-btn" data-copy="curl -sS --max-time 5 http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn && tailscale funnel status">คัดลอก</button></div>
             <pre>curl -sS --max-time 5 http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn && tailscale funnel status</pre>
           </div>
-          <p>ถ้า <code>family-vpn</code> stopped/errored ให้รัน <code>pm2 restart family-vpn</code> ถ้า Funnel หายไปจาก <code>:10000/vpn</code> ให้ตั้งกลับด้วย <code>tailscale funnel --bg --set-path=/vpn http://127.0.0.1:8112/vpn</code></p>
+          <p>ถ้า Funnel หายจาก <code>:8443/vpn</code> ให้ตั้งกลับด้วย <code>tailscale funnel --bg --https=8443 --set-path=/vpn http://127.0.0.1:8112/vpn</code> (และพอร์ต <code>:10000</code> ทำแบบเดียวกัน)</p>
         </div>
       </details>
 
       <details class="ts" id="ts-ipchange">
-        <summary><span class="sev mid">ปานกลาง</span> 10. เน็ตบ้านหลุด/ต่อใหม่แล้ว VPN ใช้ไม่ได้ทั้งบ้าน (DDNS ยังไม่อัปเดต)</summary>
+        <summary><span class="sev mid">ปานกลาง</span> 10. เน็ตบ้านหลุด/เปลี่ยน IP แล้วขึ้นป้ายแดง <code>🚨 DDNS ไม่ตรง</code></summary>
         <div class="body">
-          <p>ไฟล์ <code>.conf</code> ของทุกเครื่องชี้ไปที่ชื่อ <code>asri-minipc.thaiddns.com:51820</code> ไม่ใช่ตัวเลข IP ตรงๆ ดังนั้นถ้าเน็ตบ้านเปลี่ยน IP ให้เช็กว่าตัวอัปเดต DDNS ยังทำงานอยู่ไหม ถ้าชื่อยังชี้ IP เก่า ให้บังคับอัปเดต DDNS ใน router หรือสคริปต์ DDNS แล้วรอ 2–5 นาที (ไม่ต้องสร้าง QR ใหม่)</p>
+          <p>ทุกเครื่องชี้ไปที่ชื่อ <code>asri-minipc.thaiddns.com:51820</code> ไม่ใช่เลข IP ตรงๆ — ถ้าบ้านเปลี่ยน IP และป้าย DDNS เด้งเตือนใน Telegram ให้บังคับอัปเดต DDNS ใน router บ้านแล้วรอ 2–5 นาที กดปุ่ม <b>🌐 เช็ก DDNS</b> จนกลับมาเขียว (ไม่ต้องสร้าง QR ใหม่)</p>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-pwa">
+        <summary><span class="sev mid">มือถือแอดมิน</span> 11. กดลิงก์แอดมินบน Android แล้วเด้งเข้า "ฝากขายหน่อยนะ" หรือเปิดไม่ได้บน 5G</summary>
+        <div class="body">
+          <ul>
+            <li><b>อย่าเข้า <code>:10000/vpn/#admin</code> บนเครื่องที่ลงแอป PWA ฝากขายหน่อยนะ</b> เพราะ Android WebAPK ผูกทั้งพอร์ต <code>:10000</code> ไว้กับแอปฝากขาย</li>
+            <li><b>ให้เข้าผ่านพอร์ตแอดมินแยก <code>https://homelab.tail285279.ts.net:8443/vpn/#admin</code></b> (หรือพิมพ์ <code>/vpnlogin</code> ใน Telegram แล้วแตะปุ่ม — ใช้ได้บน 5G โดยไม่ต้องเปิด Tailscale และเพิ่มลงหน้าจอหลักเป็นแอป <b>VPN Admin</b> แยกได้เลย!)</li>
+            <li>หรือเปิดใน <b>แอป Homelab → 🛡️ Family VPN Admin</b> (เข้าอัตโนมัติไม่ต้องล็อกอิน)</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-udpblock">
+        <summary><span class="sev mid">นอกสถานที่</span> 12. ต่อ Wi-Fi โรงแรม / หอพัก / ออฟฟิศ แล้ว WireGuard ต่อไม่ติด (บล็อก UDP 51820)</summary>
+        <div class="body">
+          <ol>
+            <li>เปิดหน้าพอร์ทัล → การ์ดเครื่องของตัวเอง → กาง <b>⚙️ ตัวเลือกขั้นสูง</b> → กด <b>🛡️ โหมดสำรอง TCP/TLS</b></li>
+            <li>ดาวน์โหลดสคริปต์ <code>fv-relay-*.py</code> และไฟล์ <code>*-tcp.conf</code></li>
+            <li>รัน <code>python3 fv-relay-*.py</code> ทิ้งไว้ (ไม่ต้องติดตั้งไลบรารีเพิ่ม) แล้วเปิด tunnel <code>*-tcp.conf</code> ในแอป WireGuard</li>
+            <li>แพ็กเก็ตทั้งหมดจะวิ่งผ่าน WSS/TLS พอร์ต <code>:10000</code> เหมือนเข้าเว็บ HTTPS ปกติ (หากหมุนคีย์ใหม่ต้องโหลดสคริปต์ใหม่)</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-adblock">
+        <summary><span class="sev low">DNS กรอง</span> 13. เปิดโหมดกันโฆษณา / เด็ก แล้วบางเว็บหรือแอปเปิดไม่ขึ้น</summary>
+        <div class="body">
+          <ol>
+            <li>เปิดหน้าแอดมิน → การ์ด <b>📊 DNS Blocklist</b> → ดูในรายการ <b>โดเมนที่โดนบล็อกบ่อย</b> หรือกด <b>⚙️ โดเมนยกเว้น / บล็อกเพิ่ม</b></li>
+            <li>ใส่ชื่อโดเมนของแอป/เว็บนั้นในช่อง <b>Allowlist</b> แล้วกดบันทึก</li>
+            <li>กดปุ่ม <b>🧹 ล้าง Cache</b> บนการ์ดสถานะระบบ 1 ครั้งเพื่อให้มีผลทันที (หรือเปลี่ยนเครื่องนั้นกลับเป็น <code>🔓 ไม่กรอง</code> ชั่วคราวจาก <code>/vpnlist</code> ใน Telegram)</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="ts" id="ts-geoip-wol">
+        <summary><span class="sev mid">ความปลอดภัย/WoL</span> 14. เด้งเตือน <code>🚨 IP/ประเทศแปลกหน้า</code> หรือกด <code>⚡ ปลุกคอม</code> แล้วไม่ตื่น</summary>
+        <div class="body">
+          <ul>
+            <li><b>กรณีเจอเตือน <code>🚨 IP/ประเทศแปลกหน้า</code> หรือสลับ 3+ IP ใน 15 นาที:</b> โทร/ทักถามเจ้าของเครื่องทันทีว่าเดินทางหรือเปิด VPN ซ้อนไหม — ถ้าไม่ใช่เจ้าตัวกด <b>🔄 หมุนคีย์ + ระงับทันที</b> ใน Telegram เพื่อตัดผู้แอบใช้เดี๋ยวนั้น ถ้าเป็นเจ้าตัวจริงกด <b>✅ ปกติ</b> ระบบจะจำ IP ไว้ไม่เตือนซ้ำ</li>
+            <li><b>กรณี Wake-on-LAN ปลุกคอมไม่ตื่น:</b> เช็ก 3 อย่าง — (1) เปิด <b>Wake on LAN / PCI-E Power On</b> ใน BIOS คอมและปิด Fast Startup ใน Windows แล้ว, (2) คอมเสียบสาย LAN อยู่ (Wi-Fi มักไม่รองรับ WoL), (3) คอมในบ้านต้องใช้ target <code>192.168.1.255:9</code> ส่วนคอมร้านต้อง forward UDP พอร์ต 9 ที่เราเตอร์ร้านมา IP ของคอม</li>
+          </ul>
         </div>
       </details>
     </section>
 
     <!-- ═══ TEMPLATES ═══ -->
-    <section id="sec-templates" data-keywords="ข้อความ ส่งให้ญาติ line ไลน์ ก๊อป template สอนใช้งาน">
+    <section id="sec-templates" data-keywords="ข้อความ ส่งให้ญาติ line ไลน์ ก๊อป template สอนใช้งาน ลิงก์ด่วน tcp relay">
       <h2>💬 ข้อความพร้อมก๊อปส่งให้ญาติ (LINE / แชทครอบครัว)</h2>
-      <p class="lead">เปลี่ยนตรง <code>[ลิงก์เชิญ]</code> แล้วส่งได้เลย ไม่ต้องมานั่งพิมพ์อธิบายเอง</p>
+      <p class="lead">เปลี่ยนตรง <code>[ลิงก์]</code> แล้วกดคัดลอกส่งได้เลย ครบทั้ง 4 สถานการณ์</p>
 
       <div class="codeblock msg">
         <div class="bar"><span>ชุดที่ 1: ชวนญาติเข้าวงครั้งแรก</span><button class="copy-btn" data-copy="วิธีต่อ VPN เข้าใช้แอปของบ้านครับ (ทำครั้งเดียว 3 นาที):
 1. ลงแอป WireGuard จาก Play Store หรือ App Store
 2. กดลิงก์นี้: [ลิงก์เชิญ]
-3. ใส่อีเมลตัวเอง → เอารหัส 6 หลักจากอีเมล (ดูในจดหมายขยะด้วย) มากรอกเข้าระบบ
+3. กดเข้าด้วยบัญชี Google (หรือใส่อีเมลตัวเองแล้วกรอกรหัส 6 หลัก)
 4. กด &quot;เพิ่มเครื่อง&quot; ตั้งชื่อ เช่น มือถือป้าแดง
 5. กดปุ่ม &quot;QR บ้าน-แอป&quot; แล้วเปิดแอป WireGuard กด + → สแกน QR (ถ้ามีมือถือเครื่องเดียว ให้กดดาวน์โหลด .conf แล้วกด + → นำเข้าจากไฟล์)
-6. เปิดสวิตช์ &quot;บ้าน-แอป&quot; แล้วกดเข้าแอปของบ้านได้เลย เน็ตทั่วไปยังออกเน็ตมือถือปกติครับ">คัดลอก</button></div>
+6. เปิดสวิตช์ &quot;บ้าน-แอป&quot; แล้วกดเข้าแอปของบ้าน หรือพิมพ์ pos.fam / english.fam ได้เลยครับ เน็ตทั่วไปยังออกเน็ตมือถือปกติ">คัดลอก</button></div>
         <pre>วิธีต่อ VPN เข้าใช้แอปของบ้านครับ (ทำครั้งเดียว 3 นาที):
 1. ลงแอป WireGuard จาก Play Store หรือ App Store
 2. กดลิงก์นี้: [ลิงก์เชิญ]
-3. ใส่อีเมลตัวเอง → เอารหัส 6 หลักจากอีเมล (ดูในจดหมายขยะด้วย) มากรอกเข้าระบบ
+3. กดเข้าด้วยบัญชี Google (หรือใส่อีเมลตัวเองแล้วกรอกรหัส 6 หลัก)
 4. กด "เพิ่มเครื่อง" ตั้งชื่อ เช่น มือถือป้าแดง
 5. กดปุ่ม "QR บ้าน-แอป" แล้วเปิดแอป WireGuard กด + → สแกน QR (ถ้ามีมือถือเครื่องเดียว ให้กดดาวน์โหลด .conf แล้วกด + → นำเข้าจากไฟล์)
-6. เปิดสวิตช์ "บ้าน-แอป" แล้วกดเข้าแอปของบ้านได้เลย เน็ตทั่วไปยังออกเน็ตมือถือปกติครับ</pre>
+6. เปิดสวิตช์ "บ้าน-แอป" แล้วกดเข้าแอปของบ้าน หรือพิมพ์ pos.fam / english.fam ได้เลยครับ เน็ตทั่วไปยังออกเน็ตมือถือปกติ</pre>
       </div>
 
       <div class="codeblock msg">
-        <div class="bar"><span>ชุดที่ 2: แจ้งญาติเมื่อเน็ตหายเพราะสิทธิ์ออกเน็ตหมดเวลา</span><button class="copy-btn" data-copy="สิทธิ์ออกเน็ตผ่านบ้านหมดเวลาแล้วครับ ให้เปิดแอป WireGuard → ปิดสวิตช์ &quot;บ้าน-ออกเน็ต&quot; แล้วสลับมาเปิด &quot;บ้าน-แอป&quot; แทน เน็ตจะกลับมาใช้ได้ปกติครับ (ถ้าต้องใช้อีกทักบอกหรือกดขอใหม่ในเว็บได้เลย)">คัดลอก</button></div>
+        <div class="bar"><span>ชุดที่ 2: ส่งลิงก์ตั้งค่าด่วน 15 นาที (ไม่ต้องล็อกอิน/OTP)</span><button class="copy-btn" data-copy="ลิงก์ตั้งค่า VPN ด่วนครับ (ใช้ได้ภายใน 15 นาที ไม่ต้องล็อกอิน):
+[ลิงก์ด่วน 15 นาที]
+1. กดเปิดลิงก์ แล้วแตะปุ่มสีเขียวเพื่อแสดง QR Code
+2. เปิดแอป WireGuard กด + → สแกน QR (หรือกดโหลดไฟล์ .conf แล้วนำเข้า)
+3. เปิดสวิตช์ใช้งานได้เลยครับ">คัดลอก</button></div>
+        <pre>ลิงก์ตั้งค่า VPN ด่วนครับ (ใช้ได้ภายใน 15 นาที ไม่ต้องล็อกอิน):
+[ลิงก์ด่วน 15 นาที]
+1. กดเปิดลิงก์ แล้วแตะปุ่มสีเขียวเพื่อแสดง QR Code
+2. เปิดแอป WireGuard กด + → สแกน QR (หรือกดโหลดไฟล์ .conf แล้วนำเข้า)
+3. เปิดสวิตช์ใช้งานได้เลยครับ</pre>
+      </div>
+
+      <div class="codeblock msg">
+        <div class="bar"><span>ชุดที่ 3: แจ้งญาติเมื่อเน็ตหายเพราะสิทธิ์ออกเน็ตหมดเวลา</span><button class="copy-btn" data-copy="สิทธิ์ออกเน็ตผ่านบ้านหมดเวลาแล้วครับ ให้เปิดแอป WireGuard → ปิดสวิตช์ &quot;บ้าน-ออกเน็ต&quot; แล้วสลับมาเปิด &quot;บ้าน-แอป&quot; แทน เน็ตจะกลับมาใช้ได้ปกติครับ (ถ้าต้องใช้อีกทักบอกหรือกดขอใหม่ในเว็บได้เลย)">คัดลอก</button></div>
         <pre>สิทธิ์ออกเน็ตผ่านบ้านหมดเวลาแล้วครับ ให้เปิดแอป WireGuard → ปิดสวิตช์ "บ้าน-ออกเน็ต" แล้วสลับมาเปิด "บ้าน-แอป" แทน เน็ตจะกลับมาใช้ได้ปกติครับ (ถ้าต้องใช้อีกทักบอกหรือกดขอใหม่ในเว็บได้เลย)</pre>
+      </div>
+
+      <div class="codeblock msg">
+        <div class="bar"><span>ชุดที่ 4: วิธีต่อโหมดสำรอง TCP/TLS เมื่อ Wi-Fi โรงแรม/ออฟฟิศบล็อก VPN</span><button class="copy-btn" data-copy="ถ้า Wi-Fi ที่นั่นบล็อก WireGuard ให้เปิดโหมดสำรองครับ:
+1. เข้าเว็บ VPN ของบ้าน → กด &quot;⚙️ ตัวเลือกขั้นสูง&quot; ใต้ชื่อเครื่อง → กด &quot;🛡️ โหมดสำรอง TCP/TLS&quot;
+2. โหลดไฟล์ fv-relay.py และไฟล์ *-tcp.conf
+3. เปิดเทอร์มินัลรันคำสั่ง: python3 fv-relay-*.py ทิ้งไว้
+4. นำเข้าไฟล์ *-tcp.conf เข้าแอป WireGuard แล้วเปิดสวิตช์ได้เลยครับ">คัดลอก</button></div>
+        <pre>ถ้า Wi-Fi ที่นั่นบล็อก WireGuard ให้เปิดโหมดสำรองครับ:
+1. เข้าเว็บ VPN ของบ้าน → กด "⚙️ ตัวเลือกขั้นสูง" ใต้ชื่อเครื่อง → กด "🛡️ โหมดสำรอง TCP/TLS"
+2. โหลดไฟล์ fv-relay.py และไฟล์ *-tcp.conf
+3. เปิดเทอร์มินัลรันคำสั่ง: python3 fv-relay-*.py ทิ้งไว้
+4. นำเข้าไฟล์ *-tcp.conf เข้าแอป WireGuard แล้วเปิดสวิตช์ได้เลยครับ</pre>
       </div>
     </section>
 
     <!-- ═══ CLI CHEATSHEET ═══ -->
-    <section id="sec-cli" data-keywords="cli คำสั่ง ssh terminal homelab restart logs wg iptables healthz backup">
-      <h2>💻 รวมคำสั่งตรวจและดูแลระบบบน homelab</h2>
+    <section id="sec-cli" data-keywords="cli คำสั่ง ssh terminal homelab restart logs wg iptables ip6tables tc dns doh healthz watchdog backup funnel">
+      <h2>💻 รวมคำสั่งตรวจและดูแลระบบบน <code>homelab</code></h2>
       <p class="lead">ก๊อปวางใน Terminal ของเครื่อง <code>homelab</code> ได้เลย (ห้ามแก้ <code>state.json</code> ขณะโปรเซสยังรันอยู่)</p>
 
       <div class="codeblock">
-        <div class="bar"><span>ตรวจสุขภาพรวดเดียว (แนะนำ)</span><button class="copy-btn" data-copy="curl -sS http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn && docker exec lab-wireguard wg show | head -n 40">คัดลอก</button></div>
-        <pre>curl -sS http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn && docker exec lab-wireguard wg show | head -n 40</pre>
+        <div class="bar"><span>ตรวจสุขภาพรวดเดียว (healthz + PM2 + wg show + Funnel)</span><button class="copy-btn" data-copy="curl -sS http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn lifeos-bot && docker exec lab-wireguard wg show | head -n 40 && tailscale funnel status">คัดลอก</button></div>
+        <pre>curl -sS http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 status family-vpn lifeos-bot && docker exec lab-wireguard wg show | head -n 40 && tailscale funnel status</pre>
       </div>
 
       <div class="codeblock">
-        <div class="bar"><span>ตรวจ rules firewall ที่ family-vpn สร้างไว้จริง</span><button class="copy-btn" data-copy="docker exec lab-wireguard sh -c 'iptables -S FV_FWD; echo ---; iptables -S FV_IN; echo ---; iptables -t nat -S FV_DNAT'">คัดลอก</button></div>
-        <pre>docker exec lab-wireguard sh -c 'iptables -S FV_FWD; echo ---; iptables -S FV_IN; echo ---; iptables -t nat -S FV_DNAT'</pre>
+        <div class="bar"><span>ตรวจไฟร์วอลล์ครบชุด (FV_FWD · FV_IN · FV_DNAT · FV_POST · ip6tables · tc HTB)</span><button class="copy-btn" data-copy="docker exec lab-wireguard sh -c 'iptables -S FV_FWD; echo ---; iptables -t nat -S FV_DNAT; echo ---; iptables -t nat -S FV_POST; echo ---; ip6tables -S FV6_FWD 2>/dev/null; echo ---; tc qdisc show dev wg0'">คัดลอก</button></div>
+        <pre>docker exec lab-wireguard sh -c 'iptables -S FV_FWD; echo ---; iptables -t nat -S FV_DNAT; echo ---; iptables -t nat -S FV_POST; echo ---; ip6tables -S FV6_FWD 2>/dev/null; echo ---; tc qdisc show dev wg0'</pre>
       </div>
 
       <div class="codeblock">
-        <div class="bar"><span>ดู log ล่าสุด / รีสตาร์ทเฉพาะ family-vpn (ไม่กระทบ lab-dashboard)</span><button class="copy-btn" data-copy="pm2 logs family-vpn --lines 50 --nostream">คัดลอก</button></div>
-        <pre>pm2 logs family-vpn --lines 50 --nostream</pre>
+        <div class="bar"><span>ทดสอบ Split DNS ทั้ง 3 พอร์ต (5454 ไม่กรอง · 5455 โฆษณา · 5456 เด็ก+SafeSearch)</span><button class="copy-btn" data-copy="echo '=== .fam ===' && dig @172.19.0.1 -p 5454 pos.fam +short && echo '=== AdBlock (:5455) ===' && dig @172.19.0.1 -p 5455 doubleclick.net +short && echo '=== SafeSearch (:5456) ===' && dig @172.19.0.1 -p 5456 www.google.com +short">คัดลอก</button></div>
+        <pre>echo '=== .fam ===' && dig @172.19.0.1 -p 5454 pos.fam +short && echo '=== AdBlock (:5455) ===' && dig @172.19.0.1 -p 5455 doubleclick.net +short && echo '=== SafeSearch (:5456) ===' && dig @172.19.0.1 -p 5456 www.google.com +short</pre>
       </div>
 
       <div class="codeblock">
-        <div class="bar"><span>รีสตาร์ท family-vpn เมื่อแก้ config.json หรือโค้ด</span><button class="copy-btn" data-copy="pm2 restart family-vpn && sleep 2 && curl -sS http://127.0.0.1:8112/vpn/healthz">คัดลอก</button></div>
-        <pre>pm2 restart family-vpn && sleep 2 && curl -sS http://127.0.0.1:8112/vpn/healthz</pre>
+        <div class="bar"><span>รัน Watchdog ด้วยมือ + ตรวจ Snapshot Backup 7 วัน</span><button class="copy-btn" data-copy="/home/dev/.local/bin/family-vpn-watchdog && ls -la ~/.config/family-vpn/backups/">คัดลอก</button></div>
+        <pre>/home/dev/.local/bin/family-vpn-watchdog && ls -la ~/.config/family-vpn/backups/</pre>
       </div>
 
       <div class="codeblock">
-        <div class="bar"><span>สำรอง config + รายชื่อสมาชิก/เครื่อง (เก็บไฟล์ลับให้ปลอดภัย!)</span><button class="copy-btn" data-copy="tar -czf ~/family-vpn-backup-$(date +%F).tgz -C ~ .config/family-vpn">คัดลอก</button></div>
-        <pre>tar -czf ~/family-vpn-backup-$(date +%F).tgz -C ~ .config/family-vpn</pre>
+        <div class="bar"><span>ดู log ล่าสุด / รีสตาร์ตเฉพาะ family-vpn (ไม่กระทบ lab-dashboard)</span><button class="copy-btn" data-copy="pm2 restart family-vpn && sleep 2 && curl -sS http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 logs family-vpn --lines 25 --nostream">คัดลอก</button></div>
+        <pre>pm2 restart family-vpn && sleep 2 && curl -sS http://127.0.0.1:8112/vpn/healthz && echo '' && pm2 logs family-vpn --lines 25 --nostream</pre>
       </div>
-    </section>
-
-    <section id="sec-v2" data-keywords="เฟส ddns watchdog backup adblock dns safesearch fam quota speed tc curfew p2p rotate key magic link relay tcp wss esp32 telegram vpnlist">
-      <h2>🚀 ฟีเจอร์ขั้นสูง (เฟส A–D — เหนือกว่า Tailscale)</h2>
-      <div class="scroll"><table>
-        <tr><th>ฟีเจอร์</th><th>ทำงานยังไง / กดใช้ตรงไหน</th></tr>
-        <tr><td><b>🛡️ Watchdog &amp; Backup (เฟส A)</b></td><td>Cron ทุก 5 นาทีรัน <code>/home/dev/.local/bin/family-vpn-watchdog</code> เช็ก <code>/healthz</code> ถ้าระบบค้างจะรีสตาร์ต PM2 อัตโนมัติ + เก็บ snapshot 7 วันใน <code>~/.config/family-vpn/backups/</code> (คู่กับ backup เข้ารหัสขึ้น Google Drive รายวัน)</td></tr>
-        <tr><td><b>🌐 DDNS Monitor &amp; เตือนหมดอายุ</b></td><td>เทียบ IP บ้านจริงกับ <code>asri-minipc.thaiddns.com</code> ทุก 5 นาที ถ้าไม่ตรงแจ้ง Telegram ทันที + เตือนหมดอายุล่วงหน้า 7 วัน/1 วัน และสิทธิ์ออกเน็ตล่วงหน้า 24 ชม.</td></tr>
-        <tr><td><b>🚫 DNS กันโฆษณา + SafeSearch (เฟส B)</b></td><td>เลือกได้รายเครื่อง 3 โหมด: <b>ไม่กรอง (:5454)</b> / <b>กันโฆษณา+เว็บหลอก (:5455 · OISD small)</b> / <b>โหมดครอบครัว+เด็ก (:5456 · กันเว็บผู้ใหญ่/พนัน + บังคับ SafeSearch Google/YouTube/Bing/DDG)</b> แก้ Allow/Block เพิ่มเองได้ในหน้าแอดมิน</td></tr>
-        <tr><td><b>🏷️ ชื่อสั้น <code>.fam</code></b></td><td>เมื่อต่อ VPN พิมพ์ชื่อสั้นได้เลย: <code>pos.fam</code> (Mizan POS), <code>english.fam</code> (BrightSpeak), <code>iot.fam</code>, <code>files.fam</code>, <code>vpn.fam</code>, <code>ha.fam</code> (ยังบังคับสิทธิ์พอร์ต 8123 เหมือนเดิม)</td></tr>
-        <tr><td><b>⚡ จำกัดความเร็ว + โควต้า + เคอร์ฟิว</b></td><td>กดปุ่ม <b>⚙️ ตั้งค่า</b> ที่เครื่องใดก็ได้ ตั้งความเร็ว Mbps (Linux <code>tc</code> HTB บน <code>wg0</code>), โควต้า GB/วัน (รีเซ็ตเที่ยงคืนไทย), ตารางเวลาไทย (คุมเฉพาะออกเน็ตหรือทั้งเครื่อง), และ <b>👁️ เฝ้าเตือนหลุด</b> (เช่น คอมร้านขาดเกิน 15 นาทีในเวลาร้าน → แจ้ง Telegram ทันที)</td></tr>
-        <tr><td><b>🤖 ควบคุมผ่าน Telegram ครบชุด</b></td><td>คำขอใหม่เด้งพร้อมปุ่ม <b>อนุมัติ / ไม่อนุมัติ / ข้ามไว้ก่อน</b> ทันที + พิมพ์ <code>/vpn</code> ดูคิวและสถานะระบบ, พิมพ์ <code>/vpnlist</code> ระงับเครื่อง/ตัดออกเน็ต/เปิด-ปิดเฝ้าหลุดได้จากแชทเลย</td></tr>
-        <tr><td><b>🔀 P2P / LAN ชั่วคราว (เฟส C)</b></td><td>เปิดให้เครื่องคุยกันข้ามเครื่องหรือเข้า IP LAN เฉพาะพอร์ตได้ เช่น ซ่อมคอมทาง RDP 3389 (ตั้งหมดอายุ 2 ชม. อัตโนมัติ) หรือแชร์ปริ้นเตอร์ 9100</td></tr>
-        <tr><td><b>🔄 หมุนคีย์ + 🔗 ลิงก์ด่วน 15 นาที</b></td><td><b>🔄 คีย์</b> = ออกคีย์ใหม่โดยคง IP และสิทธิ์เดิมทั้งหมด (กันไฟล์หลุด) · <b>🔗 ลิงก์ด่วน</b> = ลิงก์ 15 นาทีให้ญาติเปิดสแกน QR ได้เลยโดยไม่ต้องล็อกอิน/OTP</td></tr>
-        <tr><td><b>🛡️ TCP/TLS Fallback Relay</b></td><td>กรณีต่อ Wi-Fi โรงแรม/ออฟฟิศที่บล็อก UDP 51820 กด <b>🛡️ TCP</b> โหลด <code>fv-relay.py</code> (Python stdlib ไม่ต้องลงอะไรเพิ่ม) + <code>*-tcp.conf</code> วิ่งผ่าน WSS/TLS พอร์ต 10000 แทน (ไม่ต้องเช่า VPS)</td></tr>
-        <tr><td><b>📡 ESP32 Ready-to-Flash (เฟส D)</b></td><td>อุปกรณ์ <code>iot</code> กดโหลดไฟล์ <b><code>wg_config.h</code></b> ไปวางในโปรเจกต์ Arduino / ESP-IDF ได้เลย (ผูก MQTT VIP <code>10.10.10.1:1883/8883</code> + เปิดเฝ้าเตือนหลุด 24/7 อัตโนมัติ)</td></tr>
-      </table></div>
     </section>
 
     <div style="text-align:center;color:var(--mut);font-size:13px;padding-top:6px">
-      Family VPN Admin Manual · อัปเดต 2027-01-02 · <a href="../#admin">← กลับหน้าแอดมิน</a>
+      Family VPN Admin Manual v2 (Phase A–E · 14 Annotated Screenshots) · อัปเดต 2027-01-02 · <a href="../#admin">← กลับหน้าแอดมิน</a>
     </div>
   </main>
 </div>

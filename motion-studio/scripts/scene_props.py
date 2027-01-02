@@ -28,7 +28,7 @@ import studio_job as sj  # noqa: E402
 
 CACHE_DIR = Path("/home/dev/.gemini/outputs/video-studio/scene-props-cache")
 SPEC_VERSION = 1
-PROP_STYLES = frozenset({"look-47", "look-48", "look-49", "look-51"})
+PROP_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look-51"})
 GENERIC_PROP_STYLES = frozenset(f"look-{i}" for i in range(1, 47)) - {"look-32"}
 ALL_PROP_STYLES = PROP_STYLES | GENERIC_PROP_STYLES
 ROLES = ("hero", "held", "extra")
@@ -57,6 +57,13 @@ STYLE_ART: dict[str, str] = {
         "paper #DCD0BA, kraft #C68A4C, slate blue #5C8EA0 / #3F7E99, dusty red #B2483A, olive #79B04A, "
         "mustard #E2B97E, ink #3A2E24. NO outlines. Give volume with one darker shade shape on the right side and "
         "one lighter highlight shape. Simple rounded geometric forms, generous negative space."
+    ),
+    "look-50": (
+        "2D layered PAPERCUT COLLAGE object on a slate-indigo backdrop (#5B6185). Use ONLY this 5-colour papercut "
+        "palette: torn parchment cream (#ECE9CF), soft honey gold (#ECC96D), deep plum ink (#443B69 / #352D54), "
+        "muted lavender (#7E84A8 / #969CBE), and warm coral accent (#D98473, sparingly). Build each object from "
+        "crisp stacked paper-cut silhouettes (2-3 overlapping tonal layers for handmade depth, clean edges, optional "
+        "small masking-tape strip #EEEBD6 at opacity 0.6). No gradients, no text, no human faces, no neon colours."
     ),
     "look-51": (
         "Hand-drawn INK LINE ART on white paper with a light muted watercolour wash. Crisp black ink outlines "
@@ -540,8 +547,13 @@ def run_scene_props_stage(
             for sc in scenes
         ]
         targets = [sid for sid in (only or by_id.keys()) if sid in by_id]
-        # Religious-evidence scenes stay text-on-sky; they don't need props
-        targets = [sid for sid in targets if not (by_id[sid].get("arabic") or by_id[sid].get("source"))]
+        # Religious-evidence scenes stay text-on-sky for look-47/48/49, unless look-50/51 explicitly provides a propBrief
+        targets = [
+            sid
+            for sid in targets
+            if not (by_id[sid].get("arabic") or by_id[sid].get("source"))
+            or (style_id in ("look-50", "look-51") and bool((by_id[sid].get("direction") or {}).get("propBrief")))
+        ]
 
         existing = sj.read_json(job_dir / "scene_props.json", {}) or {}
         out: dict[str, Any] = dict(existing.get("scenes") or {}) if only else {}
@@ -610,7 +622,7 @@ def scene_props_for(job_dir: Path, scene_id: str, palette: dict[str, str] | None
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Story Props generator (look-1..49, look-51; excludes look-32, look-50)")
+    ap = argparse.ArgumentParser(description="Story Props generator (look-1..51; excludes look-32)")
     ap.add_argument("--job", required=True)
     ap.add_argument("--only", help="Comma-separated scene IDs")
     ap.add_argument("--no-ai", action="store_true")

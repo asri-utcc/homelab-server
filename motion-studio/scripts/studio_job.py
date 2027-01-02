@@ -356,13 +356,17 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "parable-prop-stage": "ตัวละคร Everyman ยืนคู่กับ 'วัตถุใหม่ที่วาดเฉพาะเรื่อง' (ตาม direction.propBrief) ขนาดใหญ่บนฉากกระดาษวินเทจ ถือของในมือได้ และของประกอบเด้งขึ้นตามจังหวะคำพูด (ใช้ซ้ำได้ — ช็อตหลักของเนื้อหาเทคโนโลยี/วิทยาศาสตร์/ประวัติศาสตร์)",
     },
     "look-50": {
-        "cutout-polaroid-wall": "กำแพงโพลารอยด์แปะเทปใสเด้งขึ้นทีละใบตรงคำพูด (2–6 ใบตาม direction.beats) + ตัวละครไร้หน้ายืนมอง (ซีนเปิด/ยกตัวอย่างพฤติกรรมใกล้ตัว)",
-        "cutout-story-frame": "กรอบมือถือ/สตอรีขอบครีมพร้อมห้องหน้าต่างจันทร์เสี้ยวและฟองคำพูดเด้งขึ้นทีละฟองตามคำพูด (เจาะชั้นที่แนบเนียนของชีวิตประจำวัน)",
-        "cutout-label-storm": "ตัวละครไร้หน้ากลางจอพร้อมป้ายกระดาษฉีกแปะเทปเด้งล้อมรอบทีละคำตาม direction.beats (ภาพลักษณ์/เสียงในใจที่สะสม)",
-        "cutout-shelf-showcase": "ชั้นวาง 3 ชั้นแสดงสิ่งของกระดาษตัดเด้งขึ้นวางทีละชิ้น + หัวใจทองด้านล่างพร้อมเทปคำว่าไม่รู้ตัว (ความเคยชิน/รายการสิ่งที่เป็นไปเอง)",
-        "cutout-heart-unmask": "ซีนพีค! หัวใจทองถูกแปะเทปคำอ้าง (beats[0] เช่น ไม่คิดอะไร) แล้วเทปลอกออก ฝาหัวใจเปิดปล่อยป้ายเจตนาที่ซ่อนอยู่ (beats[1..]) พุ่งออกมาทีละใบ",
-        "cutout-mirror-polish": "หัวใจทองส่องกระจกวงรีกรอบทอง เห็นจุดด่างดำของนัฟซูแล้วค่อยๆ จางหายกลายเป็นประกายแสงทองจากการรู้ตัว/อิสติฆฟาร พร้อมการ์ดอายะฮ์หรือหะดีษเศาะฮีหฺด้านบน (ซีนมุหาสะบะฮ์/หลักฐาน)",
-        "cutout-two-hearts": "หัวใจทอง (ใจเรา) คู่กับหัวใจเทา (ใจคนอื่น) พร้อมแว่นขยายส่องใจเรา (✓) และเครื่องหมาย ✕ ห้ามล้วงใจคนอื่น หรือวงสนทนาระหว่างใจเรากับเงาในกระจก (ซีนปิด/หลักคิดสองฝั่ง)",
+        "cutout-prop-stage": "เวทีกระดาษตัดโชว์ 'วัตถุใหม่ที่วาดเฉพาะเรื่อง' (ตาม direction.propBrief) ขนาดใหญ่กลางฉาก + ของประกอบเด้งรอบๆ + ป้ายกระดาษฉีกแปะเทปตาม direction.beats (ช็อตหลักที่ใช้ซ้ำได้ — เหมาะกับทุกเรื่องเพื่อให้ภาพใหม่ไม่ซ้ำคลิปอื่น)",
+        "cutout-scene-diorama": "กรอบภาพกระดาษตัดหลายชั้น (Multi-layer cutout diorama card) จัดวางวัตถุเฉพาะเรื่อง (propBrief) คู่กับฟองคำพูด/ป้ายกระดาษฉีกเด้งตามจังหวะคำพูด (ใช้ซ้ำได้ — เหมาะกับซีนเล่าเหตุการณ์/สถานการณ์ชีวิตจริง)",
+        "cutout-split-contrast": "เวทีกระดาษตัดแบ่ง 2 ฝั่งเปรียบเทียบ 2 มุมมอง / 2 ทางเลือก / ก่อน-หลัง พร้อมวัตถุเฉพาะเรื่องและป้ายกระดาษฉีก (ใช้กับ compare หรือเทียบความต่าง)",
+        "cutout-evidence-scroll": "การ์ดกระดาษฉีก/ม้วนสารโองการอัลกุรอานหรือหะดีษเศาะฮีหฺ (arabic + source) คู่กับวัตถุกระดาษตัดเฉพาะเรื่องของซีนด้านล่าง (ใช้กับซีนหลักฐาน/คำสอน — ไม่ซ้ำกับกระจกวงรี)",
+        "cutout-polaroid-wall": "(ตัวเลือกเสริม) กำแพงโพลารอยด์แปะเทปใสเด้งขึ้นทีละใบตาม direction.beats (ใช้เมื่อยกตัวอย่างหลายภาพจริงๆ เท่านั้น)",
+        "cutout-story-frame": "(ตัวเลือกเสริม) กรอบมือถือ/สตอรีขอบครีมพร้อมฟองคำพูดเด้งทีละฟอง (ใช้เฉพาะเมื่อเนื้อหาเกี่ยวกับมือถือ/โซเชียลจริงๆ)",
+        "cutout-label-storm": "(ตัวเลือกเสริม) ตัวละครไร้หน้ากลางจอพร้อมป้ายกระดาษฉีกแปะเทปเด้งล้อมรอบทีละคำตาม direction.beats",
+        "cutout-shelf-showcase": "(ตัวเลือกเสริม) ชั้นวาง 3 ชั้นแสดงสิ่งของกระดาษตัดเด้งขึ้นทีละชิ้น (ใช้เมื่อเล่าสิ่งของ/นิสัยที่สะสมเป็นรายการ)",
+        "cutout-heart-unmask": "(ตัวเลือกเสริม — ใช้เฉพาะเมื่อเรื่องเกี่ยวกับการซ่อนเจตนาจริงๆ) หัวใจทองลอกเทปคำอ้างแล้วเผยป้ายเจตนาที่ซ่อนอยู่",
+        "cutout-mirror-polish": "(ตัวเลือกเสริม) หัวใจทองส่องกระจกวงรีกรอบทองเห็นจุดด่างแล้วขัดจนส่องประกาย + การ์ดอายะฮ์/หะดีษด้านบน",
+        "cutout-two-hearts": "(ตัวเลือกเสริม) หัวใจสองดวงกับแว่นขยาย ระวังใจตัวเอง (✓) vs อย่ารีบตัดสินใคร (✕) หรือวงสนทนากับเงาในกระจก",
     },
     "look-51": {
         "ink-sketch-hero": "ภาพสเก็ตช์ใหญ่เต็มการ์ดของวัตถุหลัก วาดเส้นหมึกทีละเส้นพร้อมของประกอบ ลูกศรสีส้มอิฐ และป้ายลายมือรอบตัว (ไม่มีตัวละคร — ช็อตหลักสำหรับอธิบายโครงสร้าง/สิ่งของ)",
@@ -385,17 +389,27 @@ PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look
 # Pure worlds whose objects are AI-drawn per scene (scripts/scene_props.py). The world/palette/drawing grammar stay
 # fixed; the objects must come from the topic. PROP_SHOTS may repeat; METAPHOR_SHOTS are the old fixed metaphors,
 # rationed for non-religious topics so a Bluetooth clip never becomes a rainy city + boat + sprout again.
-STORY_PROP_STYLES = frozenset({"look-47", "look-48", "look-49", "look-51"})
+STORY_PROP_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look-51"})
 GENERIC_PROP_STYLES = frozenset(f"look-{i}" for i in range(1, 47)) - {"look-32"}
 PROP_SHOTS: dict[str, str] = {
     "look-47": "diorama-prop-hero",
     "look-48": "sil-prop-scene",
     "look-49": "parable-prop-stage",
+    "look-50": "cutout-prop-stage",
     "look-51": "ink-sketch-hero",
 }
 METAPHOR_SHOTS: dict[str, frozenset[str]] = {
     "look-48": frozenset({"sil-pause-act", "sil-encounter", "sil-maghrib-moral"}),
     "look-49": frozenset({"parable-city-rain", "parable-burden-stack", "parable-storm-sea", "parable-sprout-earth", "parable-dawn-pier"}),
+    "look-50": frozenset({
+        "cutout-polaroid-wall",
+        "cutout-story-frame",
+        "cutout-label-storm",
+        "cutout-shelf-showcase",
+        "cutout-heart-unmask",
+        "cutout-mirror-polish",
+        "cutout-two-hearts",
+    }),
 }
 RELIGIOUS_SHOTS = frozenset({"sil-maghrib-moral"})
 
@@ -1502,21 +1516,104 @@ NARRATIVE_FRAMEWORKS: list[dict[str, Any]] = [
 ]
 
 
+TAZKIYAH_NARRATIVE_ARCS: list[dict[str, Any]] = [
+    {
+        "id": "object-parable",
+        "name_th": "อุปมาจากวัตถุใกล้ตัว 1 ชิ้น",
+        "beats": ["หยิบวัตถุรูปธรรมใกล้ตัวมาเปิดฉาก (เช่น นาฬิกาทราย เข็มทิศ ตะเกียง แบตเตอรี่)", "กลไกของวัตถุนั้นที่สะท้อนสภาพใจคนเราแบบคาดไม่ถึง", "จุดเปลี่ยนมุมมองที่ทำให้เห็นความจริงชัดขึ้น", "หลักฐานอัลกุรอาน/หะดีษเศาะฮีหฺที่รองรับ", "ข้อคิดเรียบง่ายที่พกติดตัวไปใช้ได้วันนี้"],
+    },
+    {
+        "id": "everyday-moment",
+        "name_th": "ซูม 1 ชั่วขณะเล็กๆ ที่ถูกมองข้าม",
+        "beats": ["พาเข้าไปอยู่ในโมเมนต์สั้นๆ 1 ฉากของวัน (เช่น 30 วิก่อนตักบีร, ตอนติดไฟแดง, ตอนปิดไฟนอน)", "สิ่งที่เกิดขึ้นเงียบๆ ในหัวใจระหว่างชั่วขณะนั้น", "มุมมองใหม่จากคำสอนอิสลามที่เปลี่ยนโมเมนต์ธรรมดาให้มีคุณค่า", "หลักฐานอัลกุรอาน/หะดีษเศาะฮีหฺ", "คำชวนลองทำครั้งต่อไปแบบสั้นและอบอุ่น"],
+    },
+    {
+        "id": "myth-reframe",
+        "name_th": "พลิกมุมคิดที่เคยเข้าใจคลาดเคลื่อน",
+        "beats": ["เปิดด้วยความเชื่อหรือความเข้าใจเดิมที่หลายคนคิดแบบนั้น", "ชี้ให้เห็นว่าทำไมมุมมองเดิมถึงทำให้ใจเหนื่อยหรือหนัก", "พลิกมุมมองใหม่ด้วยปัญญาจากอิสลามที่ทำให้ใจเบาขึ้นทันที", "หลักฐานอัลกุรอาน/หะดีษเศาะฮีหฺ", "สรุปประโยคเดียวที่จำแม่น"],
+    },
+    {
+        "id": "historical-spark",
+        "name_th": "เรื่องเล่า/ถ้อยคำจากยุคสลัฟสู่ชีวิตวันนี้",
+        "beats": ["เปิดด้วยเหตุการณ์จริงหรือคำสอนคมๆ จากยุคท่านนบี ﷺ / ชนรุ่นสลัฟ", "บรรยากาศและจุดพลิกที่ทำให้เรื่องนั้นลึกซึ้ง", "เชื่อมกลับมาสู่ชีวิตคนยุคปัจจุบันอย่างแนบเนียน", "หลักฐานอ้างอิงที่ตรวจสอบได้", "ข้อคิดปิดท้ายที่ตราตรึง"],
+    },
+    {
+        "id": "two-paths",
+        "name_th": "เทียบ 2 เส้นทาง / 2 สภาพใจ",
+        "beats": ["วางภาพ 2 ทางเลือกหรือ 2 ปฏิกิริยาต่อสถานการณ์เดียวกัน", "ผลลัพธ์ระยะสั้นและระยะยาวที่ต่างกันอย่างชัดเจน", "กุญแจเล็กๆ ที่แยกสองเส้นทางนี้ออกจากกัน", "หลักฐานอัลกุรอาน/หะดีษเศาะฮีหฺ", "สรุปทางเลือกที่เรียบง่ายและทำได้จริง"],
+    },
+    {
+        "id": "micro-habit",
+        "name_th": "ก้าวเล็กๆ 3 ขั้นที่เปลี่ยนใจได้จริง",
+        "beats": ["เปิดด้วยโจทย์จริงในชีวิตประจำวัน (ไม่ต้องทำให้รู้สึกผิด)", "ขั้นที่ 1: สิ่งเล็กที่สุดที่เริ่มได้ใน 10 วินาที", "ขั้นที่ 2–3: จังหวะต่อเนื่องที่ทำให้ใจนิ่งและมั่นคงขึ้น", "หลักฐานอัลกุรอาน/หะดีษเศาะฮีหฺที่หนุนใจ", "ปิดท้ายด้วยกำลังใจสั้นๆ"],
+    },
+    {
+        "id": "curiosity-question",
+        "name_th": "คำถามชวนคิดเชิงลึก (ไม่ใช่คำถามจับผิด)",
+        "beats": ["ตั้งคำถามชวนฉุกคิดที่กระตุ้นความอยากรู้ (เช่น ทำไมหัวใจถึงสงบเมื่อ...)", "คำอธิบายเชิงเหตุผลและจิตวิทยาควบคู่หลักศาสนา", "ภาพเปรียบเทียบรูปธรรมที่ทำให้ร้องอ๋อ", "หลักฐานอัลกุรอาน/หะดีษเศาะฮีหฺ", "บทสรุปชวนเก็บไปคิดต่อ"],
+    },
+    {
+        "id": "gentle-dialogue",
+        "name_th": "บทสนทนาสั้นๆ กับใจตัวเอง",
+        "beats": ["ประโยคที่ใจเรามักบอกตัวเองในวันเหนื่อยล้า", "ลองหยุดฟังเสียงนั้นอย่างเข้าใจโดยไม่รีบตัดสิน", "คำตอบที่นุ่มนวลและหนักแน่นจากทางนำของอัลลอฮ์ ﷻ", "หลักฐานอัลกุรอาน/หะดีษเศาะฮีหฺ", "ปิดท้ายด้วยความหวังและ วัลลอฮุอะอฺลัม"],
+    },
+]
+
+ISLAMIC_NARRATIVE_ARCS: list[dict[str, Any]] = [
+    {
+        "id": "scene-first",
+        "name_th": "เปิดด้วยภาพเหตุการณ์จริงก่อนเข้าหลักฐาน",
+        "beats": ["วาดภาพช่วงเวลาจริงในชีวิตที่ทุกคนสัมผัสได้", "ความหมายลึกซึ้งที่ซ่อนอยู่ในช่วงเวลานั้น", "หลักฐานหะดีษ/อัลกุรอานพร้อมตัวบทอาหรับ", "วิธีน้อมนำมาใช้แบบเรียบง่าย", "ปิดท้ายด้วย วัลลอฮุอะอฺลัม"],
+    },
+    {
+        "id": "question-reveal",
+        "name_th": "ตั้งคำถามชวนสงสัยแล้วเฉลยด้วยหลักฐาน",
+        "beats": ["คำถามเปิดที่ชวนใคร่ครวญ", "บริบทและที่มาของคำตอบ", "หลักฐานหะดีษ/อัลกุรอานพร้อมตัวบทอาหรับ", "ข้อคิดที่นำไปใช้ได้จริง", "ปิดท้ายด้วย วัลลอฮุอะอฺลัม"],
+    },
+    {
+        "id": "contrast-wisdom",
+        "name_th": "เทียบมุมมองดุนยากับมุมมองอาคิเราะฮ์",
+        "beats": ["สิ่งที่โลกมักวัดค่า vs สิ่งที่อัลลอฮ์ ﷻ ทรงมองเห็น", "จุดเปลี่ยนมุมมองที่ทำให้ใจสงบ", "หลักฐานหะดีษ/อัลกุรอานพร้อมตัวบทอาหรับ", "ก้าวเล็กๆ ในชีวิตประจำวัน", "ปิดท้ายด้วย วัลลอฮุอะอฺลัม"],
+    },
+    {
+        "id": "hidden-blessing",
+        "name_th": "ความเมตตาที่ซ่อนอยู่ในเรื่องเล็กๆ",
+        "beats": ["ชี้ให้เห็นนิอฺมะฮ์หรือความเมตตาที่เรามักมองข้าม", "ความหมายและคุณค่าที่แท้จริง", "หลักฐานหะดีษ/อัลกุรอานพร้อมตัวบทอาหรับ", "การขอบคุณและการปฏิบัติ", "ปิดท้ายด้วย วัลลอฮุอะอฺลัม"],
+    },
+    {
+        "id": "prophetic-habit",
+        "name_th": "ซุนนะฮ์เรียบง่ายที่ทำได้ทันทีวันนี้",
+        "beats": ["เปิดด้วยจริยวัตรสั้นๆ ของท่านนบี ﷺ ที่ใกล้ตัว", "ผลลัพธ์ต่อจิตใจและชีวิตประจำวัน", "หลักฐานหะดีษ/อัลกุรอานพร้อมตัวบทอาหรับ", "ขั้นตอนง่ายๆ สำหรับคืนนี้/วันนี้", "ปิดท้ายด้วย วัลลอฮุอะอฺลัม"],
+    },
+    {
+        "id": "word-deep-dive",
+        "name_th": "เจาะความหมายลึกซึ้งของ 1 คำสำคัญ",
+        "beats": ["หยิบ 1 คำสำคัญในอัลกุรอาน/หะดีษมาเปิดประเด็น", "รากความหมายที่ลึกกว่าที่หลายคนคุ้นเคย", "หลักฐานหะดีษ/อัลกุรอานพร้อมตัวบทอาหรับ", "ความหมายต่อหัวใจเราในวันนี้", "ปิดท้ายด้วย วัลลอฮุอะอฺลัม"],
+    },
+]
+
+
 def _select_narrative_framework(
     topic: str,
     override_id: str | None = None,
     date_str: str | None = None,
+    mode: str = "general",
 ) -> dict[str, Any]:
     """Deterministically select a narrative framework from hash(topic + date), with optional id override."""
+    pool = (
+        TAZKIYAH_NARRATIVE_ARCS
+        if mode == "tazkiyah"
+        else (ISLAMIC_NARRATIVE_ARCS if mode == "sacred" else NARRATIVE_FRAMEWORKS)
+    )
     if override_id:
         wanted = str(override_id).strip().lower()
-        for fw in NARRATIVE_FRAMEWORKS:
+        for fw in (pool + NARRATIVE_FRAMEWORKS + TAZKIYAH_NARRATIVE_ARCS + ISLAMIC_NARRATIVE_ARCS):
             if fw["id"] == wanted:
                 return fw
     day = (date_str or datetime.now().strftime("%Y-%m-%d")).strip()
-    digest = hashlib.sha256(f"{topic.strip()}|{day}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"{mode}|{topic.strip()}|{day}".encode("utf-8")).digest()
     seed = int.from_bytes(digest[:8], "big")
-    return random.Random(seed).choice(NARRATIVE_FRAMEWORKS)
+    return random.Random(seed).choice(pool)
 
 
 def build_script_prompt(
@@ -1562,10 +1659,13 @@ def build_script_prompt(
         sacred_scene_count = max(5, min(7, scene_count))
         sacred_per_scene = max(35, int(round(total_chars / sacred_scene_count)))
         sacred_max_per_scene = max(sacred_per_scene + 10, int(round(max_total_chars / sacred_scene_count)))
+        sacred_fw = _select_narrative_framework(topic, mode="sacred")
+        sacred_beats = " → ".join(sacred_fw["beats"])
         return (
             "คุณคือนักเขียนบทวิดีโอสั้นอิสลามแนวสารคดีจิตวิญญาณ (9:16 1080x1920) สำหรับเทมเพลต SacredStoryReel (แนวคลิปหนึ่งในสามสุดท้ายของค่ำคืน)\n"
             f'หัวข้อ: "{topic}"\n'
             f"บรรยากาศท้องฟ้า (skyMode): {sky_mode}\n"
+            f"กรอบการเล่าเรื่องของคลิปนี้ ({sacred_fw['id']}: {sacred_fw['name_th']}): {sacred_beats}\n"
             f"ความยาวเป้าหมาย: {duration_sec} วินาที | จำนวนซีนที่ต้องเขียน: {sacred_scene_count} ซีน\n"
             "งบความยาวบทพากย์ (narration) — กฎเหล็กห้ามเกินเด็ดขาด:\n"
             f"- เป้าหมาย narration รวมทุกซีน: ประมาณ {total_chars} ตัวอักษร (ขีดจำกัดสูงสุดเด็ดขาด: ห้ามเกิน {max_total_chars} ตัวอักษร)\n"
@@ -1574,7 +1674,7 @@ def build_script_prompt(
             f"\n=== ข้อมูลจากการค้นคว้า (research.md) ===\n{research_md[:8000]}\n"
             f"{retry_block}\n"
             "=== กติกาเฉพาะ SacredStoryReel (ต้องปฏิบัติตามทุกข้อ) ===\n"
-            "1. โครงเรื่อง 1 ซีนต่อ 1 ประเด็น: ซีนเปิด (kind='hook') -> บริบท/ความหมาย (kind='meaning' หรือ 'icon' หรือ 'stat') -> หลักฐานหะดีษ/อัลกุรอาน (kind='evidence') -> แนวทางปฏิบัติ (kind='reflection') -> ซีนปิด (kind='cta')\n"
+            f"1. โครงเรื่อง 1 ซีนต่อ 1 ประเด็น เล่าตามกรอบ \"{sacred_fw['name_th']}\" ({sacred_beats}) อย่างสร้างสรรค์ ห้ามใช้แพทเทิร์นพูดซ้ำจำเจ (เช่น ถามให้รู้สึกผิดแล้วปลอบใจซ้ำๆ) ให้เปลี่ยนมุมเปิดและจังหวะเล่าให้สดใหม่ตามเนื้อหาแต่ละเรื่อง\n"
             "2. ใช้เฉพาะหะดีษเศาะฮีหฺ/หะซัน หรืออัลกุรอานที่ตรวจสอบได้จาก research.md เท่านั้น ห้ามแต่งเลขหะดีษหรืออายะฮ์เองเด็ดขาด\n"
             "3. ซีนหลักฐาน (kind='evidence') ต้องใส่ field \"source\" (เช่น 'บันทึกโดย บุคอรี 6406 · มุสลิม 2694'), \"arabic\" (ตัวบทอาหรับแท้พร้อมสระตัชกีล), และ \"arabicMeaning\" (คำแปลไทย)\n"
             "4. ซีนปิด (kind='cta') ให้จบด้วย \"วัลลอฮุอะอฺลัม\" และใส่ \"arabic\": \"وَاللَّهُ أَعْلَمُ\", \"arabicMeaning\": \"“และอัลลอฮ์ ﷻ ทรงรู้ดียิ่ง”\"\n"
@@ -1627,7 +1727,9 @@ def build_script_prompt(
         fw_match = re.search(r"narrativeFramework\s*[:=]\s*([a-z0-9_-]+)", notes, re.IGNORECASE)
         if fw_match:
             fw_override = fw_match.group(1).lower()
-    selected_fw = _select_narrative_framework(topic, override_id=fw_override)
+    preset_sid = str(preset.get("id") or "").strip().lower()
+    fw_mode = "tazkiyah" if (preset_sid == "look-50" or "tazkiyah" in (notes or "").lower() or "มุหาสะบะฮ์" in (notes or "")) else "general"
+    selected_fw = _select_narrative_framework(topic, override_id=fw_override, mode=fw_mode)
     fw_beats_str = (
         " → ".join(selected_fw["beats"])
         if isinstance(selected_fw["beats"], (list, tuple))
@@ -1636,8 +1738,9 @@ def build_script_prompt(
 
     clarity_rules = (
         f"\n=== กรอบการเล่าเรื่องและกติกาความชัดเจนของเนื้อหา ({selected_fw['id']}: {selected_fw['name_th']}) ===\n"
-        f"- กรอบเล่าเรื่องบังคับของคลิปนี้คือ \"{selected_fw['name_th']}\" ({selected_fw['id']}): "
+        f"- กรอบเล่าเรื่องของคลิปนี้คือ \"{selected_fw['name_th']}\" ({selected_fw['id']}): "
         f"Hook (3 วินาทีแรก) → {fw_beats_str} → Closing (สรุปปิดท้ายให้จำแม่น)\n"
+        "- **กฎความสร้างสรรค์และห้ามซ้ำแพทเทิร์น (สำคัญมาก):** ห้ามใช้โครงสร้างคำพูดสำเร็จรูปซ้ำซาก (เช่น ห้ามวนสูตร ถามให้รู้สึกผิด → ปลอบใจ 'ไม่ได้บอกว่าเราไม่ดีนะ' → ถามใหม่ → ให้เหตุผล) ให้คิดวิธีเปิดเรื่อง มุมเปรียบเทียบ จังหวะการเล่า และวัตถุภาพใหม่ให้เข้ากับเนื้อหาเฉพาะของคลิปนี้จริงๆ\n"
         "- (ก) ทุกซีนต้องมีข้อมูลขึ้นจอ (onScreen payload) อย่างน้อย 1 อย่างเสมอ: ตัวเลขหรือสถิติ (stat), ชื่อวัตถุหรือสิ่งของที่จับต้องได้ (bullets / propBrief), การเปรียบเทียบ A vs B (compare), หรือลำดับขั้นตอน (steps)\n"
         "- (ข) ห้ามมีซีนที่มีแต่คำบรรยายลอยๆ หรือคำพูดนามธรรมโดยไม่มีตัวเลข วัตถุ หรือข้อมูลรูปธรรมแสดงบนจอเด็ดขาด\n"
         "- (ค) ใช้ตัวอย่าง สถานการณ์ หรือฉากเปรียบเทียบที่เป็นรูปธรรมในชีวิตคนไทย เพื่อให้คนดูเห็นภาพทันที\n"
@@ -1774,38 +1877,32 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             )
         elif sid == "look-48":
             extra_style_rules = (
-                '- สไตล์ตัวละครเงา (look-48): ซีนเปิดควรใช้ sil-lane-walk, ซีนเหตุการณ์ใช้ sil-pause-act / sil-encounter / sil-journey-steps, '
-                'ซีนหลักฐาน/หะดีษหรือคำคมใช้ sil-sky-hadith (ใส่ field "arabic", "source", "sourceNarrator" ถ้าเป็นเนื้อหาศาสนา), ซีนปิดใช้ sil-maghrib-moral\n'
-                '- ใส่ "prop" ใน direction เพื่อเลือกสิ่งของในมือ/บนพื้นสำหรับซีน sil-pause-act หรือ sil-encounter เลือกจาก:\n'
+                '- สไตล์ตัวละครเงา (look-48): เลือกช็อตให้หลากหลายตามเนื้อหาจริง ห้ามใช้สูตรเรียงซีนเดิมซ้ำทุกคลิป '
+                '(ซีนที่มีหลักฐาน/หะดีษหรือคำคมใช้ sil-sky-hadith พร้อม field "arabic", "source", "sourceNarrator" ถ้าเป็นศาสนา)\n'
+                '- ใช้ช็อต sil-prop-scene (วาดวัตถุใหม่เฉพาะเรื่องตาม propBrief) ได้ตลอดทั้งคลิปแม้เป็นเรื่องศาสนา เพื่อไม่ให้วนอยู่แค่ของเดิม 5 ชิ้น '
+                '(เลือกใช้ sil-pause-act / sil-encounter พร้อม prop จากรายการด้านล่างเฉพาะเมื่อตรงกับเนื้อหาจริงเท่านั้น):\n'
                 + "\n".join(f"  - {k}: {v}" for k, v in SILHOUETTE_PROPS.items())
-                + "\n- ถ้าหัวข้อไม่ใช่นิทาน/หะดีษ (เช่น เทคโนโลยี ประวัติศาสตร์ สุขภาพ) ให้ใช้ sil-prop-scene เป็นหลัก (ใช้ซ้ำได้) "
-                "ห้ามใช้ sil-maghrib-moral (มีมัสยิด) และห้ามใช้ prop 5 ชิ้นข้างบนแทนของในเรื่อง\n"
+                + "\n- ถ้าหัวข้อไม่ใช่นิทาน/หะดีษ ห้ามใช้ sil-maghrib-moral (มีมัสยิด) และห้ามใช้ prop 5 ชิ้นข้างบนแทนของในเรื่อง\n"
             )
         elif sid == "look-49":
             extra_style_rules = (
-                "- ถ้าหัวข้อเป็นเทคโนโลยี/วิทยาศาสตร์/สุขภาพ/ประวัติศาสตร์ ให้ใช้ parable-prop-stage เป็นหลัก (ใช้ซ้ำได้) "
-                "และใช้ภาพอุปมาเดิม (เมือง-ฝน/กล่อง/เรือ/ต้นกล้า/ท่าเรือ) ได้ไม่เกิน 1–2 ซีนเฉพาะท่อนที่พูดถึงความรู้สึกจริงๆ เท่านั้น\n"
-                "- สไตล์นิทานอุปมา (look-49): เล่าเรื่องแบบ 1 ซีน = 1 ภาพอุปมา ไล่จากความยาก/ความกดดัน (parable-city-rain, parable-burden-stack, parable-storm-sea) "
-                "→ จุดเปลี่ยน/หลักฐานบนฟ้าทอง (parable-golden-sky พร้อม arabic/source ถ้าเป็นศาสนา) → ความหวังงอกเงย (parable-sprout-earth) → ปิดด้วยรุ่งอรุณ (parable-dawn-pier)\n"
+                "- สไตล์นิทานอุปมา (look-49): ใช้ parable-prop-stage เป็นช็อตหลัก (ใช้ซ้ำได้) เพื่อวาดวัตถุอุปมาใหม่เฉพาะเรื่องตาม propBrief ทุกคลิป ไม่ต้องวนภาพเดิม (เมืองฝน/กล่อง/เรือ/ต้นกล้า/ท่าเรือ) ซ้ำทุกครั้ง\n"
+                "- ใช้ภาพอุปมาเดิม (parable-city-rain, parable-burden-stack, parable-storm-sea, parable-sprout-earth, parable-dawn-pier) ได้เป็นตัวเลือกเสริมไม่เกิน 1–2 ซีนเฉพาะเมื่อตรงกับเนื้อหาจริงๆ เท่านั้น; ซีนหลักฐานศาสนาใช้ parable-golden-sky พร้อม arabic/source\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับไม่เกิน 18–20 ตัวอักษรไทย เพื่อวางกลางบนสวยๆ\n"
             )
         elif sid == "look-50":
             extra_style_rules = (
-                "- สไตล์กระดาษตัดส่องใจ (look-50 — Muhasabah Cutout): เป็นคลิปขัดเกลาตนเอง-วิพากษ์ใจเพื่อให้ใกล้ชิดอัลลอฮ์ ﷻ มากขึ้น\n"
-                "- **กฎการเขียนบทและน้ำเสียง (สำคัญมาก!):**\n"
-                "  1. ใช้สรรพนาม 'เรา' / 'ตัวเรา' เสมอ ห้ามชี้นิ้วสั่งสอนหรือดุว่า ('คุณต้อง...', 'อย่าทำ!') ให้เล่าแบบเพื่อนสนิทนั่งทบทวนใจไปด้วยกันด้วยความอ่อนโยนแต่ตรงจุด\n"
-                "  2. ไล่จังหวะ 6 ช็อตให้ครบอารมณ์:\n"
-                "     - ซีน 1 (cutout-polaroid-wall): ยกตัวอย่างพฤติกรรมใกล้ตัวที่ทุกคนเผลอทำ 3–4 แบบ\n"
-                "     - ซีน 2 (cutout-story-frame หรือ cutout-label-storm): ชี้ให้เห็นชั้นที่แนบเนียนขึ้น ('บางทีมันก็ซับซ้อนกว่า...') และยอมรับความเป็นมนุษย์เพื่อลดแรงต้าน ('ไม่ได้บอกว่าเราไม่ดีนะ...')\n"
-                "     - ซีน 3 (cutout-shelf-showcase หรือ cutout-label-storm): สิ่งที่ทำจนเป็นความเคยชินแบบไม่รู้ตัว\n"
-                "     - ซีน 4 (cutout-heart-unmask): จุดพีค — ตั้งคำถามตรงเข้าเจตนาเบื้องหลัง ลอกเทปคำอ้าง (เช่น 'ไม่คิดอะไร', 'แค่นิดเดียว') ออกจากหัวใจแล้วเผยสิ่งที่ซ่อนอยู่\n"
-                "     - ซีน 5 (cutout-mirror-polish): กระจกส่องใจ — เมื่อเห็นจุดบกพร่องอันเป็นปกติของมนุษย์ ก็ได้รู้ตัว ขออภัย (อิสติฆฟาร) และปรับปรุง พร้อมใส่ field 'arabic' (ใช้ | แบ่งบรรทัดถ้ามี 2 บรรทัด) และ 'source' จากอัลกุรอาน/หะดีษเศาะฮีหฺจริง 1 บท\n"
-                "     - ซีน 6 (cutout-two-hearts): หลักคิดสองฝั่ง (เช่น ระวังหัวใจตัวเอง vs ระวังล้วงใจคนอื่น) หรือเปิดวงสนทนาระหว่างตัวเรากับตัวเราเอง ปิดท้ายด้วย 'วัลลอฮุอะอฺลัม'\n"
+                "- สไตล์กระดาษตัด 2D โทนฟ้าครามหม่น-ครีม-ทอง (look-50 — Muhasabah Cutout v2): คงเอกลักษณ์ภาพกระดาษตัด 5 สีและซับแถบกระดาษฉีกด้านล่าง แต่ **ห้ามล็อกแพทเทิร์นการเล่าเรื่องหรือวัตถุภาพเดิมซ้ำซากเด็ดขาด!**\n"
+                "- **กฎความสร้างสรรค์และการเล่าเรื่อง (บังคับเด็ดขาด!):**\n"
+                "  1. ใช้สรรพนาม 'เรา' / 'ตัวเรา' ด้วยน้ำเสียงอบอุ่นเป็นกันเอง ห้ามชี้นิ้วสั่งสอนหรือดุว่า และ **ห้ามใช้สูตรสำเร็จเดิมซ้ำทุกคลิป** (ห้ามบังคับเปิดด้วยคำถามทำให้รู้สึกผิด → ปลอบใจ 'ไม่ได้บอกว่าเราไม่ดีนะ' → ลอกเทปหัวใจ → กระจกส่องใจ → หัวใจ 2 ดวง เด็ดขาด!)\n"
+                "  2. เล่าเรื่องตามกรอบ Narrative Arc ที่ได้รับข้างต้นอย่างเป็นธรรมชาติและแหวกแนวตามเนื้อหาเฉพาะของแต่ละคลิป (เช่น เปิดด้วยอุปมาสิ่งของ, ซูมโมเมนต์สั้นๆ ในชีวิต, เรื่องเล่าจากยุคสลัฟ, เทียบ 2 เส้นทาง, หรือก้าวเล็กๆ 3 ขั้น)\n"
+                "  3. ซีนที่มีหลักฐานอัลกุรอาน/หะดีษเศาะฮีหฺจริง ให้ใส่ field 'arabic' (ใช้ | แบ่งบรรทัดถ้ามี 2 บรรทัด) และ 'source' และซีนปิดจบด้วย 'วัลลอฮุอะอฺลัม' เมื่อเป็นเนื้อหาศาสนา\n"
+                "- **กฎความหลากหลายของช็อตและวัตถุใหม่ทุกซีน (ห้ามใช้ของเดิมซ้ำๆ!):**\n"
+                "  - ใช้ช็อตวาดวัตถุเฉพาะเรื่อง (`cutout-prop-stage`, `cutout-scene-diorama`, `cutout-split-contrast`, `cutout-evidence-scroll`) เป็นแกนหลักของคลิป (สลับกัน ห้ามใช้ช็อตเดิมติดกัน 2 ซีน!) เพื่อเรนเดอร์วัตถุกระดาษตัดใหม่ตามเนื้อหาจริงทุกซีน\n"
+                "  - ช็อตเก่า (`cutout-polaroid-wall`, `cutout-story-frame`, `cutout-label-storm`, `cutout-shelf-showcase`, `cutout-heart-unmask`, `cutout-mirror-polish`, `cutout-two-hearts`) เป็นเพียง **ตัวเลือกเสริม** ใช้ได้รวมกันไม่เกิน 1–2 ซีนต่อคลิปเฉพาะเมื่อเข้ากับเนื้อหาจริงๆ เท่านั้น!\n"
                 "- **กฎการเด้งภาพทีละคำ (Word-Synced Beats — บังคับใส่ทุกซีน!):**\n"
-                "  - ทุกซีนต้องใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\", \"คำสั้น3\"] (2–5 คำสั้นๆ คำละ 3–14 ตัวอักษร ที่ตรงกับคำที่พูดในซีนนั้นตามลำดับเวลา) ใน direction เช่น:\n"
-                "    \"direction\": {\"shot\": \"cutout-polaroid-wall\", \"beats\": [\"เลื่อนฟีด\", \"เช็กแชท\", \"ดูคลิปสั้น\", \"ลืมอ่านกุรอาน\"], \"action\": \"...\"}\n"
-                "  - สำหรับซีน cutout-heart-unmask: beats[0] คือประโยคข้ออ้างจริงของหัวข้อนั้น (เช่น \"ไม่คิดอะไร\", \"แค่นิดเดียว\", \"ไม่มีเวลา\" — ห้ามเขียนคำว่า 'คำอ้างบนเทป') ส่วน beats[1..3] คือเจตนาที่ซ่อนอยู่จริงที่จะพุ่งออกมาเมื่อเทปลอกออก\n"
-                "  - สำหรับซีน cutout-two-hearts: beats[0] คือหลักฝั่งใจเรา (เช่น \"ระวังหัวใจตัวเอง\") และ beats[1] คือหลักฝั่งคนอื่น (เช่น \"อย่ารีบตัดสินใคร\") — ห้ามเขียนคำเมตาอย่าง 'คำถามเช็กหัวใจ'\n"
+                "  - ทุกซีนต้องใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\", \"คำสั้น3\"] (2–5 คำสั้นๆ คำละ 3–14 ตัวอักษร ที่ตรงกับคำที่พูดในซีนนั้นตามลำดับเวลา) ใน direction\n"
+                "  - ทุกซีนต้องใส่ \"propBrief\" ใน direction เพื่อสั่ง AI วาดวัตถุกระดาษตัดชิ้นใหม่ที่ตรงกับเนื้อหาซีนนั้นจริงๆ (ห้ามวนหัวใจ/กระจก/มือถือเดิมทุกซีน!)\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับ 14–22 ตัวอักษรไทย ตรงตามคำพูดเป๊ะ เพื่อวางบนแถบกระดาษฉีกสีครีมด้านล่างได้สวย 1–2 บรรทัด\n"
             )
         elif sid == "look-51":
@@ -1820,7 +1917,7 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 "- ใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\", \"คำสั้น3\"] (2–3 ป้ายสั้นๆ) ใน direction สำหรับทุกซีนเพื่อให้ป้ายลายมือและช่องการ์ตูนขึ้นตรงจังหวะคำพูด\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับ 16–26 ตัวอักษรไทย วางใต้การ์ดกระดาษพร้อมขีดเส้นใต้คำสำคัญด้วยหมึกส้มอิฐ\n"
             )
-        wants_prop_brief = (sid in STORY_PROP_STYLES or sid in GENERIC_PROP_STYLES) and sid not in {"look-32", "look-50"} and not sid.startswith("sacred-")
+        wants_prop_brief = (sid in STORY_PROP_STYLES or sid in GENERIC_PROP_STYLES) and sid != "look-32" and not sid.startswith("sacred-")
         if sid in STORY_PROP_STYLES:
             extra_style_rules += (
                 "- **วาดวัตถุใหม่ตามเนื้อหา (บังคับทุกซีน):** สไตล์นี้กำหนดแค่โลก/โทนสี/วิธีวาด แต่วัตถุในภาพต้องมาจากเรื่องที่เล่าจริง "
@@ -1853,12 +1950,16 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             + f"- shot ต้องเลือกจากรายการนี้เท่านั้น: {shot_ids}\n"
             f"{shot_desc}\n"
             + (
-                "- สำหรับ look-51 สามารถใช้ช็อตหมวดภาพวาดซ้ำได้ตลอดคลิป (ink-sketch-hero, ink-cause-effect, ink-zoom-lens, ink-comic-panels, ink-spotlight) แต่ห้ามใช้ช็อตเดิมซ้ำใน 2 ซีนติดกัน และห้ามใช้ ink-walk-in เกิน 1 ซีนต่อคลิป\n"
-                if sid == "look-51"
+                "- สำหรับ look-50 สามารถใช้ช็อตหมวดวัตถุเฉพาะเรื่องซ้ำได้ตลอดคลิป (cutout-prop-stage, cutout-scene-diorama, cutout-split-contrast, cutout-evidence-scroll) แต่ห้ามใช้ช็อตเดิมซ้ำใน 2 ซีนติดกัน และช็อตเดิม (polaroid/story-frame/heart-unmask/mirror-polish/two-hearts) ใช้รวมกันไม่เกิน 2 ซีนต่อคลิป\n"
+                if sid == "look-50"
                 else (
-                    f"- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ยกเว้น {PROP_SHOTS[sid]} ที่ใช้ซ้ำได้ทุกซีน (แต่ควรสลับใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด และหลีกเลี่ยงการใช้ช็อตเดิมติดกันเมื่อเลือกช็อตอื่นได้)\n"
-                    if sid in PROP_SHOTS
-                    else "- ห้ามใช้ช็อตเดียวกันติดกันเด็ดขาด และต้องสลับใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด (ห้ามใช้ช็อตซ้ำกันเลยในคลิปถ้าจำนวนซีนไม่เกินจำนวนช็อต)\n"
+                    "- สำหรับ look-51 สามารถใช้ช็อตหมวดภาพวาดซ้ำได้ตลอดคลิป (ink-sketch-hero, ink-cause-effect, ink-zoom-lens, ink-comic-panels, ink-spotlight) แต่ห้ามใช้ช็อตเดิมซ้ำใน 2 ซีนติดกัน และห้ามใช้ ink-walk-in เกิน 1 ซีนต่อคลิป\n"
+                    if sid == "look-51"
+                    else (
+                        f"- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ยกเว้น {PROP_SHOTS[sid]} ที่ใช้ซ้ำได้ทุกซีน (แต่ควรสลับใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด และหลีกเลี่ยงการใช้ช็อตเดิมติดกันเมื่อเลือกช็อตอื่นได้)\n"
+                        if sid in PROP_SHOTS
+                        else "- ห้ามใช้ช็อตเดียวกันติดกันเด็ดขาด และต้องสลับใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด (ห้ามใช้ช็อตซ้ำกันเลยในคลิปถ้าจำนวนซีนไม่เกินจำนวนช็อต)\n"
+                    )
                 )
             )
             + (
@@ -1876,7 +1977,7 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             + extra_style_rules
         )
 
-    wants_prop_brief = (sid in STORY_PROP_STYLES or sid in GENERIC_PROP_STYLES) and sid not in {"look-32", "look-50"} and not sid.startswith("sacred-")
+    wants_prop_brief = (sid in STORY_PROP_STYLES or sid in GENERIC_PROP_STYLES) and sid != "look-32" and not sid.startswith("sacred-")
     fallback_prop_rule = (
         '- ทุกซีนต้องใส่ "propBrief" ใน direction เป็นภาษาอังกฤษสั้นๆ (ไม่เกิน 220 ตัวอักษร) ระบุวัตถุหลักที่เป็นรูปธรรมที่ควรวาดขึ้นจอให้ตรงกับเนื้อหาซีนนั้น '
         '(เช่น "propBrief": "hero: open mechanical watch gears; extra: lightning bolt, magnifying glass")\n'
@@ -2584,18 +2685,61 @@ def is_religious_job(script: dict[str, Any], request: dict[str, Any]) -> bool:
 
 
 def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: bool) -> list[str]:
-    """Route topic scenes of look-47/48/49 to the AI-prop shot; ration the fixed metaphor shots.
+    """Route topic scenes of look-47/48/49/50/51 to AI-prop shots; ration the fixed metaphor shots.
 
     Returns a list of change notes (empty if nothing changed). Mutates script in place.
     """
     sid = str(style_id or "").strip().lower()
     prop_shot = PROP_SHOTS.get(sid)
-    if not prop_shot or (religious and sid != "look-51"):
+    if not prop_shot:
         return []
     metaphors = METAPHOR_SHOTS.get(sid, frozenset())
     scenes = [sc for sc in script.get("scenes") or [] if isinstance(sc, dict)]
     notes: list[str] = []
     metaphor_budget = 1
+    if sid == "look-50":
+        # Guarantee fresh visuals in look-50: prefer AI-drawn StoryProp shots, cap old cliché shots at 2/clip,
+        # and never use the same shot back-to-back.
+        rotate_pool = ["cutout-prop-stage", "cutout-scene-diorama", "cutout-split-contrast"]
+        cliche_budget = 2
+        prev_shot = ""
+        rot_idx = 0
+        for i, sc in enumerate(scenes):
+            d = sc.get("direction") if isinstance(sc.get("direction"), dict) else {}
+            shot = str(d.get("shot") or "").strip().lower()
+            new_shot = shot
+            if sc.get("arabic") or sc.get("source"):
+                if shot not in ("cutout-evidence-scroll", "cutout-mirror-polish"):
+                    new_shot = "cutout-evidence-scroll"
+                elif shot == "cutout-mirror-polish" and cliche_budget <= 0:
+                    new_shot = "cutout-evidence-scroll"
+                elif shot == "cutout-mirror-polish":
+                    cliche_budget -= 1
+            elif not new_shot:
+                new_shot = rotate_pool[rot_idx % len(rotate_pool)]
+                rot_idx += 1
+            elif new_shot in metaphors:
+                if cliche_budget > 0 and i > 0:
+                    cliche_budget -= 1
+                else:
+                    new_shot = rotate_pool[rot_idx % len(rotate_pool)]
+                    rot_idx += 1
+            if new_shot == prev_shot:
+                for _ in range(len(rotate_pool)):
+                    cand = rotate_pool[rot_idx % len(rotate_pool)]
+                    rot_idx += 1
+                    if cand != prev_shot:
+                        new_shot = cand
+                        break
+            prev_shot = new_shot
+            if new_shot != shot or not d.get("propBrief"):
+                d = {**d, "shot": new_shot}
+                if not d.get("propBrief"):
+                    d["propBrief"] = str(d.get("action") or sc.get("title") or "")[:220]
+                sc["direction"] = d
+                if new_shot != shot:
+                    notes.append(f"{sc.get('id') or i + 1}: {shot or '-'} → {new_shot}")
+        return notes
     if sid == "look-51":
         # Guarantee visual variety in look-51: max 1 ink-walk-in per clip, and never two identical shots back-to-back.
         rotate_pool = ["ink-comic-panels", "ink-cause-effect", "ink-zoom-lens", "ink-sketch-hero", "ink-spotlight"]
@@ -2631,13 +2775,14 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
                 notes.append(f"{sc.get('id') or i + 1}: {shot or '-'} → {new_shot}")
         return notes
 
+    metaphor_budget = 2 if religious else 1
     for i, sc in enumerate(scenes):
         if sc.get("arabic") or sc.get("source"):
             continue
         d = sc.get("direction") if isinstance(sc.get("direction"), dict) else {}
         shot = str(d.get("shot") or "").strip().lower()
         new_shot = shot
-        if shot in RELIGIOUS_SHOTS:
+        if not religious and shot in RELIGIOUS_SHOTS:
             new_shot = prop_shot
         elif shot in metaphors:
             # keep at most one fixed metaphor, and never on the hook — the hook must show the topic

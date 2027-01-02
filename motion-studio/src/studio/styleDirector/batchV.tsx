@@ -20,6 +20,12 @@ import {
   usePop,
   type CutoutIconKind,
 } from '../../components/cutout';
+import {
+  PropShadow,
+  StoryProp,
+  hasStoryProps,
+  scenePropsOf,
+} from '../../components/storyprops';
 import type { StudioScene } from '../types';
 import { sceneTexts } from './kit';
 import type { StyleDirectorDef, StyleShotArgs } from './types';
@@ -912,12 +918,552 @@ const Look50TwoHearts: React.FC<StyleShotArgs> = ({ scene, localFrame, durationF
 };
 
 // ---------------------------------------------------------------------------
+// Shot 8 (Primary): cutout-prop-stage — AI-drawn topic-specific papercut prop + beats
+// ---------------------------------------------------------------------------
+const Look50PropStage: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame, durationFrames, fps, tokens }) => {
+  const { hero, held, extras } = scenePropsOf(scene);
+  const beats = extractBeats(scene, 2, 4);
+  const beatFrames = computeBeatFrames(beats.length, durationFrames, scene.cues, scene.startFrame);
+  const fallbackIcon = inferIcon(`${scene.title || ''} ${scene.narration || ''}`, sceneIndex);
+
+  const labelSlots: Array<[number, number, number, 'gold' | 'cream']> = [
+    [275, 395, -4.5, 'gold'],
+    [805, 425, 4.2, 'cream'],
+    [270, 1140, 3.0, 'cream'],
+    [810, 1145, -3.5, 'gold'],
+  ];
+  const extraSlots: Array<[number, number, number]> = [
+    [215, 685, -7],
+    [865, 675, 6],
+  ];
+
+  const haloScale = 1 + Math.sin(localFrame * 0.05) * 0.03;
+
+  return (
+    <CutoutStage frame={localFrame} floorY={1295} showHorizonAccent>
+      {/* Layered papercut backdrop medallion behind the hero prop */}
+      <g transform={`translate(540, 795) scale(${haloScale.toFixed(4)})`} style={{ filter: C.shadowSoft }}>
+        <circle cx={0} cy={0} r={310} fill={C.lavender} opacity={0.42} />
+        <circle cx={0} cy={0} r={245} fill={C.cream} opacity={0.22} />
+        <circle cx={0} cy={0} r={190} fill={C.gold} opacity={0.14} />
+      </g>
+
+      {/* Subtle paper plinth on floor */}
+      <g style={{ filter: C.shadowFilter }}>
+        <rect x={235} y={1185} width={610} height={34} rx={12} fill={C.plum} />
+        <rect x={255} y={1175} width={570} height={16} rx={8} fill={C.gold} opacity={0.85} />
+      </g>
+
+      {/* Topic-specific AI-drawn hero papercut object (falls back to cutout icon if absent) */}
+      <PropShadow x={540} y={1176} w={360} color={C.plumDark} opacity={0.28} />
+      <g style={{ filter: C.shadowDeep }}>
+        {hero ? (
+          <StoryProp
+            prop={hero}
+            x={540}
+            y={1172}
+            size={560}
+            anchor="ground"
+            frame={localFrame}
+            fps={fps}
+            tokens={tokens}
+            at={4}
+            enter="pop"
+          />
+        ) : (
+          <g transform="translate(540, 845) scale(3.4)">
+            <CutoutIcon kind={fallbackIcon} />
+          </g>
+        )}
+      </g>
+
+      {/* Optional held or extra AI-drawn props popping in beside hero */}
+      {[...(held ? [held] : []), ...extras].slice(0, 2).map((prop, i) => {
+        const [ex, ey, rot] = extraSlots[i];
+        const bf = beatFrames[Math.min(i + 1, beatFrames.length - 1)] ?? 18 + i * 16;
+        return (
+          <g key={prop.id} style={{ filter: C.shadowFilter }}>
+            <StoryProp
+              prop={prop}
+              x={ex}
+              y={ey}
+              size={225}
+              anchor="center"
+              frame={localFrame}
+              fps={fps}
+              tokens={tokens}
+              at={bf}
+              enter="pop"
+              rotate={rot}
+            />
+          </g>
+        );
+      })}
+
+      {/* Word-synced torn paper labels */}
+      {beats.map((text, i) => {
+        const [lx, ly, rot, tone] = labelSlots[i] || [540, 360, 0, 'gold'];
+        return (
+          <TapedLabel
+            key={i}
+            text={text}
+            x={lx}
+            y={ly}
+            appearFrame={beatFrames[i]}
+            localFrame={localFrame}
+            fps={fps}
+            tone={tone}
+            rotate={rot}
+            seed={70 + i}
+            fontSize={31}
+          />
+        );
+      })}
+    </CutoutStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shot 9 (Primary): cutout-scene-diorama — Multi-layer papercut frame with StoryProp
+// ---------------------------------------------------------------------------
+const Look50SceneDiorama: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame, durationFrames, fps, tokens }) => {
+  const { hero, held, extras } = scenePropsOf(scene);
+  const beats = extractBeats(scene, 2, 4);
+  const beatFrames = computeBeatFrames(beats.length, durationFrames, scene.cues, scene.startFrame);
+  const fallbackIcon = inferIcon(`${scene.title || ''} ${scene.narration || ''}`, sceneIndex + 2);
+  const t = sceneTexts(scene);
+
+  const bubbleSlots: Array<[number, number, 'left' | 'right']> = [
+    [325, 425, 'left'],
+    [755, 465, 'right'],
+    [325, 1145, 'left'],
+    [755, 1145, 'right'],
+  ];
+
+  const drift = Math.sin(localFrame * 0.045) * 8;
+
+  return (
+    <CutoutStage frame={localFrame} floorY={1310}>
+      {/* Layered paper diorama frame with tape corners */}
+      <g style={{ filter: C.shadowDeep }}>
+        <rect x={115} y={290} width={850} height={835} rx={26} fill={C.cream} />
+        <rect x={139} y={314} width={802} height={787} rx={16} fill={C.skyDeep} />
+        {/* Layered paper hills / horizon inside diorama */}
+        <path
+          d="M139,960 Q360,865 560,930 T941,910 L941,1101 L139,1101 Z"
+          fill={C.lavender}
+          opacity={0.75}
+        />
+        <path
+          d="M139,1015 Q420,965 670,1010 T941,995 L941,1101 L139,1101 Z"
+          fill={C.plum}
+        />
+      </g>
+
+      {/* Masking tape strips pinning top corners of diorama frame */}
+      <rect x={140} y={266} width={118} height={36} rx={3} fill={C.tape} transform="rotate(-12 199 284)" />
+      <rect x={822} y={266} width={118} height={36} rx={3} fill={C.tape} transform="rotate(11 881 284)" />
+
+      {/* Drifting paper clouds inside frame */}
+      <g transform={`translate(${drift.toFixed(1)}, 0)`} opacity={0.45}>
+        <ellipse cx={300} cy={410} rx={86} ry={28} fill={C.creamWarm} />
+        <ellipse cx={765} cy={385} rx={72} ry={24} fill={C.creamWarm} />
+      </g>
+
+      {/* Scene header badge pinned to top edge */}
+      {t.title && (
+        <TapedLabel
+          text={t.title.slice(0, 22)}
+          x={540}
+          y={290}
+          appearFrame={2}
+          localFrame={localFrame}
+          fps={fps}
+          tone="gold"
+          rotate={-1.2}
+          seed={81}
+          fontSize={30}
+        />
+      )}
+
+      {/* Hero StoryProp inside the diorama */}
+      <PropShadow x={540} y={1020} w={340} color={C.plumDark} opacity={0.34} />
+      <g style={{ filter: C.shadowFilter }}>
+        {hero ? (
+          <StoryProp
+            prop={hero}
+            x={540}
+            y={1016}
+            size={500}
+            anchor="ground"
+            frame={localFrame}
+            fps={fps}
+            tokens={tokens}
+            at={6}
+            enter="rise"
+          />
+        ) : (
+          <g transform="translate(540, 725) scale(3.1)">
+            <CutoutIcon kind={fallbackIcon} />
+          </g>
+        )}
+      </g>
+
+      {/* Secondary prop tucked on left/right */}
+      {(extras[0] || held) && (
+        <g style={{ filter: C.shadowFilter }}>
+          <StoryProp
+            prop={(extras[0] || held)!}
+            x={255}
+            y={820}
+            size={205}
+            anchor="center"
+            frame={localFrame}
+            fps={fps}
+            tokens={tokens}
+            at={beatFrames[1] ?? 22}
+            enter="pop"
+            rotate={-6}
+          />
+        </g>
+      )}
+      {extras[1] && (
+        <g style={{ filter: C.shadowFilter }}>
+          <StoryProp
+            prop={extras[1]}
+            x={825}
+            y={815}
+            size={195}
+            anchor="center"
+            frame={localFrame}
+            fps={fps}
+            tokens={tokens}
+            at={beatFrames[2] ?? 36}
+            enter="pop"
+            rotate={6}
+          />
+        </g>
+      )}
+
+      {/* Speech bubbles / beat callouts */}
+      {beats.map((b, i) => {
+        const [bx, by, side] = bubbleSlots[i] || [540, 1145, 'left'];
+        return (
+          <SpeechBubble
+            key={i}
+            text={b}
+            x={bx}
+            y={by}
+            appearFrame={beatFrames[i]}
+            localFrame={localFrame}
+            fps={fps}
+            tone={i % 2 === 0 ? 'cream' : 'gold'}
+            tailSide={side}
+          />
+        );
+      })}
+    </CutoutStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shot 10 (Primary): cutout-split-contrast — Two papercut panels comparing 2 paths/ideas
+// ---------------------------------------------------------------------------
+const Look50SplitContrast: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame, durationFrames, fps, tokens }) => {
+  const { hero, extras } = scenePropsOf(scene);
+  const beats = extractBeats(scene, 2, 4);
+  const leftTitle = scene.compare?.leftTitle || scene.compare?.leftLabel || beats[0] || 'ทางเลือกแรก';
+  const rightTitle = scene.compare?.rightTitle || scene.compare?.rightLabel || beats[1] || 'ทางเลือกใหม่';
+  const leftSub = scene.compare?.leftItems?.[0] || beats[2] || '';
+  const rightSub = scene.compare?.rightItems?.[0] || beats[3] || '';
+
+  const halfF = Math.round(durationFrames * 0.36);
+  const leftPop = usePop(localFrame, 6, fps);
+  const rightPop = usePop(localFrame, halfF, fps);
+
+  return (
+    <CutoutStage frame={localFrame} floorY={1310}>
+      {/* Left card — muted lavender tone */}
+      {leftPop.visible && (
+        <g
+          transform={`translate(295, ${(745 + leftPop.ty).toFixed(1)}) rotate(-2) scale(${leftPop.scale.toFixed(4)})`}
+          opacity={leftPop.opacity}
+          style={{ filter: C.shadowDeep }}
+        >
+          <rect x={-205} y={-360} width={410} height={720} rx={24} fill={C.cream} />
+          <rect x={-187} y={-342} width={374} height={684} rx={16} fill={C.lavender} />
+          <rect x={-55} y={-382} width={110} height={36} rx={3} fill={C.tape} />
+        </g>
+      )}
+
+      {/* Right card — warm gold highlight tone */}
+      {rightPop.visible && (
+        <g
+          transform={`translate(785, ${(745 + rightPop.ty).toFixed(1)}) rotate(2) scale(${rightPop.scale.toFixed(4)})`}
+          opacity={rightPop.opacity}
+          style={{ filter: C.shadowDeep }}
+        >
+          <rect x={-205} y={-360} width={410} height={720} rx={24} fill={C.cream} />
+          <rect x={-187} y={-342} width={374} height={684} rx={16} fill={C.plum} />
+          <rect x={-55} y={-382} width={110} height={36} rx={3} fill={C.tape} />
+        </g>
+      )}
+
+      {/* Visuals inside Left & Right cards */}
+      <g style={{ filter: C.shadowFilter }}>
+        {extras[0] ? (
+          <StoryProp prop={extras[0]} x={295} y={770} size={270} anchor="center" frame={localFrame} fps={fps} tokens={tokens} at={10} enter="pop" />
+        ) : (
+          <g transform="translate(295, 760) scale(2.15)" opacity={leftPop.opacity}>
+            <CutoutIcon kind={inferIcon(leftTitle, sceneIndex)} />
+          </g>
+        )}
+      </g>
+
+      <g style={{ filter: C.shadowFilter }}>
+        {hero ? (
+          <StoryProp prop={hero} x={785} y={910} size={310} anchor="ground" frame={localFrame} fps={fps} tokens={tokens} at={halfF + 4} enter="pop" />
+        ) : (
+          <g transform="translate(785, 760) scale(2.15)" opacity={rightPop.opacity}>
+            <CutoutIcon kind={inferIcon(rightTitle, sceneIndex + 3)} />
+          </g>
+        )}
+      </g>
+
+      {/* Top & bottom torn labels for both sides */}
+      <TapedLabel
+        text={leftTitle.slice(0, 18)}
+        x={295}
+        y={475}
+        appearFrame={8}
+        localFrame={localFrame}
+        fps={fps}
+        tone="cream"
+        rotate={-2.5}
+        seed={91}
+        fontSize={29}
+      />
+      <TapedLabel
+        text={rightTitle.slice(0, 18)}
+        x={785}
+        y={475}
+        appearFrame={halfF}
+        localFrame={localFrame}
+        fps={fps}
+        tone="gold"
+        rotate={2.5}
+        seed={92}
+        fontSize={29}
+      />
+      {leftSub && (
+        <TapedLabel
+          text={leftSub.slice(0, 18)}
+          x={295}
+          y={1045}
+          appearFrame={18}
+          localFrame={localFrame}
+          fps={fps}
+          tone="cream"
+          rotate={1.5}
+          seed={93}
+          fontSize={25}
+          showTape={false}
+        />
+      )}
+      {rightSub && (
+        <TapedLabel
+          text={rightSub.slice(0, 18)}
+          x={785}
+          y={1045}
+          appearFrame={halfF + 12}
+          localFrame={localFrame}
+          fps={fps}
+          tone="gold"
+          rotate={-1.5}
+          seed={94}
+          fontSize={25}
+          showTape={false}
+        />
+      )}
+
+      {/* Center VS / arrow badge */}
+      <g
+        transform={`translate(540, 745) scale(${rightPop.visible ? rightPop.scale.toFixed(4) : '0.001'})`}
+        opacity={rightPop.opacity}
+        style={{ filter: C.shadowFilter }}
+      >
+        <circle cx={0} cy={0} r={44} fill={C.gold} stroke={C.cream} strokeWidth={6} />
+        <path d="M-14,0 L14,0 M4,-12 L16,0 L4,12" stroke={C.plumDark} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      </g>
+    </CutoutStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shot 11 (Primary): cutout-evidence-scroll — Quran/Hadith parchment scroll + topic StoryProp
+// ---------------------------------------------------------------------------
+const Look50EvidenceScroll: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame, durationFrames, fps, tokens }) => {
+  const { hero, extras } = scenePropsOf(scene);
+  const beats = extractBeats(scene, 1, 3);
+  const beatFrames = computeBeatFrames(beats.length, durationFrames, scene.cues, scene.startFrame);
+  const arabicLines = splitArabicLines(scene.arabic);
+  const hasEvidence = arabicLines.length > 0 || Boolean(scene.source);
+  const fallbackIcon = inferIcon(`${scene.title || ''} ${scene.narration || ''}`, sceneIndex + 5);
+  const t = sceneTexts(scene);
+
+  return (
+    <AbsoluteFill>
+      <CutoutStage frame={localFrame} floorY={1310} showHorizonAccent>
+        {/* Warm golden paper halo behind bottom prop */}
+        <circle cx={540} cy={980} r={215} fill={C.gold} opacity={0.18} style={{ filter: 'blur(28px)' }} />
+
+        {/* Topic-specific StoryProp resting gracefully below the scripture scroll */}
+        <PropShadow x={540} y={1215} w={300} color={C.plumDark} opacity={0.28} />
+        <g style={{ filter: C.shadowDeep }}>
+          {hero ? (
+            <StoryProp
+              prop={hero}
+              x={540}
+              y={1210}
+              size={430}
+              anchor="ground"
+              frame={localFrame}
+              fps={fps}
+              tokens={tokens}
+              at={10}
+              enter="rise"
+            />
+          ) : (
+            <g transform="translate(540, 995) scale(2.6)">
+              <CutoutIcon kind={fallbackIcon} />
+            </g>
+          )}
+        </g>
+
+        {extras[0] && (
+          <g style={{ filter: C.shadowFilter }}>
+            <StoryProp
+              prop={extras[0]}
+              x={215}
+              y={1010}
+              size={180}
+              anchor="center"
+              frame={localFrame}
+              fps={fps}
+              tokens={tokens}
+              at={24}
+              enter="pop"
+              rotate={-6}
+            />
+          </g>
+        )}
+
+        {/* Word-synced beat labels flanking the prop */}
+        {beats.slice(0, 2).map((b, i) => (
+          <TapedLabel
+            key={i}
+            text={b}
+            x={i === 0 ? 250 : 830}
+            y={795 + i * 70}
+            appearFrame={beatFrames[i] ?? 14 + i * 16}
+            localFrame={localFrame}
+            fps={fps}
+            tone={i === 0 ? 'gold' : 'cream'}
+            rotate={i === 0 ? -3.5 : 3.5}
+            seed={100 + i}
+            fontSize={28}
+          />
+        ))}
+      </CutoutStage>
+
+      {/* Torn parchment evidence / quote card in upper safe zone */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 225,
+          left: 84,
+          right: 84,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          pointerEvents: 'none',
+          opacity: lerp(localFrame, 4, 18, 0, 1),
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: C.cream,
+            borderRadius: 18,
+            padding: '26px 36px 24px 36px',
+            boxShadow: '0 16px 32px rgba(24, 20, 44, 0.34)',
+            borderTop: `6px solid ${C.gold}`,
+            borderBottom: `4px solid ${C.plumSoft}`,
+            maxWidth: 900,
+            width: '100%',
+            textAlign: 'center',
+          }}
+        >
+          {hasEvidence ? (
+            <>
+              {arabicLines.map((line, li) => (
+                <div key={li} style={{ marginBottom: li < arabicLines.length - 1 ? 6 : 0 }}>
+                  <ArabicText
+                    text={line}
+                    fontSize={arabicLines.length > 1 ? 42 : 48}
+                    color={C.plumDark}
+                    glow={false}
+                    startFrame={6 + li * 10}
+                    durationFrames={24}
+                    splitMode="word"
+                    wordStagger={4}
+                  />
+                </div>
+              ))}
+              {scene.source && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    fontFamily: THAI_FONT_FAMILY,
+                    fontWeight: 700,
+                    fontSize: 28,
+                    lineHeight: 1.45,
+                    color: C.plumSoft,
+                  }}
+                >
+                  {scene.source}
+                </div>
+              )}
+            </>
+          ) : (
+            <div
+              style={{
+                fontFamily: THAI_FONT_FAMILY,
+                fontWeight: 700,
+                fontSize: 38,
+                lineHeight: 1.45,
+                color: C.plumDark,
+              }}
+            >
+              {scene.quote?.text || t.title}
+            </div>
+          )}
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // Registry definition for look-50
 // ---------------------------------------------------------------------------
 export const BATCH_V: StyleDirectorDef[] = [
   {
     styleId: 'look-50',
     shots: {
+      'cutout-prop-stage': Look50PropStage,
+      'cutout-scene-diorama': Look50SceneDiorama,
+      'cutout-split-contrast': Look50SplitContrast,
+      'cutout-evidence-scroll': Look50EvidenceScroll,
       'cutout-polaroid-wall': Look50PolaroidWall,
       'cutout-story-frame': Look50StoryFrame,
       'cutout-label-storm': Look50LabelStorm,
@@ -927,35 +1473,39 @@ export const BATCH_V: StyleDirectorDef[] = [
       'cutout-two-hearts': Look50TwoHearts,
     },
     shotLabels: {
-      'cutout-polaroid-wall': 'กำแพงโพลารอยด์แปะเทปเด้งทีละใบตามคำพูด + ตัวละครยืนมอง (ซีนเปิด/ยกตัวอย่าง)',
-      'cutout-story-frame': 'กรอบมือถือ/สตอรีขอบครีมพร้อมห้องและฟองคำพูดเด้งทีละฟอง (เจาะพฤติกรรมใกล้ตัว)',
-      'cutout-label-storm': 'ตัวละครกลางจอพร้อมป้ายกระดาษฉีกแปะเทปเด้งล้อมรอบทีละคำ (ภาพลักษณ์/ความรู้สึก)',
-      'cutout-shelf-showcase': 'ชั้นวาง 3 ชั้นแสดงสิ่งของเด้งทีละชิ้น + หัวใจทองและเทปไม่รู้ตัว (ความเคยชิน/รายการ)',
-      'cutout-heart-unmask': 'ซีนพีคลอกเทปคำอ้างออกจากหัวใจทองแล้วฝาเปิดปล่อยป้ายเจตนาที่ซ่อนอยู่ (จุดหักมุม/ส่องใจ)',
-      'cutout-mirror-polish': 'หัวใจทองส่องกระจกวงรีกรอบทองเห็นจุดด่างแล้วขัดจนส่องประกาย + การ์ดอายะฮ์/หะดีษ (มุหาสะบะฮ์/หลักฐาน)',
-      'cutout-two-hearts': 'หัวใจสองดวงกับแว่นขยาย ระวังใจตัวเอง (✓) vs อย่าล้วงใจคนอื่น (✕) หรือบทสนทนากับเงาในกระจก (ซีนปิด/เปรียบเทียบ)',
+      'cutout-prop-stage': 'เวทีกระดาษตัดโชว์วัตถุใหม่เฉพาะเรื่อง (StoryProp) + ป้ายกระดาษฉีกเด้งตามคำพูด',
+      'cutout-scene-diorama': 'กรอบภาพกระดาษตัดหลายชั้นจัดวางวัตถุเฉพาะเรื่อง + ฟองคำพูดเด้งทีละคำ',
+      'cutout-split-contrast': 'การ์ดกระดาษตัด 2 ฝั่งเปรียบเทียบ 2 มุมมอง / 2 ทางเลือก พร้อมวัตถุเฉพาะเรื่อง',
+      'cutout-evidence-scroll': 'การ์ดม้วนสารอายะฮ์/หะดีษภาษาอาหรับ+แหล่งอ้างอิง คู่กับวัตถุเฉพาะเรื่องด้านล่าง',
+      'cutout-polaroid-wall': '(เสริม) กำแพงโพลารอยด์แปะเทปเด้งทีละใบตามคำพูด',
+      'cutout-story-frame': '(เสริม) กรอบมือถือ/สตอรีขอบครีมพร้อมฟองคำพูดเด้งทีละฟอง',
+      'cutout-label-storm': '(เสริม) ตัวละครกลางจอพร้อมป้ายกระดาษฉีกแปะเทปเด้งล้อมรอบทีละคำ',
+      'cutout-shelf-showcase': '(เสริม) ชั้นวาง 3 ชั้นแสดงสิ่งของเด้งทีละชิ้น',
+      'cutout-heart-unmask': '(เสริม) ลอกเทปคำอ้างออกจากหัวใจทองเผยป้ายเจตนาที่ซ่อนอยู่',
+      'cutout-mirror-polish': '(เสริม) หัวใจทองส่องกระจกวงรีกรอบทอง + การ์ดอายะฮ์/หะดีษ',
+      'cutout-two-hearts': '(เสริม) หัวใจสองดวงกับแว่นขยาย ระวังใจตัวเอง vs อย่ารีบตัดสินใคร',
     },
     infer(scene: StudioScene) {
+      if (scene.arabic || scene.source) {
+        return 'cutout-evidence-scroll';
+      }
+      if (scene.compare) {
+        return 'cutout-split-contrast';
+      }
+      if (hasStoryProps(scene)) {
+        return 'cutout-prop-stage';
+      }
       const text = `${scene.title || ''} ${scene.narration || ''}`;
-      if (scene.arabic || scene.source || /(กระจก|วิพากษ์|ส่องใจ|ขออภัย|อิสติฆฟาร|เตาบะฮ์|ปรับปรุง)/i.test(text)) {
-        return 'cutout-mirror-polish';
-      }
-      if (scene.compare || /(หัวใจตัวเอง|ใจคนอื่น|ตัดสินใคร|สนทนา|ตัวเราเอง|วัลลอฮุอะอฺลัม)/i.test(text)) {
-        return 'cutout-two-hearts';
-      }
-      if (/(ซ่อนอยู่|ไม่คิดอะไร|เบื้องหลัง|เจตนา|เหนียต|ลอก|แท้จริง)/i.test(text)) {
-        return 'cutout-heart-unmask';
-      }
-      if (/(สตอรี|มือถือ|เรียนหนัก|ทำงาน|หน้าจอ|โพสต์|แชท)/i.test(text)) {
+      if (/(สตอรี|มือถือ|หน้าจอ|โพสต์|แชท)/i.test(text)) {
         return 'cutout-story-frame';
       }
-      if (/(ชั้น|แบรนด์|เคยชิน|ไม่รู้ตัว|สะสม)/i.test(text) || scene.visual === 'steps') {
+      if (scene.visual === 'steps') {
         return 'cutout-shelf-showcase';
       }
       if (scene.visual === 'bullets') {
         return 'cutout-label-storm';
       }
-      return 'cutout-polaroid-wall';
+      return 'cutout-scene-diorama';
     },
   },
 ];

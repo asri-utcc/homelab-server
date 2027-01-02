@@ -103,6 +103,17 @@ class WgEasy {
             child.stdin.end(script);
         });
     }
+
+    // Resolves a sibling Docker container hostname on lab_lab network (e.g. lab-emqx -> 172.19.0.6).
+    resolveContainerIp(hostname) {
+        return new Promise((resolve) => {
+            execFile('docker', ['exec', CONTAINER, 'getent', 'hosts', hostname], { timeout: 4000 }, (err, stdout) => {
+                if (err || !stdout) return resolve('');
+                const ip = stdout.trim().split(/\s+/)[0] || '';
+                resolve(/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip) ? ip : '');
+            });
+        });
+    }
 }
 
 // Parses wg-easy raw configuration into key-value sections.
@@ -121,11 +132,12 @@ function parseRawConfig(raw) {
 }
 
 // Rewrites wg-easy's client config for a given tunnel variant.
-//   apps     -> only the homelab VIP (10.10.10.1) goes through the tunnel (split tunnel)
+//   apps     -> homelab VIP (10.10.10.1/32) + any extraAllowedIps (P2P targets or LAN for full profile)
 //   internet -> everything goes through home (full tunnel / exit node)
 //   endpointOverride -> optional '127.0.0.1:51820' for TCP/TLS fallback relay
-function buildClientConfig(raw, { variant, vip, dns, endpointOverride = '' }) {
-    const allowed = variant === 'internet' ? '0.0.0.0/0, ::/0' : `${vip}/32`;
+function buildClientConfig(raw, { variant, vip, dns, endpointOverride = '', extraAllowedIps = [] }) {
+    const splitList = [...new Set([`${vip}/32`, ...(Array.isArray(extraAllowedIps) ? extraAllowedIps : []).filter(Boolean)])];
+    const allowed = variant === 'internet' ? '0.0.0.0/0, ::/0' : splitList.join(', ');
     const out = [];
     for (const line of raw.trim().split('\n')) {
         if (/^DNS\s*=/.test(line)) continue;

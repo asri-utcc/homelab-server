@@ -750,6 +750,7 @@ def set_commands():
             ('money', 'กระแสเงินสด'), ('pay', 'จดรายจ่าย'), ('car', 'สมุดรถ'), ('trades', 'สมุดเทรด'),
             ('kids', 'สมุดฝึกเด็ก'), ('prayer', 'เวลาละหมาด'), ('hifz', 'ตรวจท่องจำ'), ('comments', 'คอมเมนต์ YouTube'),
             ('vpn', 'คำขอเข้าและสถานะ Family VPN'), ('vpnlist', 'จัดการเครื่อง Family VPN'),
+            ('vpnlogin', 'ลิงก์เข้าหน้าแอดมิน VPN ด่วน (3 นาที)'),
             ('clip', 'สั่งทำคลิป'), ('backup', 'สถานะ backup'), ('drill', 'ทดสอบกู้ backup'), ('canary', 'ตรวจไฟล์เพี้ยน'),
             ('away', 'โหมดเฝ้าบ้าน'), ('home', 'กลับบ้าน'), ('help', 'คำสั่งทั้งหมด')]
     TG.call('setMyCommands', {'commands': [{'command': c, 'description': d} for c, d in cmds]})

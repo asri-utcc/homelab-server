@@ -93,7 +93,16 @@ function downloadToFile(url, dest, maxBytes = 8 * 1024 * 1024) {
             });
             res.on('end', () => { if (!truncated) ws.end(); });
             ws.on('finish', () => {
-                try { fs.renameSync(tmp, dest); resolve({ bytes: got, truncated }); } catch (e) { reject(e); }
+                try {
+                    if (truncated) {
+                        // Drop trailing partial line so truncated blocklists never produce malformed domains
+                        const buf = fs.readFileSync(tmp);
+                        const lastNl = buf.lastIndexOf(0x0a);
+                        if (lastNl > 0) fs.writeFileSync(tmp, buf.subarray(0, lastNl + 1), { mode: 0o600 });
+                    }
+                    fs.renameSync(tmp, dest);
+                    resolve({ bytes: got, truncated });
+                } catch (e) { reject(e); }
             });
             ws.on('error', (e) => { try { fs.unlinkSync(tmp); } catch (_) {} reject(e); });
             res.on('error', (e) => { if (!truncated) { ws.destroy(); try { fs.unlinkSync(tmp); } catch (_) {} reject(e); } });
@@ -128,7 +137,26 @@ class DnsFilter {
         this.blockedTotal = 0;
         this.topBlocked = new Map();
         this.recentBlocked = [];
+        this._customAllowRef = null;
+        this._customBlockRef = null;
+        this._customAllowSet = new Set();
+        this._customBlockSet = new Set();
         this.loadFromDisk();
+    }
+
+    getCustomSets() {
+        const custom = this.getCustom() || { allow: [], block: [] };
+        const allowArr = Array.isArray(custom.allow) ? custom.allow : [];
+        const blockArr = Array.isArray(custom.block) ? custom.block : [];
+        if (allowArr !== this._customAllowRef) {
+            this._customAllowRef = allowArr;
+            this._customAllowSet = new Set(allowArr.map(normalizeDomain).filter(Boolean));
+        }
+        if (blockArr !== this._customBlockRef) {
+            this._customBlockRef = blockArr;
+            this._customBlockSet = new Set(blockArr.map(normalizeDomain).filter(Boolean));
+        }
+        return { allowSet: this._customAllowSet, blockSet: this._customBlockSet };
     }
 
     loadFileInto(file, target, maxCount) {
@@ -214,15 +242,13 @@ class DnsFilter {
         const name = String(rawName || '').toLowerCase().replace(/\.+$/, '');
         if (!name) return { action: 'pass' };
 
-        const custom = this.getCustom() || { allow: [], block: [] };
-        const allowSet = new Set((custom.allow || []).map(normalizeDomain).filter(Boolean));
+        const { allowSet, blockSet } = this.getCustomSets();
         if (matchSet(allowSet, name)) return { action: 'pass' };
 
         if (policy === 'family' && SAFESEARCH_MAP.has(name)) {
             return { action: 'rewrite', ip: SAFESEARCH_MAP.get(name), reason: 'safesearch' };
         }
 
-        const blockSet = new Set((custom.block || []).map(normalizeDomain).filter(Boolean));
         if (matchSet(blockSet, name)) {
             this.recordBlock(name, policy, 'custom');
             return { action: 'block', reason: 'custom' };

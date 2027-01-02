@@ -5,6 +5,10 @@
 #      as an instant local safety net alongside homelab-backup.sh's encrypted Google Drive backup.
 set -euo pipefail
 
+# Ensure cron finds pm2/node/local binaries reliably
+export PATH="/home/dev/.gemini/bin:/home/dev/.local/bin:/home/dev/.local/pm2/node_modules/.bin:/usr/local/bin:/usr/bin:/bin"
+PM2_BIN="$(command -v pm2 || echo /home/dev/.gemini/bin/pm2)"
+
 HEALTH_URL="http://127.0.0.1:8112/vpn/healthz"
 CONF_DIR="/home/dev/.config/family-vpn"
 BAK_DIR="$CONF_DIR/backups"
@@ -49,7 +53,7 @@ if check_health; then
 fi
 
 # Unhealthy -> attempt one clean restart via PM2
-pm2 restart family-vpn >/dev/null 2>&1 || true
+"$PM2_BIN" restart family-vpn >/dev/null 2>&1 || true
 sleep 6
 
 if check_health; then

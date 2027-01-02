@@ -31,8 +31,9 @@ const DNS_POLICIES = {
     family: { label: '👨‍👩‍👧 โหมดครอบครัว+เด็ก', offset: 2, desc: 'กันโฆษณา + เว็บผู้ใหญ่/พนัน + บังคับ SafeSearch' },
 };
 
-const PRIVATE_NETS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16', '224.0.0.0/4'];
+const PRIVATE_NETS = ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/4', '240.0.0.0/4'];
 const IPV4_RE = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+const MQTT_PORTS = new Set([1883, 8883]);
 
 function internetActive(device, now = Date.now()) {
     if (device.internetUntil === 'forever') return true;
@@ -127,14 +128,18 @@ function activeP2pRules(p2pRules, devices, now = Date.now()) {
     return out;
 }
 
-function buildRules({ devices, users, p2pRules = {}, cfg, now = Date.now(), getTodayBytes = () => 0 }) {
+function buildRules({ devices, users, p2pRules = {}, cfg, now = Date.now(), getTodayBytes = () => 0, mqttIp = '' }) {
     const rej = '-j REJECT --reject-with icmp-admin-prohibited';
-    const fwd = [
-        // Allow return packets for explicitly permitted P2P / host / internet flows
-        '-A FV_FWD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT',
-    ];
+    const mqttTarget = (mqttIp && IPV4_RE.test(mqttIp)) ? mqttIp : cfg.hostIp;
+    const blockedFwd = [];
+    const fwd = [];
     const inp = [];
     const nat = [];
+    const post = [
+        // Ensure outbound WireGuard traffic leaving eth0 is always MASQUERADEd (fixes missing WG_POST_UP NAT)
+        // Scoped to -o eth0 so wg0<->wg0 P2P keeps original source IPs.
+        `-A FV_POST -s ${cfg.vpnCidr || '10.10.10.0/24'} -o eth0 -j MASQUERADE`,
+    ];
     const dnatPorts = new Set([80, 443, 1883, 8883]);
     const tcLimits = []; // { ip, mbps, classId }
 
@@ -154,15 +159,23 @@ function buildRules({ devices, users, p2pRules = {}, cfg, now = Date.now(), getT
         const ip = `${d.address}/32`;
         const acc = effectiveAccess(d, users[d.owner], now, getTodayBytes(d.id));
         if (!acc.allowed) {
-            fwd.push(`-A FV_FWD -s ${ip} ${rej}`);
+            // Place blocked devices BEFORE ESTABLISHED,RELATED so suspended/expired/curfew flows break immediately
+            blockedFwd.push(`-A FV_FWD -s ${ip} ${rej}`);
+            blockedFwd.push(`-A FV_FWD -d ${ip} ${rej}`);
             inp.push(`-A FV_IN -s ${ip} ${rej}`);
             continue;
         }
 
         // Per-device DNS policy port (5454=off, 5455=ads, 5456=family)
         const dnsPort = cfg.dnsPort + (DNS_POLICIES[acc.dnsPolicy] ? DNS_POLICIES[acc.dnsPolicy].offset : 0);
-        nat.push(`-A FV_DNAT -s ${ip} -d ${cfg.vip}/32 -p udp --dport 53 -j DNAT --to-destination ${cfg.dnsBind}:${dnsPort}`);
-        nat.push(`-A FV_DNAT -s ${ip} -d ${cfg.vip}/32 -p tcp --dport 53 -j DNAT --to-destination ${cfg.dnsBind}:${dnsPort}`);
+        if (acc.dnsPolicy !== 'off' && !acc.full) {
+            // Transparent DNS enforcement: force ALL outbound port 53 (including hardcoded 8.8.8.8/1.1.1.1) through our filter
+            nat.push(`-A FV_DNAT -s ${ip} -p udp --dport 53 -j DNAT --to-destination ${cfg.dnsBind}:${dnsPort}`);
+            nat.push(`-A FV_DNAT -s ${ip} -p tcp --dport 53 -j DNAT --to-destination ${cfg.dnsBind}:${dnsPort}`);
+        } else {
+            nat.push(`-A FV_DNAT -s ${ip} -d ${cfg.vip}/32 -p udp --dport 53 -j DNAT --to-destination ${cfg.dnsBind}:${dnsPort}`);
+            nat.push(`-A FV_DNAT -s ${ip} -d ${cfg.vip}/32 -p tcp --dport 53 -j DNAT --to-destination ${cfg.dnsBind}:${dnsPort}`);
+        }
 
         if (acc.speedMbps > 0 && classSeq < 900) {
             tcLimits.push({ ip: d.address, mbps: acc.speedMbps, classId: classSeq++ });
@@ -176,8 +189,14 @@ function buildRules({ devices, users, p2pRules = {}, cfg, now = Date.now(), getT
 
         fwd.push(`-A FV_FWD -s ${ip} -d ${cfg.dnsBind}/32 -p udp --dport ${dnsPort} -j ACCEPT`);
         fwd.push(`-A FV_FWD -s ${ip} -d ${cfg.dnsBind}/32 -p tcp --dport ${dnsPort} -j ACCEPT`);
-        for (const group of chunk(acc.ports, 15)) {
+        const hostPorts = acc.ports.filter((p) => !MQTT_PORTS.has(p) || mqttTarget === cfg.hostIp);
+        const mqttPorts = mqttTarget !== cfg.hostIp ? acc.ports.filter((p) => MQTT_PORTS.has(p)) : [];
+        for (const group of chunk(hostPorts, 15)) {
             fwd.push(`-A FV_FWD -s ${ip} -d ${cfg.hostIp}/32 -p tcp -m multiport --dports ${group.join(',')} -j ACCEPT`);
+            group.forEach((p) => dnatPorts.add(p));
+        }
+        for (const group of chunk(mqttPorts, 15)) {
+            fwd.push(`-A FV_FWD -s ${ip} -d ${mqttTarget}/32 -p tcp -m multiport --dports ${group.join(',')} -j ACCEPT`);
             group.forEach((p) => dnatPorts.add(p));
         }
 
@@ -197,6 +216,11 @@ function buildRules({ devices, users, p2pRules = {}, cfg, now = Date.now(), getT
 
         if (acc.internet) {
             for (const net of PRIVATE_NETS) fwd.push(`-A FV_FWD -s ${ip} -d ${net} ${rej}`);
+            // Prevent DoT (port 853) from bypassing ads/family DNS filters
+            if (acc.dnsPolicy !== 'off') {
+                fwd.push(`-A FV_FWD -s ${ip} -p tcp --dport 853 ${rej}`);
+                fwd.push(`-A FV_FWD -s ${ip} -p udp --dport 853 ${rej}`);
+            }
             fwd.push(`-A FV_FWD -s ${ip} -j ACCEPT`);
         }
         fwd.push(`-A FV_FWD -s ${ip} ${rej}`);
@@ -207,15 +231,26 @@ function buildRules({ devices, users, p2pRules = {}, cfg, now = Date.now(), getT
     fwd.push(`-A FV_FWD -s ${cfg.familyCidr} ${rej}`);
     inp.push(`-A FV_IN -s ${cfg.familyCidr} ${rej}`);
 
+    // Only allow REPLY direction for ESTABLISHED,RELATED on -i wg0:
+    //   - Peers/host initiating into a wg0 device still get return packets back cleanly.
+    //   - Client-initiated flows (ORIGINAL) must re-pass per-device ACL rules every packet, so
+    //     revoking internet / curfew / quota / P2P / extraPorts cuts active streams immediately!
+    const allFwd = [
+        ...blockedFwd,
+        '-A FV_FWD -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT',
+        ...fwd,
+    ];
+
     // Fallback DNS DNAT (for legacy peers or unknown VIP DNS queries -> default unfiltered port)
     nat.push(`-A FV_DNAT -d ${cfg.vip}/32 -p udp --dport 53 -j DNAT --to-destination ${cfg.dnsBind}:${cfg.dnsPort}`);
     nat.push(`-A FV_DNAT -d ${cfg.vip}/32 -p tcp --dport 53 -j DNAT --to-destination ${cfg.dnsBind}:${cfg.dnsPort}`);
     for (const p of [...dnatPorts].sort((a, b) => a - b)) {
-        nat.push(`-A FV_DNAT -d ${cfg.vip}/32 -p tcp --dport ${p} -j DNAT --to-destination ${cfg.hostIp}:${p}`);
+        const destIp = MQTT_PORTS.has(p) ? mqttTarget : cfg.hostIp;
+        nat.push(`-A FV_DNAT -d ${cfg.vip}/32 -p tcp --dport ${p} -j DNAT --to-destination ${destIp}:${p}`);
     }
 
-    const restore = ['*filter', ':FV_FWD - [0:0]', ':FV_IN - [0:0]', ...fwd, ...inp, 'COMMIT', '*nat', ':FV_DNAT - [0:0]', ...nat, 'COMMIT', ''].join('\n');
-    return { restore, tcLimits };
+    const restore = ['*filter', ':FV_FWD - [0:0]', ':FV_IN - [0:0]', ...allFwd, ...inp, 'COMMIT', '*nat', ':FV_DNAT - [0:0]', ':FV_POST - [0:0]', ...nat, ...post, 'COMMIT', ''].join('\n');
+    return { restore, tcLimits, mqttTarget };
 }
 
 function buildTcBlock(tcLimits = []) {
@@ -251,6 +286,15 @@ ensure() {
 ensure filter FORWARD FV_FWD
 ensure filter INPUT FV_IN
 ensure nat PREROUTING FV_DNAT
+first_post=$(iptables -t nat -S POSTROUTING | sed -n 2p)
+if [ "$first_post" != "-A POSTROUTING -j FV_POST" ]; then
+  while iptables -t nat -D POSTROUTING -j FV_POST 2>/dev/null; do :; done
+  iptables -t nat -I POSTROUTING 1 -j FV_POST
+fi
+if command -v ip6tables >/dev/null 2>&1; then
+  ip6tables -C FORWARD -i wg0 -j DROP 2>/dev/null || ip6tables -I FORWARD 1 -i wg0 -j DROP 2>/dev/null || true
+  ip6tables -C INPUT -i wg0 -j DROP 2>/dev/null || ip6tables -I INPUT 1 -i wg0 -j DROP 2>/dev/null || true
+fi
 ${buildTcBlock(tcLimits)}echo FV_OK
 `;
 }

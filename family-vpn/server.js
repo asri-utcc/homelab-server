@@ -53,7 +53,9 @@ function loadConfig() {
         google: { clientId: '', clientSecret: '' },
         labEnvFile: path.join(os.homedir(), 'projects', 'lab-stack', '.env'),
         vip: '10.10.10.1',
+        vpnCidr: '10.10.10.0/24',
         hostIp: '192.168.1.123',
+        lanCidr: '192.168.1.0/24',
         familyCidr: '10.10.10.128/25',
         familyFirst: 129,
         familyLast: 254,
@@ -61,7 +63,8 @@ function loadConfig() {
         dnsPort: 5454,
         dnsZone: 'fam',
         upstreamDns: ['1.1.1.1', '8.8.8.8'],
-        clientDns: ['10.10.10.1', '1.1.1.1'],
+        // Single VPN VIP DNS so OS resolvers cannot bypass split-DNS (.fam / ad-block / SafeSearch) via public secondary DNS
+        clientDns: ['10.10.10.1'],
         dnsOverrides: {
             'homelab.tail285279.ts.net': '10.10.10.1',
             'homelab.fam': '10.10.10.1',
@@ -172,8 +175,37 @@ function cookie(name, value, maxAgeSec) {
     return `${name}=${encodeURIComponent(value)}; Path=${cfg.basePath}; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
 
+function isTrustedProxyRemote(remote) {
+    const r = String(remote || '').replace(/^::ffff:/, '');
+    if (r === '127.0.0.1' || r === '::1') return true;
+    // Docker bridge subnets (172.16.0.0/12) used by lab-caddy
+    const m = r.match(/^172\.(\d+)\.\d+\.\d+$/);
+    return !!(m && Number(m[1]) >= 16 && Number(m[1]) <= 31);
+}
+
 function clientIp(req) {
-    return String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+    const remote = req.socket.remoteAddress || '';
+    if (isTrustedProxyRemote(remote)) {
+        // Use the LAST X-Forwarded-For hop added by our trusted proxy (Tailscale/Caddy) so attackers cannot spoof the first entry to bypass rate limits
+        const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+        if (xff.length) return xff[xff.length - 1];
+    }
+    return remote;
+}
+
+function safeEqualStr(a, b) {
+    const ba = Buffer.from(String(a || ''), 'utf8');
+    const bb = Buffer.from(String(b || ''), 'utf8');
+    return ba.length > 0 && ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+
+function isDangerousP2pIp(ip, containerIp = '') {
+    if (!IPV4_RE.test(ip)) return true;
+    if (ip === cfg.vip || (containerIp && ip === containerIp)) return true;
+    const o = ip.split('.').map(Number);
+    if (o[0] === 0 || o[0] === 127 || o[0] >= 224) return true;
+    if (o[0] === 169 && o[1] === 254) return true;
+    return false;
 }
 
 // Sliding-window rate limiter.
@@ -231,7 +263,7 @@ function verifyLabAdminSession(token) {
 function dashboardAdminUser(req) {
     // Trust lab-dashboard's HMAC-signed admin lab_session ONLY on non-Funnel internal origins (e.g. Homelab app / :443 / LAN)
     const host = reqHost(req);
-    if (host.endsWith(':10000') || isAdminFunnelPort(req)) return null;
+    if (host.endsWith(':10000') || isAdminFunnelPort(req) || req.headers['tailscale-funnel-request']) return null;
     const tok = cookies(req).lab_session;
     if (!verifyLabAdminSession(tok)) return null;
     for (const email of cfg.adminEmails) {
@@ -361,12 +393,16 @@ function userDevices(email) {
     return Object.values(S.devices).filter((d) => d.owner === email && d.status !== 'removed');
 }
 
+function deviceDnsName(d) {
+    return `${slug(d.name, 20, d.kind)}-${d.id.slice(-4)}.${cfg.dnsZone}`;
+}
+
 function deviceView(d, withAdmin = false) {
     const st = lastStats[d.publicKey] || {};
     const todayBytes = metrics.todayDeviceBytes(d.id);
     const acc = effectiveAccess(d, S.users[d.owner], Date.now(), todayBytes);
     const v = {
-        id: d.id, name: d.name, kind: d.kind, owner: d.owner, address: d.address, dnsName: `${slug(d.name, 20, d.kind)}-${d.id.slice(-4)}.${cfg.dnsZone}`,
+        id: d.id, name: d.name, kind: d.kind, owner: d.owner, address: d.address, dnsName: deviceDnsName(d),
         profile: d.profile, status: d.status, createdAt: d.createdAt, expiresAt: d.expiresAt, rotatedAt: d.rotatedAt || 0,
         internetUntil: d.internetUntil || null, internet: acc.internet, internetBlockedReason: acc.internetBlockedReason || '',
         allowed: acc.allowed, blocked: acc.blocked, ports: acc.ports,
@@ -430,6 +466,7 @@ function createDevice(owner, name, kind) {
 }
 
 async function removeDevice(d, who) {
+    relay.disconnectDevice(d.id);
     await wg.remove(d.wgClientId).catch((e) => log('wg remove failed (continuing):', e.message));
     d.status = 'removed';
     d.removedAt = Date.now();
@@ -443,9 +480,10 @@ function rotateDevice(d, who) {
         const oldWgId = d.wgClientId;
         const oldAddress = d.address;
         const wgName = `fv-${slug(d.owner.split('@')[0], 10)}-${slug(d.name, 10)}-${crypto.randomBytes(2).toString('hex')}`;
-        await wg.remove(oldWgId).catch((e) => log('rotate remove old failed (continuing):', e.message));
+        // Create replacement client first so a wg-easy failure never leaves the device deleted
         const c = await wg.createClient(wgName);
         try {
+            await wg.remove(oldWgId).catch((e) => log('rotate remove old failed (continuing):', e.message));
             await wg.setAddress(c.id, oldAddress);
         } catch (e) {
             await wg.remove(c.id).catch(() => {});
@@ -455,6 +493,7 @@ function rotateDevice(d, who) {
         d.wgName = wgName;
         d.publicKey = c.publicKey;
         d.rotatedAt = Date.now();
+        relay.disconnectDevice(d.id);
         store.audit(who, 'device.rotate', { id: d.id, name: d.name, address: oldAddress });
         store.save();
         await reconcile('device.rotate');
@@ -472,11 +511,22 @@ async function deviceConfig(d, variant) {
     const raw = await wg.rawConfig(d.wgClientId);
     const isTcp = variant === 'apps-tcp' || variant === 'internet-tcp';
     const baseVariant = variant.startsWith('internet') ? 'internet' : 'apps';
+    const extraAllowedIps = [];
+    if (baseVariant === 'apps') {
+        if (d.profile === 'full') {
+            extraAllowedIps.push(cfg.vpnCidr, cfg.lanCidr);
+        } else {
+            for (const pr of activeP2pRules(S.p2pRules, S.devices, Date.now())) {
+                if (pr.fromIp === d.address && pr.toIp) extraAllowedIps.push(`${pr.toIp}/32`);
+            }
+        }
+    }
     return buildClientConfig(raw, {
         variant: baseVariant,
         vip: cfg.vip,
         dns: cfg.clientDns,
         endpointOverride: isTcp ? '127.0.0.1:51820' : '',
+        extraAllowedIps,
     });
 }
 
@@ -519,6 +569,9 @@ async function reconcileOnce(reason) {
     for (const [k, ml] of Object.entries(S.magicLinks || {})) {
         if (ml.expiresAt + DAY < now) delete S.magicLinks[k];
     }
+    for (const [email, rec] of Object.entries(S.otps || {})) {
+        if (!rec || rec.expiresAt + 60000 < now) delete S.otps[email];
+    }
 
     for (const d of Object.values(S.devices)) {
         if (d.status === 'removed') continue;
@@ -556,7 +609,9 @@ async function reconcileOnce(reason) {
         if (c.enabled !== want) await (want ? wg.enable(c.id) : wg.disable(c.id));
     }
     store.save();
+    relay.pruneUnauthorized();
 
+    const mqttIp = await wg.resolveContainerIp('lab-emqx');
     const rules = buildRules({
         devices: S.devices,
         users: S.users,
@@ -564,14 +619,15 @@ async function reconcileOnce(reason) {
         cfg,
         now,
         getTodayBytes: (id) => metrics.todayDeviceBytes(id, now),
+        mqttIp,
     });
     const script = buildApplyScript(rules);
     const r = await wg.execScript(script);
     if (r.code === 0 && r.out.includes('FV_OK')) {
         if (fwStatus.ok === false) log('firewall recovered');
-        fwStatus = { ok: true, at: now, error: '', reason, tcLimited: rules.tcLimits.length };
+        fwStatus = { ok: true, at: now, error: '', reason, tcLimited: rules.tcLimits.length, mqttTarget: rules.mqttTarget, masquerade: true };
     } else {
-        fwStatus = { ok: false, at: now, error: (r.err || r.out || `exit ${r.code}`).slice(-300), reason, tcLimited: 0 };
+        fwStatus = { ok: false, at: now, error: (r.err || r.out || `exit ${r.code}`).slice(-300), reason, tcLimited: 0, mqttTarget: rules.mqttTarget, masquerade: false };
         log('firewall apply failed:', fwStatus.error);
         if (now - lastFwAlert > 3600000) {
             lastFwAlert = now;
@@ -599,7 +655,7 @@ const dnsFilter = new DnsFilter({
 function dnsOverrides() {
     const m = new Map(Object.entries(cfg.dnsOverrides).map(([k, v]) => [k.toLowerCase(), v]));
     for (const d of Object.values(S.devices)) {
-        if (d.status === 'active' && d.address) m.set(deviceView(d).dnsName, d.address);
+        if (d.status === 'active' && d.address) m.set(deviceDnsName(d), d.address);
     }
     return m;
 }
@@ -752,7 +808,7 @@ function decideRequest(r, approve, admin, body) {
 }
 
 async function handleApi(req, res, p, u, ip) {
-    const method = req.method;
+    const method = req.method === 'HEAD' ? 'GET' : req.method;
     const body = method === 'GET' ? {} : await readBody(req);
 
     // --- auth ---
@@ -1044,7 +1100,12 @@ async function handleApi(req, res, p, u, ip) {
         if (body.watchHours !== undefined) d.watchHours = String(body.watchHours || '24/7').trim().slice(0, 20) || '24/7';
         if (body.offlineMin !== undefined) d.offlineMin = Math.max(5, Math.min(1440, Number(body.offlineMin) || 15));
         if (Array.isArray(body.extraPorts)) d.extraPorts = body.extraPorts.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 65536);
-        store.audit(u.email, 'device.update', { id: d.id, name: d.name, ...body });
+        const auditPatch = {};
+        for (const k of ['profile', 'dnsPolicy', 'internetDays', 'status', 'extendDays', 'speedMbps', 'dailyQuotaGb', 'quotaAction', 'schedule', 'watchOffline', 'watchHours', 'offlineMin', 'extraPorts']) {
+            if (body[k] !== undefined) auditPatch[k] = body[k];
+        }
+        store.audit(u.email, 'device.update', { id: d.id, name: d.name, ...auditPatch });
+        if (d.status !== 'active') relay.disconnectDevice(d.id);
         await reconcile('device.update');
         return send(res, 200, { ok: true, device: deviceView(d, true) });
     }
@@ -1053,7 +1114,10 @@ async function handleApi(req, res, p, u, ip) {
     if (method === 'POST' && m) {
         const d = S.devices[m[1]];
         if (!d || d.status !== 'active') throw new HttpError(404, 'ไม่พบเครื่องที่ใช้งานอยู่');
+        const acc = effectiveAccess(d, S.users[d.owner], Date.now(), metrics.todayDeviceBytes(d.id));
+        if (!acc.allowed) throw new HttpError(409, 'เครื่องนี้ถูกปิด/หมดอายุอยู่');
         const variant = body.variant === 'internet' ? 'internet' : 'apps';
+        if (variant === 'internet' && !acc.internet) throw new HttpError(400, 'เครื่องนี้ยังไม่ได้รับสิทธิ์ออกเน็ต เปิดสิทธิ์ออกเน็ตก่อน');
         const mins = Math.max(5, Math.min(60, Number(body.minutes) || 15));
         const rawTok = crypto.randomBytes(24).toString('base64url');
         const tokHash = hmac(`ml:${rawTok}`);
@@ -1090,6 +1154,7 @@ async function handleApi(req, res, p, u, ip) {
             toLabel = `${toDev.name} (${toDev.address})`;
         } else if (body.toIp && IPV4_RE.test(String(body.toIp).trim())) {
             toIp = String(body.toIp).trim();
+            if (isDangerousP2pIp(toIp, '172.19.0.8')) throw new HttpError(400, 'ไม่อนุญาตให้ตั้งปลายทาง P2P เป็น IP ระบบนี้');
             toLabel = toIp;
         } else {
             throw new HttpError(400, 'ระบุเครื่องปลายทางหรือ IPv4 ปลายทางให้ถูกต้อง');
@@ -1173,34 +1238,59 @@ async function handle(req, res) {
     const u = currentUser(req);
 
     try {
-        if (p === '/healthz') return send(res, 200, { ok: true, firewall: fwStatus.ok, dns: !!dns.listening, ddnsMatch: health.ddns.match, relaySessions: relay.stats.activeSessions });
+        if (p === '/healthz') return send(res, 200, { ok: true, firewall: fwStatus.ok, masquerade: !!fwStatus.masquerade, mqttTarget: fwStatus.mqttTarget || '', dns: !!dns.listening, ddnsMatch: health.ddns.match, relaySessions: relay.stats.activeSessions });
 
-        // One-time Magic Setup Link (Phase C): no login required, strict TTL + view cap
+        // One-time Magic Setup Link (Phase C):
+        //   - GET renders a safe landing page WITHOUT PrivateKey/QR (so LINE/Messenger/Telegram preview bots can never leak keys or burn views)
+        //   - POST (human button click) reveals the QR code or downloads .conf and increments views
         const mlMatch = p.match(/^\/setup\/([A-Za-z0-9_-]{16,80})(?:\/(config))?$/);
-        if (req.method === 'GET' && mlMatch) {
+        if ((req.method === 'GET' || req.method === 'POST') && mlMatch) {
             const tokHash = hmac(`ml:${mlMatch[1]}`);
             const ml = (S.magicLinks || {})[tokHash];
             const d = ml ? S.devices[ml.deviceId] : null;
             const acc = d ? effectiveAccess(d, S.users[d.owner], Date.now(), metrics.todayDeviceBytes(d.id)) : null;
             if (!ml || ml.revoked || ml.expiresAt <= Date.now() || ml.views >= ml.maxViews || !d || !acc || !acc.allowed) {
                 const errHtml = '<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ลิงก์หมดอายุ · Family VPN</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1117;color:#e6edf3;font:15px/1.6 system-ui,sans-serif;padding:20px}.box{max-width:420px;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:24px;text-align:center}</style></head><body><div class="box"><h2>⏳ ลิงก์ตั้งค่าหมดอายุแล้ว</h2><p>ลิงก์นี้ถูกใช้ครบหรือหมดเวลาแล้ว ขอให้แอดมินส่งลิงก์ใหม่ให้ได้เลย</p></div></body></html>';
-                res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+                res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' });
                 return res.end(errHtml);
             }
             if (ml.variant === 'internet' && !acc.internet) throw new HttpError(403, 'เครื่องนี้ยังไม่ได้รับสิทธิ์ออกเน็ต');
+            const minsLeft = Math.max(1, Math.round((ml.expiresAt - Date.now()) / 60000));
+            const title = ml.variant === 'internet' ? '🌐 บ้าน-ออกเน็ต' : '🏠 บ้าน-แอป';
+            if (req.method === 'GET' && !mlMatch[2]) {
+                const gateHtml = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ตั้งค่า Family VPN · ${esc(d.name)}</title><style>body{margin:0;min-height:100vh;background:#0d1117;color:#e6edf3;font:15px/1.6 "Noto Sans Thai",system-ui,sans-serif;padding:18px;display:flex;align-items:center;justify-content:center}.box{max-width:440px;width:100%;background:#161b22;border:1px solid #30363d;border-radius:16px;padding:24px;text-align:center}button{background:#2f81f7;color:#fff;border:0;font:inherit;font-weight:600;padding:12px 22px;border-radius:10px;cursor:pointer;margin-top:10px;width:100%}.mut{color:#8b949e;font-size:13px}</style></head><body><div class="box"><h2>🛡️ ตั้งค่า Family VPN</h2><p>เครื่อง: <b>${esc(d.name)}</b> · โปรไฟล์: <b>${title}</b></p><p class="mut">หมดอายุใน ~${minsLeft} นาที · เหลือเปิดได้อีก ${Math.max(0, ml.maxViews - ml.views)} ครั้ง</p><form method="POST" action="${cfg.basePath}/setup/${encodeURIComponent(mlMatch[1])}"><button type="submit">🔓 แสดง QR และไฟล์ตั้งค่า WireGuard</button></form><p class="mut" style="margin-top:12px">กดปุ่มด้านบนเฉพาะบนเครื่องที่ต้องการติดตั้ง (กันบอทพรีวิวลิงก์แอบอ่านกุญแจส่วนตัว)</p></div></body></html>`;
+                res.writeHead(200, {
+                    'Content-Type': 'text/html; charset=utf-8',
+                    'Cache-Control': 'no-store',
+                    'X-Frame-Options': 'DENY',
+                    'Referrer-Policy': 'no-referrer',
+                    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+                });
+                return res.end(gateHtml);
+            }
+            if (req.method === 'GET' && mlMatch[2] === 'config') {
+                // Redirect GET /config back to the POST confirmation landing page so link crawlers never fetch raw PrivateKey
+                res.writeHead(302, { Location: `${cfg.basePath}/setup/${encodeURIComponent(mlMatch[1])}`, 'Cache-Control': 'no-store' });
+                return res.end();
+            }
+            if (limited(`ml:${ip}`, 20, 3600000)) throw new HttpError(429, 'เปิดลิงก์ถี่เกินไป รอสักครู่');
             const conf = await deviceConfig(d, ml.variant);
             ml.views += 1;
-            store.audit('magic-link', 'magic_link.use', { id: ml.id, deviceId: d.id, part: mlMatch[2] || 'page', views: ml.views });
+            store.audit('magic-link', 'magic_link.use', { id: ml.id, deviceId: d.id, part: mlMatch[2] || 'page', views: ml.views, ip });
             store.save();
             if (mlMatch[2] === 'config') {
                 const fname = ml.variant === 'internet' ? 'home-internet.conf' : 'home-apps.conf';
-                return send(res, 200, conf, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${fname}"` });
+                return send(res, 200, conf, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${fname}"`, 'Referrer-Policy': 'no-referrer' });
             }
             const svg = await QRCode.toString(conf, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 320 });
-            const minsLeft = Math.max(1, Math.round((ml.expiresAt - Date.now()) / 60000));
-            const title = ml.variant === 'internet' ? '🌐 บ้าน-ออกเน็ต' : '🏠 บ้าน-แอป';
-            const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ตั้งค่า Family VPN · ${esc(d.name)}</title><style>body{margin:0;background:#0d1117;color:#e6edf3;font:15px/1.6 "Noto Sans Thai",system-ui,sans-serif;padding:18px;display:flex;justify-content:center}.box{max-width:460px;width:100%;background:#161b22;border:1px solid #30363d;border-radius:16px;padding:22px;text-align:center}.qr{background:#fff;border-radius:12px;padding:10px;display:inline-block;margin:10px 0}.qr svg{width:280px;height:280px;max-width:74vw;height:auto;display:block}.btn{display:inline-block;background:#2f81f7;color:#fff;text-decoration:none;font-weight:600;padding:11px 18px;border-radius:10px;margin:6px 4px}.mut{color:#8b949e;font-size:13px}ol{text-align:left;padding-left:20px;font-size:14px}a{color:#79c0ff}</style></head><body><div class="box"><h2>🛡️ Family VPN · ${esc(d.name)}</h2><p class="mut">โปรไฟล์: <b>${title}</b> · ลิงก์นี้หมดอายุใน ~${minsLeft} นาที (เหลือเปิดได้อีก ${Math.max(0, ml.maxViews - ml.views)} ครั้ง)</p><div class="qr">${svg}</div><div><a class="btn" href="${cfg.basePath}/setup/${encodeURIComponent(mlMatch[1])}/config">⬇️ ดาวน์โหลดไฟล์ .conf</a></div><ol><li>ลงแอป <b>WireGuard</b> (<a href="https://play.google.com/store/apps/details?id=com.wireguard.android">Android</a> · <a href="https://apps.apple.com/app/wireguard/id1441195209">iPhone</a>)</li><li>เปิด WireGuard กด <b>+</b> → สแกน QR ด้านบน หรือนำเข้าไฟล์ <code>.conf</code></li><li>เปิดสวิตช์ แล้วพิมพ์ <code>pos.fam</code> / <code>english.fam</code> / <code>iot.fam</code> ได้เลย</li></ol><p class="mut">⚠️ อย่าส่งต่อหน้านี้ให้คนอื่น (มีกุญแจส่วนตัวของเครื่อง)</p></div></body></html>`;
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' });
+            const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ตั้งค่า Family VPN · ${esc(d.name)}</title><style>body{margin:0;background:#0d1117;color:#e6edf3;font:15px/1.6 "Noto Sans Thai",system-ui,sans-serif;padding:18px;display:flex;justify-content:center}.box{max-width:460px;width:100%;background:#161b22;border:1px solid #30363d;border-radius:16px;padding:22px;text-align:center}.qr{background:#fff;border-radius:12px;padding:10px;display:inline-block;margin:10px 0}.qr svg{width:280px;height:280px;max-width:74vw;height:auto;display:block}.btn{display:inline-block;background:#2f81f7;color:#fff;border:0;font:inherit;text-decoration:none;font-weight:600;padding:11px 18px;border-radius:10px;margin:6px 4px;cursor:pointer}.mut{color:#8b949e;font-size:13px}ol{text-align:left;padding-left:20px;font-size:14px}a{color:#79c0ff}</style></head><body><div class="box"><h2>🛡️ Family VPN · ${esc(d.name)}</h2><p class="mut">โปรไฟล์: <b>${title}</b> · ลิงก์นี้หมดอายุใน ~${minsLeft} นาที (เหลือเปิดได้อีก ${Math.max(0, ml.maxViews - ml.views)} ครั้ง)</p><div class="qr">${svg}</div><form method="POST" action="${cfg.basePath}/setup/${encodeURIComponent(mlMatch[1])}/config"><button class="btn" type="submit">⬇️ ดาวน์โหลดไฟล์ .conf</button></form><ol><li>ลงแอป <b>WireGuard</b> (<a href="https://play.google.com/store/apps/details?id=com.wireguard.android">Android</a> · <a href="https://apps.apple.com/app/wireguard/id1441195209">iPhone</a>)</li><li>เปิด WireGuard กด <b>+</b> → สแกน QR ด้านบน หรือนำเข้าไฟล์ <code>.conf</code></li><li>เปิดสวิตช์ แล้วพิมพ์ <code>pos.fam</code> / <code>english.fam</code> / <code>iot.fam</code> ได้เลย</li></ol><p class="mut">⚠️ อย่าส่งต่อหน้านี้ให้คนอื่น (มีกุญแจส่วนตัวของเครื่อง)</p></div></body></html>`;
+            res.writeHead(200, {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'no-store',
+                'X-Frame-Options': 'DENY',
+                'Referrer-Policy': 'no-referrer',
+                'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+            });
             return res.end(html);
         }
 
@@ -1362,6 +1452,11 @@ async function handle(req, res) {
 
         if (p === '/auth/google/start') {
             if (!googleEnabled()) throw new HttpError(404, 'ยังไม่ได้เปิด Google login');
+            // Always initiate Google OAuth on the exact publicUrl origin so the fv_oauth state cookie matches the callback origin
+            if (!isPublicGoogleOrigin(req)) {
+                res.writeHead(302, { Location: `${cfg.publicUrl}/auth/google/start${url.search}`, 'Cache-Control': 'no-store' });
+                return res.end();
+            }
             const state = crypto.randomBytes(16).toString('hex');
             const invite = (url.searchParams.get('invite') || '').slice(0, 40);
             const blob = `${state}.${invite}`;
@@ -1378,7 +1473,9 @@ async function handle(req, res) {
             const sig = parts.pop();
             const blob = parts.join('.');
             const [state, invite] = [parts[0], parts.slice(1).join('.')];
-            if (!sig || hmac(blob) !== sig || url.searchParams.get('state') !== state) throw new HttpError(400, 'state ไม่ตรง ลองเข้าสู่ระบบใหม่');
+            if (!sig || !safeEqualStr(hmac(blob), sig) || !safeEqualStr(url.searchParams.get('state') || '', state)) {
+                throw new HttpError(400, 'state ไม่ตรง ลองเข้าสู่ระบบใหม่');
+            }
             const tok = await postForm('https://oauth2.googleapis.com/token', {
                 code: url.searchParams.get('code') || '', client_id: cfg.google.clientId, client_secret: cfg.google.clientSecret,
                 redirect_uri: googleRedirect(), grant_type: 'authorization_code',
@@ -1436,7 +1533,7 @@ async function handle(req, res) {
 
         if (p.startsWith('/api/')) {
             // CSRF: state-changing calls must carry a header a cross-site form cannot send
-            if (req.method !== 'GET' && req.headers['x-fv'] !== '1') throw new HttpError(403, 'missing X-FV header');
+            if (!['GET', 'HEAD'].includes(req.method) && req.headers['x-fv'] !== '1') throw new HttpError(403, 'missing X-FV header');
             return await handleApi(req, res, p, u, ip);
         }
         throw new HttpError(404, 'not found');

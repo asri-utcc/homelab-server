@@ -86,13 +86,13 @@ class WsUdpRelay {
                 `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
             );
             socket.setNoDelay(true);
-            this.startSession(devId, socket, head);
+            this.startSession(devId, token, socket, head);
         });
     }
 
-    startSession(devId, socket, head) {
+    startSession(devId, token, socket, head) {
         const udp = dgram.createSocket('udp4');
-        const sess = { devId, socket, udp, closed: false };
+        const sess = { devId, token, socket, udp, closed: false, close: null };
         this.sessions.add(sess);
         this.byDevice.set(devId, (this.byDevice.get(devId) || 0) + 1);
         this.stats.totalSessions += 1;
@@ -113,9 +113,12 @@ class WsUdpRelay {
             try { udp.close(); } catch (_) {}
             try { socket.destroy(); } catch (_) {}
         };
+        sess.close = close;
 
         udp.on('message', (msg) => {
             if (sess.closed || msg.length > MAX_PACKET) return;
+            // Backpressure guard: drop UDP datagrams if client TCP socket backs up (WireGuard handles loss gracefully)
+            if (socket.writableLength > 256 * 1024) return;
             touch();
             this.stats.bytesOut += msg.length;
             this.stats.packetsOut += 1;
@@ -170,6 +173,23 @@ class WsUdpRelay {
         socket.on('close', close);
         socket.on('error', close);
         if (buf.length) parseFrames();
+    }
+
+    disconnectDevice(devId) {
+        let count = 0;
+        for (const sess of [...this.sessions]) {
+            if (sess.devId === devId && sess.close) { sess.close(); count += 1; }
+        }
+        return count;
+    }
+
+    pruneUnauthorized() {
+        let count = 0;
+        for (const sess of [...this.sessions]) {
+            const auth = this.authorize(sess.devId, sess.token);
+            if ((!auth || !auth.ok) && sess.close) { sess.close(); count += 1; }
+        }
+        return count;
     }
 
     status() {

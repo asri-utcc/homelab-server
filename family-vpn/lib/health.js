@@ -58,6 +58,7 @@ class HealthMonitor {
         this.save = save || (() => {});
         this.ddns = { host: '', publicIp: '', dnsIp: '', match: null, checkedAt: 0, mismatchStreak: 0, lastAlertAt: 0, error: '' };
         this.offlineState = new Map(); // devId -> { alertedAt, lastOnlineAt }
+        this.startedAt = Date.now();
     }
 
     async checkDdns(force = false) {
@@ -153,13 +154,14 @@ class HealthMonitor {
     checkOfflineWatch(now = Date.now()) {
         const S = this.getState();
         const stats = this.getStats();
+        let dirty = false;
         for (const d of Object.values(S.devices)) {
             if (!d.watchOffline || d.status !== 'active') {
                 this.offlineState.delete(d.id);
                 continue;
             }
             const st = stats[d.publicKey] || {};
-            const rec = this.offlineState.get(d.id) || { alertedAt: 0, lastOnlineAt: st.latestHandshake || 0 };
+            const rec = this.offlineState.get(d.id) || { alertedAt: d.offlineAlertedAt || 0, lastOnlineAt: st.latestHandshake || 0 };
             const hs = st.latestHandshake || 0;
             const thresholdMin = Math.max(5, Number(d.offlineMin) || 15);
             const onlineNow = !!st.online || (hs > 0 && now - hs < thresholdMin * 60000);
@@ -170,8 +172,15 @@ class HealthMonitor {
                     const downMin = Math.max(1, Math.round((now - rec.alertedAt) / 60000));
                     this.telegram(`🟢 <b>Family VPN กลับมาออนไลน์แล้ว</b>\n🖥️ <b>${this.esc(d.name)}</b> (${this.esc(owner ? owner.name : d.owner)} · ${this.esc(d.address)})\nหายไปประมาณ ${downMin} นาที`);
                     rec.alertedAt = 0;
+                    if (d.offlineAlertedAt) { d.offlineAlertedAt = 0; dirty = true; }
                 }
                 rec.lastOnlineAt = Math.max(rec.lastOnlineAt, hs || now);
+                this.offlineState.set(d.id, rec);
+                continue;
+            }
+
+            // Avoid alert burst right after family-vpn restarts before first wg dump settles
+            if (now - this.startedAt < 90000) {
                 this.offlineState.set(d.id, rec);
                 continue;
             }
@@ -184,6 +193,8 @@ class HealthMonitor {
             const refTime = rec.lastOnlineAt || hs || d.createdAt;
             if (now - refTime >= thresholdMin * 60000 && (!rec.alertedAt || now - rec.alertedAt > 4 * 3600000)) {
                 rec.alertedAt = now;
+                d.offlineAlertedAt = now;
+                dirty = true;
                 const owner = S.users[d.owner];
                 const minsAgo = hs ? Math.round((now - hs) / 60000) : null;
                 this.telegram(
@@ -195,6 +206,7 @@ class HealthMonitor {
             }
             this.offlineState.set(d.id, rec);
         }
+        if (dirty) this.save();
     }
 
     status() {

@@ -71,6 +71,7 @@ class SplitDns {
         this.log = log || (() => {});
         this.stats = { local: 0, forwarded: 0, blocked: 0, safesearch: 0, failed: 0 };
         this.sockets = [];
+        this.readyListeners = new Set();
         this.listening = false;
     }
 
@@ -111,12 +112,25 @@ class SplitDns {
         });
     }
 
-    forwardTcp(msg) {
+    servfail(msg) {
+        const q = parseQuestion(msg);
+        return q ? buildAnswer(msg, q, null, 2, 0) : null;
+    }
+
+    forwardTcp(msg, idx = 0) {
         return new Promise((resolve) => {
-            const s = net.connect(53, this.upstream[0]);
+            if (idx >= this.upstream.length) { this.stats.failed += 1; return resolve(null); }
+            const s = net.connect(53, this.upstream[idx]);
             let buf = Buffer.alloc(0);
-            const done = (v) => { s.destroy(); resolve(v); };
-            s.setTimeout(4000, () => done(null));
+            let settled = false;
+            const done = (v) => {
+                if (settled) return;
+                settled = true;
+                s.destroy();
+                if (v) return resolve(v);
+                resolve(this.forwardTcp(msg, idx + 1));
+            };
+            s.setTimeout(3500, () => done(null));
             s.on('error', () => done(null));
             s.on('connect', () => {
                 const len = Buffer.alloc(2);
@@ -133,39 +147,49 @@ class SplitDns {
         });
     }
 
+    markReady(key) {
+        this.readyListeners.add(key);
+        const need = this.policyPorts.length * 2;
+        if (!this.listening && this.readyListeners.size >= need) {
+            this.listening = true;
+            this.log(`split DNS listening on ${this.bind}:${this.port}-${this.port + 2} (off/ads/family udp+tcp)`);
+        }
+    }
+
     startPolicy({ policy, port }) {
         const udp = dgram.createSocket('udp4');
         udp.on('message', async (msg, rinfo) => {
-            const reply = this.localAnswer(msg, policy) || await this.forwardUdp(msg);
+            const reply = this.localAnswer(msg, policy) || await this.forwardUdp(msg) || this.servfail(msg);
             if (reply) udp.send(reply, rinfo.port, rinfo.address);
         });
         udp.on('error', (e) => this.retry(`udp:${port} ${e.message}`));
+        udp.on('listening', () => this.markReady(`udp:${port}`));
         udp.bind(port, this.bind);
 
         const tcp = net.createServer((sock) => {
             let buf = Buffer.alloc(0);
+            let chain = Promise.resolve();
             sock.setTimeout(8000, () => sock.destroy());
             sock.on('error', () => {});
-            sock.on('data', async (c) => {
+            sock.on('data', (c) => {
                 buf = Buffer.concat([buf, c]);
+                if (buf.length > 65536) { sock.destroy(); return; }
                 while (buf.length >= 2 && buf.length >= 2 + buf.readUInt16BE(0)) {
-                    const msg = buf.subarray(2, 2 + buf.readUInt16BE(0));
+                    const msg = Buffer.from(buf.subarray(2, 2 + buf.readUInt16BE(0)));
                     buf = buf.subarray(2 + msg.length);
-                    const reply = this.localAnswer(msg, policy) || await this.forwardTcp(msg);
-                    if (!reply) { sock.destroy(); return; }
-                    const len = Buffer.alloc(2);
-                    len.writeUInt16BE(reply.length);
-                    sock.write(Buffer.concat([len, reply]));
+                    chain = chain.then(async () => {
+                        if (sock.destroyed) return;
+                        const reply = this.localAnswer(msg, policy) || await this.forwardTcp(msg) || this.servfail(msg);
+                        if (!reply || sock.destroyed) { sock.destroy(); return; }
+                        const len = Buffer.alloc(2);
+                        len.writeUInt16BE(reply.length);
+                        sock.write(Buffer.concat([len, reply]));
+                    }).catch(() => { try { sock.destroy(); } catch (_) {} });
                 }
             });
         });
         tcp.on('error', (e) => this.retry(`tcp:${port} ${e.message}`));
-        tcp.on('listening', () => {
-            if (policy === 'off') {
-                this.listening = true;
-                this.log(`split DNS listening on ${this.bind}:${this.port}-${this.port + 2} (off/ads/family udp+tcp)`);
-            }
-        });
+        tcp.on('listening', () => this.markReady(`tcp:${port}`));
         tcp.listen(port, this.bind);
         this.sockets.push(udp, tcp);
     }
@@ -186,6 +210,8 @@ class SplitDns {
     }
 
     stop() {
+        this.listening = false;
+        this.readyListeners.clear();
         for (const s of this.sockets) {
             try { s.close(); } catch (_) { /* already closed */ }
         }

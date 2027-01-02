@@ -12,6 +12,7 @@ import /etc/caddy/auth.caddy
 
 	redir /os /os/
 	handle /os/* {
+		import auth
 		reverse_proxy https://host.docker.internal:9090 {
 			transport http {
 				tls_insecure_skip_verify
@@ -24,6 +25,7 @@ import /etc/caddy/auth.caddy
 
 	redir /portainer /portainer/
 	handle_path /portainer/* {
+		import auth
 		reverse_proxy portainer:9000 {
 			header_up Origin https:// http://
 			header_up Referer https:// http://

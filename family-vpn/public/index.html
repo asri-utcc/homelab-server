@@ -400,10 +400,11 @@ function renderAdmin() {
       <td class="mut">วันนี้ ${bytes(d.todayBytes)}<br>รวม ↓${bytes(d.tx)} ↑${bytes(d.rx)}<br>${esc(d.endpoint || '')}</td>
       <td><div class="row" style="gap:4px">
         <button class="sec sm" data-dcfg="${d.id}" title="ความเร็ว/โควต้า/เคอร์ฟิว/เฝ้าหลุด">⚙️ ตั้งค่า</button>
-        ${d.allowed ? `<button class="sec sm" data-ml="${d.id}" title="สร้างลิงก์ 15 นาทีให้ญาติสแกน QR โดยไม่ต้องล็อกอิน">🔗 ลิงก์ด่วน</button>` : ''}
+        ${d.allowed ? `<button class="sec sm" data-ml="${d.id}" data-inet="${d.internet ? '1' : '0'}" title="สร้างลิงก์ 15 นาทีให้ญาติสแกน QR โดยไม่ต้องล็อกอิน">🔗 ลิงก์ด่วน</button>` : ''}
         ${d.status === 'disabled' ? `<button class="ok sm" data-dstat="${d.id}" data-v="active">เปิด</button>` : `<button class="sec sm" data-dstat="${d.id}" data-v="disabled">ปิด</button>`}
         <button class="sec sm" data-dext="${d.id}">+180ด.</button>
         ${d.allowed ? `<button class="sec sm" data-qr="${d.id}" data-v="apps">QR</button>` : ''}
+        ${d.allowed && d.internet ? `<button class="sec sm" data-qr="${d.id}" data-v="internet">QR เน็ต</button>` : ''}
         ${d.allowed ? `<button class="sec sm" data-rotate="${d.id}" title="หมุนคีย์ใหม่คง IP เดิม">🔄 คีย์</button>` : ''}
         ${d.allowed ? `<button class="sec sm" data-relay="${d.id}" data-name="${esc(d.name)}" data-inet="${d.internet ? '1' : '0'}" title="โหมด TCP/TLS สำรอง">🛡️ TCP</button>` : ''}
         ${d.allowed && (d.kind === 'iot' || d.profile === 'iot') ? `<a class="btn sec sm" href="${BASE}api/devices/${d.id}/esp32-header">📡 ESP32</a>` : ''}
@@ -415,7 +416,7 @@ function renderAdmin() {
   </div>
 
   <div class="card"><div class="card-head"><h2>🔀 กฎเชื่อมข้ามเครื่อง / LAN ชั่วคราว (Scoped P2P ACL · ${activeP2p.length})</h2></div>
-    <p class="mut">ค่าเริ่มต้นทุกเครื่องในวง family แยกขาดจากกัน เพิ่มกฎที่นี่เพื่อให้คุยกันเฉพาะเครื่อง/พอร์ตที่อนุญาต (เช่น ซ่อมคอมทาง RDP/SSH 2 ชม. หรือให้เครื่องร้านพิมพ์ออกปริ้นเตอร์บ้าน)</p>
+    <p class="mut">ค่าเริ่มต้นทุกเครื่องในวง family แยกขาดจากกัน เพิ่มกฎที่นี่เพื่อให้คุยกันเฉพาะเครื่อง/พอร์ตที่อนุญาต (เช่น ซ่อมคอมทาง RDP/SSH 2 ชม. หรือให้เครื่องร้านพิมพ์ออกปริ้นเตอร์บ้าน) · <i>หมายเหตุ: หลังเพิ่มกฎ ถ้าเครื่องต้นทางใช้โหมด "บ้าน-แอป" ให้สแกน QR / โหลด .conf ใหม่เพื่อรับเส้นทาง IP ปลายทาง</i></p>
     <div class="row" style="margin-bottom:8px">
       <select id="p2pFrom" style="width:auto"><option value="">-- เครื่องต้นทาง --</option>${activeDevs.map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.address)})</option>`).join('')}</select>
       <span class="mut">→</span>
@@ -510,10 +511,13 @@ function bindAdmin() {
       <textarea id="dfBlock" rows="4" placeholder="badsite.com">${esc((df.customBlock || []).join('\n'))}</textarea>
       <button id="dfSave" style="margin-top:10px">💾 บันทึก</button>
     </div>`);
-    $('#dfSave').onclick = () => post('api/admin/dns-filter', {
-      allow: $('#dfAllow').value.split('\n').map((s) => s.trim()).filter(Boolean),
-      block: $('#dfBlock').value.split('\n').map((s) => s.trim()).filter(Boolean),
-    }, '✅ บันทึกรายการ DNS แล้ว', $('#dfSave')).then(() => $('#modal').classList.remove('on'));
+    $('#dfSave').onclick = () => act($('#dfSave'), () => api('api/admin/dns-filter', {
+      method: 'POST',
+      body: {
+        allow: $('#dfAllow').value.split('\n').map((s) => s.trim()).filter(Boolean),
+        block: $('#dfBlock').value.split('\n').map((s) => s.trim()).filter(Boolean),
+      },
+    }).then(() => $('#modal').classList.remove('on')), '✅ บันทึกรายการ DNS แล้ว');
   };
 
   document.querySelectorAll('[data-approve]').forEach((b) => b.onclick = () => { const s = document.querySelector(`[data-days="${b.dataset.approve}"]`); post(`api/admin/requests/${b.dataset.approve}/decide`, { approve: true, days: s ? Number(s.value) : undefined }, '✅ อนุมัติแล้ว', b); });
@@ -528,18 +532,27 @@ function bindAdmin() {
       <label>จำนวนเครื่องสูงสุด</label><input id="elimit" type="number" min="0" max="50" value="${x.deviceLimit}">
       <label>พอร์ตบนเครื่อง homelab ที่ให้เพิ่ม (คั่นด้วย ,) เช่น 8123</label><input id="eports" value="${esc((x.extraPorts || []).join(','))}">
       <button id="esave" style="margin-top:12px">บันทึก</button></div>`);
-    $('#esave').onclick = () => post(`api/admin/users/${encodeURIComponent(x.email)}`, { name: $('#ename').value, role: $('#erole').value, deviceLimit: Number($('#elimit').value), extraPorts: $('#eports').value.split(',').map((s) => s.trim()).filter(Boolean).map(Number) }, 'บันทึกแล้ว', $('#esave')).then(() => $('#modal').classList.remove('on'));
+    $('#esave').onclick = () => act($('#esave'), () => api(`api/admin/users/${encodeURIComponent(x.email)}`, { method: 'POST', body: { name: $('#ename').value, role: $('#erole').value, deviceLimit: Number($('#elimit').value), extraPorts: $('#eports').value.split(',').map((s) => s.trim()).filter(Boolean).map(Number) } }).then(() => $('#modal').classList.remove('on')), 'บันทึกแล้ว');
   });
 
   document.querySelectorAll('[data-prof]').forEach((s) => s.onchange = () => post(`api/admin/devices/${s.dataset.prof}`, { profile: s.value }, 'เปลี่ยนโปรไฟล์แล้ว'));
   document.querySelectorAll('[data-dnsp]').forEach((s) => s.onchange = () => post(`api/admin/devices/${s.dataset.dnsp}`, { dnsPolicy: s.value }, 'เปลี่ยนโหมดกรอง DNS แล้ว'));
   document.querySelectorAll('[data-inet]').forEach((s) => s.onchange = () => { if (!/^-?\d+$/.test(s.value)) return; post(`api/admin/devices/${s.dataset.inet}`, { internetDays: Number(s.value) }, 'อัปเดตสิทธิ์ออกเน็ตแล้ว'); });
   document.querySelectorAll('[data-dcfg]').forEach((b) => b.onclick = () => { const d = ADMIN.devices.find((x) => x.id === b.dataset.dcfg); if (d) openDeviceConfigModal(d); });
-  document.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => act(b, async () => {
-    const r = await api(`api/admin/devices/${b.dataset.ml}/magic-link`, { method: 'POST', body: { variant: 'apps', minutes: 15 } });
-    await navigator.clipboard.writeText(r.link).catch(() => {});
-    modal(`<h2>🔗 ลิงก์ตั้งค่าด่วน (15 นาที)</h2><p class="mut">ส่งให้ญาติทาง LINE ได้เลย เปิดแล้วเห็น QR + ปุ่มโหลด .conf ทันทีโดยไม่ต้องล็อกอิน</p><code style="display:block;padding:10px;margin:10px 0">${esc(r.link)}</code><button class="sec" onclick="navigator.clipboard.writeText(${JSON.stringify(r.link)}).then(()=>toast('📋 คัดลอกแล้ว'))">📋 คัดลอกลิงก์</button>`);
-  }));
+  document.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => {
+    const devId = b.dataset.ml;
+    const hasInet = b.dataset.inet === '1';
+    const makeLink = (variant, btn) => act(btn, async () => {
+      const r = await api(`api/admin/devices/${devId}/magic-link`, { method: 'POST', body: { variant, minutes: 15 } });
+      await navigator.clipboard.writeText(r.link).catch(() => {});
+      modal(`<h2>🔗 ลิงก์ตั้งค่าด่วน (15 นาที · ${variant === 'internet' ? '🌐 ออกเน็ต' : '🏠 แอปในบ้าน'})</h2><p class="mut">ส่งให้ญาติทาง LINE/Telegram ได้เลย มีหน้ายืนยันก่อนแสดง QR กันบอทพรีวิวลิงก์แอบอ่านกุญแจ</p><code style="display:block;padding:10px;margin:10px 0">${esc(r.link)}</code><button class="sec" id="copyMlBtn">📋 คัดลอกลิงก์</button>`);
+      $('#copyMlBtn').onclick = () => navigator.clipboard.writeText(r.link).then(() => toast('📋 คัดลอกแล้ว')).catch(() => toast('คัดลอกไม่ได้ ให้กดค้างที่ลิงก์'));
+    });
+    if (!hasInet) return makeLink('apps', b);
+    modal(`<h2>🔗 สร้างลิงก์ตั้งค่าด่วน (15 นาที)</h2><p class="mut">เลือกโปรไฟล์ที่จะส่งให้ญาติสแกน QR:</p><div class="row" style="justify-content:center;margin-top:10px"><button id="mlApps">🏠 บ้าน-แอป</button><button class="sec" id="mlInet">🌐 บ้าน-ออกเน็ต</button></div>`);
+    $('#mlApps').onclick = () => makeLink('apps', $('#mlApps'));
+    $('#mlInet').onclick = () => makeLink('internet', $('#mlInet'));
+  });
   document.querySelectorAll('[data-mlrev]').forEach((a) => a.onclick = (e) => { e.preventDefault(); act(null, () => api(`api/admin/magic-links/${a.dataset.mlrev}`, { method: 'DELETE' }), 'ยกเลิกลิงก์ด่วนแล้ว'); });
   document.querySelectorAll('[data-dstat]').forEach((b) => b.onclick = () => post(`api/admin/devices/${b.dataset.dstat}`, { status: b.dataset.v }, 'อัปเดตแล้ว', b));
   document.querySelectorAll('[data-dext]').forEach((b) => b.onclick = () => post(`api/admin/devices/${b.dataset.dext}`, { extendDays: 180 }, 'ต่ออายุแล้ว', b));

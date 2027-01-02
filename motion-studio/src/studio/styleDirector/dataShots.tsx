@@ -38,18 +38,30 @@ export const DATA_SHOT_LABELS: Record<string, string> = {
 };
 
 const RATIO_IDIOM_RE = /\b24\s*\/\s*7\b/g;
+const YEAR_CONTEXT_RE = /(?:ปี|ค\.ศ\.|พ\.ศ\.|ศตวรรษ|since|in)\s*(\d{3,4})/gi;
 
 function extractMeaningfulNumbers(scene: StudioScene): string[] {
   const t = sceneTexts(scene);
   if (t.numbers.length === 0) return [];
   const rawBlob = [t.title, t.subtitle, ...t.bullets].join(' ');
+  const yearTokens = new Set<string>();
+  let ym: RegExpExecArray | null;
+  YEAR_CONTEXT_RE.lastIndex = 0;
+  while ((ym = YEAR_CONTEXT_RE.exec(rawBlob)) !== null) {
+    if (ym[1]) yearTokens.add(ym[1]);
+  }
   const has247 = RATIO_IDIOM_RE.test(rawBlob);
   RATIO_IDIOM_RE.lastIndex = 0;
-  if (!has247) return t.numbers;
-  // Filter out standalone "24" and "7" caused solely by "24/7" idiom
-  const cleanedBlob = rawBlob.replace(RATIO_IDIOM_RE, ' ');
+  const cleanedBlob = has247 ? rawBlob.replace(RATIO_IDIOM_RE, ' ') : rawBlob;
   return t.numbers.filter((tok) => {
-    if (tok === '24' || tok === '7') {
+    const bare = tok.replace(/,/g, '').trim();
+    // Skip calendar years (e.g. 1931, 1974, 2569) so charts never plot years alongside quantities
+    if (yearTokens.has(bare)) return false;
+    if (/^\d{4}$/.test(bare)) {
+      const n = Number(bare);
+      if ((n >= 1500 && n <= 2099) || (n >= 2400 && n <= 2650)) return false;
+    }
+    if (has247 && (tok === '24' || tok === '7')) {
       return new RegExp(`(?<!\\d)${tok}(?!\\d)`).test(cleanedBlob);
     }
     return true;
@@ -1482,14 +1494,20 @@ function normalizeCompare(scene: StudioScene): {
     };
   }
   const t = sceneTexts(scene);
-  const mid = Math.ceil(t.bullets.length / 2);
-  const left = t.bullets.slice(0, mid);
-  const right = t.bullets.slice(mid);
+  const rawBeats = Array.isArray((scene.direction as { beats?: unknown[] } | undefined)?.beats)
+    ? ((scene.direction as { beats?: unknown[] }).beats || [])
+        .map((x) => String(x || '').trim())
+        .filter(Boolean)
+    : [];
+  const sourceItems = t.bullets.length >= 2 ? t.bullets : rawBeats;
+  const mid = Math.ceil(sourceItems.length / 2);
+  const left = sourceItems.slice(0, mid);
+  const right = sourceItems.slice(mid);
   return {
-    leftTitle: 'แบบเดิม',
-    leftItems: left.length > 0 ? left : ['ต้องทำเองทุกขั้นตอน', 'เสี่ยงพลาดจากอารมณ์'],
-    rightTitle: 'แบบใหม่',
-    rightItems: right.length > 0 ? right : [t.subtitle || 'ทำงานเป็นระบบอัตโนมัติ', 'แม่นยำและสม่ำเสมอ'],
+    leftTitle: t.badge || 'ประเด็นที่ 1',
+    leftItems: left.length > 0 ? left : [t.title || 'รายละเอียดหลัก'],
+    rightTitle: 'ประเด็นสำคัญ',
+    rightItems: right.length > 0 ? right : [t.subtitle || 'กลไกและผลลัพธ์สำคัญ'],
     winner: 'right',
   };
 }

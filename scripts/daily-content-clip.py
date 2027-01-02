@@ -76,7 +76,7 @@ GENERAL_SLOTS = frozenset({"tech", "health", "history"})
 CROSS_SLOT_GENERAL_DAYS = 120
 IGNORED_JOB_STATUSES = frozenset({"aborted", "error", "failed", "cancelled"})
 
-DEFAULT_DURATION = 50
+DEFAULT_DURATION = 58
 MIN_DURATION = 25
 MAX_DURATION = 90
 LOW_CREDIT_THB = 10.0
@@ -308,25 +308,49 @@ HEALTH_DISCLAIMER = (
     "ไม่ใช่การวินิจฉัยหรือคำแนะนำทางการแพทย์ หากมีอาการผิดปกติหรือโรคประจำตัวควรปรึกษาแพทย์"
 )
 
+# 24 สไตล์ที่คัดออกจาก auto-rotation (มีแต่สถิติ/ตัวเลขเปล่าๆ, UI โทรศัพท์/แชต/ใบเสร็จ, ข้อความล้วน, หรือ hardcode ธีมเฉพาะทางอย่าง look-6)
+PRUNED_STYLES: frozenset[str] = frozenset({
+    "look-6",   # Deep Time: hardcode ชั้นดิน DEPTH km + วงโคจร ORBIT — พังกับคลิปวิทย์/วัตถุ
+    "look-11",  # Money stack: กองเงิน/กระปุกออมสินอย่างเดียว
+    "look-12",  # Card flip: พลิกบัตรขายโปร
+    "look-13",  # Receipt: ใบเสร็จรายการค่าใช้จ่าย
+    "look-15",  # Text thread: แชตข้อความล้วน
+    "look-17",  # Milestone trophy: ถ้วยรางวัลฉลองยอด
+    "look-18",  # Donut breakdown: กราฟโดนัท/กระปุกเหรียญงบประมาณ
+    "look-20",  # Laptop reveal: เปิดฝาแล็ปท็อปโชว์เว็บอย่างเดียว
+    "look-22",  # Notification stack: กองแจ้งเตือนมือถือ
+    "look-24",  # Ranking bars: แท่งจัดอันดับตัวเลขล้วน
+    "look-25",  # Social post receipt: การ์ดโพสต์โซเชียลล้วน
+    "look-26",  # Day counter: ปฏิทินนับวันชาเลนจ์
+    "look-27",  # Versus: การ์ดประชันตัวอักษรล้วน (แค่ 2 ช็อต)
+    "look-30",  # Ink Wash: พู่กันนามธรรม/ตัวอักษร ไม่มีภาพอธิบายกลไก
+    "look-33",  # Stat Chart: กราฟสถิติ/หุ้นล้วน ไม่มีภาพวัตถุ
+    "look-34",  # App Mockup: ม็อกอัปแอปมือถือ
+    "look-35",  # Screen-Recording Zoom: ซูมหน้าจอสอนกดปุ่มโปรแกรม
+    "look-36",  # Timeline: เส้นไทม์ไลน์ข้อความล้วน
+    "look-37",  # Glow Orb: ลูกแก้วเรืองแสง + ข้อความสั้นล้วน
+    "look-38",  # Frosted Glass UI: การ์ด UI กระจกฝ้า+ช่องค้นหา
+    "look-39",  # Apple One-Take: สไลด์เปิดตัว/ตัวเลข keynote
+    "look-40",  # Retro CRT Glow: จอทีวี CRT + รายการช่อง/การ์ดข้อความ
+    "look-43",  # Blue Editorial: พื้นน้ำเงินเล่นตัวอักษรล้วน
+    "look-45",  # Swiss Grid: ตัวอักษรบนกริดสวิส
+})
+
 STYLE_POOLS: dict[str, list[str]] = {
     "tech": [
-        "look-1", "look-2", "look-3", "look-5", "look-7", "look-8", "look-9",
-        "look-10", "look-12", "look-15", "look-19", "look-20", "look-21", "look-22",
-        "look-24", "look-27", "look-29", "look-33", "look-34", "look-35", "look-37",
-        "look-38", "look-39", "look-40", "look-41", "look-42", "look-45", "look-46",
-        "look-47", "look-49", "look-51",
+        "look-47", "look-51", "look-46", "look-29", "look-9", "look-21",
+        "look-10", "look-16", "look-41", "look-1", "look-2", "look-3",
+        "look-5", "look-8", "look-19", "look-49",
     ],
     "health": [
-        "look-1", "look-2", "look-5", "look-7", "look-8", "look-14", "look-16",
-        "look-18", "look-21", "look-23", "look-24", "look-26", "look-27", "look-31",
-        "look-33", "look-36", "look-37", "look-38", "look-39", "look-43", "look-44",
-        "look-45", "look-47", "look-48", "look-49", "look-51",
+        "look-51", "look-47", "look-49", "look-48", "look-2", "look-5",
+        "look-8", "look-21", "look-23", "look-14", "look-16", "look-29",
+        "look-44", "look-1",
     ],
     "history": [
-        "look-1", "look-3", "look-4", "look-6", "look-14", "look-16", "look-17",
-        "look-19", "look-23", "look-26", "look-28", "look-30", "look-31",
-        "look-36", "look-43", "look-44", "look-46", "look-47", "look-48", "look-49",
-        "look-51",
+        "look-49", "look-48", "look-47", "look-51", "look-4", "look-19",
+        "look-28", "look-14", "look-16", "look-31", "look-42", "look-44",
+        "look-5", "look-1",
     ],
     "islamic": [
         "look-48", "look-49", "look-47", "look-51",
@@ -339,18 +363,27 @@ STYLE_POOLS: dict[str, list[str]] = {
 
 # สไตล์โลกเฉพาะตัว (Pure World / StyleDirector batchS-W): เรนเดอร์เต็มระบบโดยไม่ถูกภาพนิ่ง Google Flow ทับ
 SIGNATURE_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look-51"})
-# look-50 สงวนให้ tazkiyah; look-32 เป็นธีมข่าวเช้า (พื้นดำ ต้องมีคลิปข่าวจริงประกอบ) ใช้เฉพาะ line-news-v2 / daily-news-clip.py
-GENERAL_EXCLUDED_STYLES = frozenset({"look-50", "look-32"})
-FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 1.8, "look-48": 1.8, "look-49": 1.8, "look-51": 1.8}
-# เหลือเฉพาะกลุ่ม text-heavy จริงๆ ตามตัวเรนเดอร์ (เอา look-30, look-31, look-42, look-43, look-45 ออกแล้ว เพราะมีภาพกราฟิก/องค์ประกอบเด่นชัด)
+# look-50 สงวนให้ tazkiyah; look-32 เป็นธีมข่าวเช้า; PRUNED_STYLES ถูกตัดออกจาก auto-rotation ทั้งหมด
+GENERAL_EXCLUDED_STYLES = frozenset({"look-50", "look-32"}) | PRUNED_STYLES
+FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {
+    "look-47": 2.0,
+    "look-51": 2.0,
+    "look-49": 1.8,
+    "look-48": 1.6,
+    "look-46": 1.6,
+    "look-29": 1.6,
+    "look-9": 1.4,
+    "look-21": 1.4,
+}
+# สไตล์ที่ยังอยู่ในคลังแต่ควรใช้เมื่อเนื้อหาตรงจุดจริงๆ
 LOW_VISUAL_STYLES: frozenset[str] = frozenset({
-    "look-15",  # Text thread (แชตข้อความสนทนา — family iso-3d, พื้นมืด #131722 เน้นบับเบิลข้อความ)
-    "look-25",  # Social post receipt (การ์ดโพสต์โซเชียลเป็นหลักฐาน — family data-board, พื้นมืด #0F172A เน้นข้อความโพสต์)
-    "look-37",  # Glow Orb (ลูกแก้วเรืองแสงกับข้อความสั้น — family glow-world, พื้นมืด #0B0E1E เน้นตัวอักษร)
+    "look-7",
+    "look-31",
+    "look-42",
 })
-LOW_VISUAL_PENALTY = 0.35
-STYLE_RECENT_DAYS_GLOBAL = 4  # กันซ้ำข้ามสล็อตภายในกลุ่มช่องเดียวกัน 4 วันล่าสุด (แยก general กับ religious)
-STYLE_RECENT_DAYS_SLOT = 10   # กันซ้ำในสล็อตเดิม 10 วันล่าสุด
+LOW_VISUAL_PENALTY = 0.65
+STYLE_RECENT_DAYS_GLOBAL = 3  # กันซ้ำข้ามสล็อตภายในกลุ่มช่องเดียวกัน 3 วันล่าสุด (แยก general กับ religious)
+STYLE_RECENT_DAYS_SLOT = 8    # กันซ้ำในสล็อตเดิม 8 วันล่าสุด
 STYLE_RECENT_DAYS = STYLE_RECENT_DAYS_SLOT  # คง export ชื่อเดิมเพื่อ backward compatibility
 
 SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
@@ -362,8 +395,9 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "12:00",
         "cronTime": "11:40",
         "contentMode": "standard",
-        "flowPolicy": {"enabled": True, "minImages": 0, "maxImages": 1},
-        "defaultTags": ["เทคโนโลยี", "ไอที", "ความรู้ไอที", "Shorts", "ย่อโลกมายำ"],
+        "defaultDurationSec": 58,
+        "flowPolicy": {"enabled": True, "minImages": 0, "maxImages": 2},
+        "defaultTags": ["เทคโนโลยี", "วิทยาศาสตร์", "ความรู้ไอที", "Shorts", "ย่อโลกมายำ"],
     },
     "health": {
         "bgm": "story_cinematic",
@@ -373,7 +407,8 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "17:00",
         "cronTime": "16:40",
         "contentMode": "standard",
-        "flowPolicy": {"enabled": True, "minImages": 0, "maxImages": 1},
+        "defaultDurationSec": 56,
+        "flowPolicy": {"enabled": True, "minImages": 0, "maxImages": 2},
         "defaultTags": ["สุขภาพ", "ดูแลตัวเอง", "ความรู้สุขภาพ", "Shorts", "ย่อโลกมายำ"],
     },
     "history": {
@@ -384,7 +419,8 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "22:00",
         "cronTime": "21:40",
         "contentMode": "standard",
-        "flowPolicy": {"enabled": True, "minImages": 1, "maxImages": 2},
+        "defaultDurationSec": 60,
+        "flowPolicy": {"enabled": True, "minImages": 1, "maxImages": 3},
         "defaultTags": ["ประวัติศาสตร์", "ประวัติศาสตร์น่ารู้", "สาระน่ารู้", "Shorts", "ย่อโลกมายำ"],
     },
     "islamic": {
@@ -395,6 +431,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "00:00",
         "cronTime": "23:40",
         "contentMode": "sacred",
+        "defaultDurationSec": 58,
         "flowPolicy": {"enabled": True, "minImages": 1, "maxImages": 2},
         "defaultTags": ["อิสลาม", "หะดีษ", "อัลกุรอาน", "เตือนใจ", "ดุอาอ์", "ใจที่สงบเมื่อรำลึก", "Shorts"],
     },
@@ -406,6 +443,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "15:00",
         "cronTime": "14:40",
         "contentMode": "standard",
+        "defaultDurationSec": 60,
         "flowPolicy": {"enabled": False, "minImages": 0, "maxImages": 0},
         "defaultTags": ["ขัดเกลาตนเอง", "วิพากษ์ตัวเอง", "มุหาสะบะฮ์", "อิสลาม", "เตือนใจ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
     },
@@ -1323,7 +1361,8 @@ def load_strategy_for_slot(slot: str) -> dict[str, Any]:
     target_dur = None
     if raw.get("targetDurationSec") is not None:
         try:
-            target_dur = max(28, min(55, int(round(float(raw["targetDurationSec"])))))
+            # บังคับความยาวขั้นต่ำ 50 วิ (สูงสุด 70 วิ) สำหรับทุกสล็อต เพื่อให้อธิบายกลไก/วัตถุ/ภาพประกอบได้ครบจบจริง ไม่ตัดห้วนแบบ 34 วิ
+            target_dur = max(50, min(70, int(round(float(raw["targetDurationSec"])))))
         except (TypeError, ValueError):
             target_dur = None
 
@@ -1447,22 +1486,18 @@ SACRED_CATALOG_META: dict[str, dict[str, str]] = {
     },
 }
 
-# กฎจับคู่คำสำคัญในเนื้อหากับสไตล์ภาพ (ใช้เป็นตัวช่วยและระบบสำรองเมื่อ AI ไม่ตอบ)
+# กฎจับคู่คำสำคัญในเนื้อหากับสไตล์ภาพ (ใช้เฉพาะสไตล์ที่ผ่านการคัดกรองแล้ว — ไม่มี look-6 / สไตล์ตัวเลขล้วน)
 CONTENT_STYLE_AFFINITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (r"(\bvs\.?\b|เทียบ|เปรียบเทียบ|ต่างกัน|ดีกว่า|ก่อน.?หลัง|before|after)", ("look-27", "look-23", "look-45", "look-24")),
-    (r"(กลไก|ทำงานยังไง|ทำไม[^.!?\n]{1,28}ถึง|ขั้นตอน|โครงสร้าง|แยกชิ้น|ส่วนประกอบ|วิศวกรรม|เครื่อง|ชิป|แบต|(?:หน้าจอ|จอภาพ|จอมือถือ|จอคอม)|เซนเซอร์|วงจร|พิมพ์เขียว|กลั่น|กรอง)", ("look-46", "look-29", "look-51", "look-47", "look-21", "look-9", "look-10")),
-    (r"(แอป|มือถือ|สมาร์ตโฟน|ios|android|apple|\bui\b|หน้าจอ|แจ้งเตือน|โซเชียล|เว็บไซต์|คอม|แล็ปท็อป|ซอฟต์แวร์|รหัส|โค้ด|\bai\b|เอไอ)", ("look-39", "look-38", "look-34", "look-35", "look-20", "look-22", "look-1")),
-    (r"(แชต|สนทนา|ข้อความแชต|ห้องแชต|กรุ๊ปไลน์|\bdm\b)", ("look-15", "look-38", "look-39")),
-    (r"(สถิติ|เปอร์เซ็นต์|%|อันดับ|ranking|กราฟ|ตัวเลข|(?:กี่วัน|กี่ปี|กี่ชั่วโมง|กี่เท่า)|เท่าไหร่|สูงสุด|มากที่สุด|สัดส่วน|ข้อมูล)", ("look-33", "look-24", "look-18", "look-16", "look-45")),
-    (r"(คลื่น|สัญญาณ|วิทยุ|เสียง|แสง|เรดาร์|ไฟฟ้า|ควอนตัม|อวกาศ|ดาวเทียม|เรโทร|ยุค\s*80|ยุค\s*90|crt|อนาล็อก)", ("look-41", "look-40", "look-3", "look-1", "look-9")),
-    (r"(ประวัติศาสตร์|โบราณ|สงคราม|จักรวรรดิ|กษัตริย์|ยุค|ศตวรรษ|เส้นทาง|แผนที่|เดินเรือ|อารยธรรม|ค้นพบ|ไทม์ไลน์)", ("look-36", "look-6", "look-28", "look-4", "look-30", "look-48", "look-49", "look-31")),
-    (r"(เงิน|ราคา|ต้นทุน|แพง|(?:ราคาถูก|ถูกกว่า|ประหยัดเงิน|คุ้มค่า)|เศรษฐกิจ|ธุรกิจ|(?:ใบเสร็จ|ค่าไฟ|ค่าน้ำ|จ่ายบิล|บิลค่า)|ภาษี|ลงทุน|รายได้)", ("look-11", "look-13", "look-24", "look-12", "look-33")),
-    (r"(สุขภาพ|ร่างกาย|สมอง|หัวใจ|เลือด|ความดัน|นอน|(?:กินอาหาร|การกิน|รับประทาน|อาหาร|แคลอรี)|น้ำตาล|ลำไส้|ภูมิคุ้มกัน|กล้ามเนื้อ|ออกกำลัง|หมอ|โรค|ฮอร์โมน)", ("look-21", "look-18", "look-23", "look-51", "look-2", "look-5", "look-39", "look-43")),
+    (r"(\bvs\.?\b|เทียบ|เปรียบเทียบ|ต่างกัน|ดีกว่า|ก่อน.?หลัง|before|after)", ("look-23", "look-47", "look-51", "look-16")),
+    (r"(กลไก|ทำงานยังไง|ทำไม[^.!?\n]{1,28}ถึง|ขั้นตอน|โครงสร้าง|แยกชิ้น|ส่วนประกอบ|วิศวกรรม|เครื่อง|ชิป|แบต|วัสดุ|ฟิสิกส์|เคมี|ฉนวน|พลังงาน|มอเตอร์|(?:หน้าจอ|จอภาพ|จอมือถือ|จอคอม)|เซนเซอร์|วงจร|พิมพ์เขียว|กลั่น|กรอง|โรงงาน)", ("look-47", "look-51", "look-46", "look-29", "look-9", "look-21", "look-10")),
+    (r"(แอป|มือถือ|สมาร์ตโฟน|ios|android|apple|\bui\b|หน้าจอ|เว็บไซต์|คอม|แล็ปท็อป|ซอฟต์แวร์|รหัส|โค้ด|\bai\b|เอไอ|อัลกอริทึม)", ("look-21", "look-47", "look-51", "look-9", "look-3", "look-1")),
+    (r"(ขนาด|ใหญ่แค่ไหน|เล็กแค่ไหน|นาโน|ไมโคร|เทียบขนาด|ระดับ|ชั้น|ลึก)", ("look-16", "look-14", "look-47", "look-29", "look-51")),
+    (r"(คลื่น|สัญญาณ|วิทยุ|เสียง|แสง|เรดาร์|ไฟฟ้า|ควอนตัม|อวกาศ|ดาวเทียม|เลเซอร์|แม่เหล็ก|อนาล็อก)", ("look-41", "look-3", "look-1", "look-9", "look-47", "look-46")),
+    (r"(ประวัติศาสตร์|โบราณ|สงคราม|จักรวรรดิ|กษัตริย์|ยุค|ศตวรรษ|เส้นทาง|แผนที่|เดินเรือ|อารยธรรม|ค้นพบ|สถาปัตยกรรม|เมือง|อู่ต่อเรือ|นักวิทยาศาสตร์)", ("look-49", "look-48", "look-4", "look-28", "look-19", "look-31", "look-44", "look-47")),
+    (r"(สุขภาพ|ร่างกาย|สมอง|หัวใจ|เลือด|ความดัน|นอน|(?:กินอาหาร|การกิน|รับประทาน|อาหาร|แคลอรี)|น้ำตาล|ลำไส้|ภูมิคุ้มกัน|กล้ามเนื้อ|ออกกำลัง|หมอ|โรค|ฮอร์โมน|ฟัน|เซลล์)", ("look-51", "look-47", "look-2", "look-5", "look-21", "look-23", "look-29", "look-49")),
     (r"(จิตวิทยา|นิสัย|ความเชื่อ|ความลับ|เบื้องหลัง|ลึกๆ|น้ำแข็ง|เรื่องเล่า|ชีวิต|ข้อคิด|อุปมา|นิทาน|สังคม)", ("look-14", "look-49", "look-48", "look-8", "look-5", "look-42", "look-44", "look-31", "look-51")),
-    (r"(โลก|ประเทศ|ข้ามทวีป|สายเคเบิล|อินเทอร์เน็ต|การบิน|ขนส่ง|ภูมิศาสตร์|ทะเล|มหาสมุทร)", ("look-19", "look-28", "look-4", "look-47")),
-    (r"(วัน|ชั่วโมง|นาที|ปี|อายุ|ระยะเวลา|กี่วัน|ต่อเนื่อง|สะสม|สถิติโลก|รางวัล)", ("look-26", "look-17", "look-36", "look-6")),
-    (r"(ข่าว|พาดหัว|วิจัย|งานวิจัย|รายงาน|เอกสาร)", ("look-33", "look-24", "look-42", "look-43")),
-    (r"(โพสต์|ไวรัล|ทวีต)", ("look-25", "look-42", "look-33")),
+    (r"(โลก|ประเทศ|ข้ามทวีป|สายเคเบิล|อินเทอร์เน็ต|การบิน|ขนส่ง|ภูมิศาสตร์|ทะเล|มหาสมุทร)", ("look-19", "look-28", "look-4", "look-47", "look-51")),
+    (r"(สมมติ|what\s*if|ถ้าโลก|ถ้าไม่มี|จะเกิดอะไรขึ้น)", ("look-7", "look-1", "look-47", "look-51", "look-2")),
 )
 
 
@@ -3223,20 +3258,24 @@ def build_slot_notes(
     hook_part = f" [สถิติช่องแนะนำ Hook: {hook_hint}]" if hook_hint else ""
     if slot == "tech":
         return (
-            f"คลิปสั้นอธิบายเทคโนโลยีเรื่อง '{topic}' สำหรับ YouTube Shorts ความยาวเป้าหมาย {duration_sec} วินาที "
-            "โครงสร้าง: 1) Hook ที่น่าสนใจใน 3 วินาทีแรก 2) อธิบายกลไกการทำงานหรือเทคนิคที่ใช้จริง 3 ประเด็นให้คนทั่วไปเข้าใจง่าย "
-            "3) บทสรุปที่นำไปใช้ได้ทันที อ้างอิงข้อเท็จจริงทางเทคนิคที่ตรวจสอบได้เท่านั้น ห้ามแต่งตัวเลขสถิติเอง "
-            "ห้ามทำเป็นข่าวหรือคำคมลอยๆ โทนเสียงกระชับ ชัดเจน น่าฟัง"
+            f"คลิปอธิบายวิทยาศาสตร์/เทคโนโลยีเรื่อง '{topic}' ความยาวเป้าหมาย {duration_sec} วินาที "
+            "โครงสร้างอธิบายให้เห็นภาพครบจบจริง (แบบคลิปโรงงานเปลี่ยนน้ำทะเลเป็นเกลือ): "
+            "1) Hook ชวนทึ่ง + แนะนำให้เห็นชัดว่าวัตถุ/สิ่งนี้คืออะไร รูปร่างหน้าตาหรือทำมาจากอะไร "
+            "2) อธิบายหลักการฟิสิกส์/วิทยาศาสตร์และกลไกการทำงานทีละขั้นอย่างชัดเจน (เริ่มจากจุดไหน → ผ่านขั้นตอน/กลไกอะไร → เกิดอะไรขึ้นจริง → ได้ผลลัพธ์ยังไง) ห้ามมีแต่ตัวเลขสถิติลอยๆ แล้วข้ามไปเฉยๆ "
+            "3) การใช้งานจริงในชีวิตหรืออุตสาหกรรม + บทสรุปทวนภาพรวมให้คนดูร้องอ๋อจบสมบูรณ์ "
+            "ทุกซีนต้องระบุ direction.propBrief วาดภาพวัตถุจริง แผนภาพตัดขวาง ลูกศรกลไก หรือสถานที่/ห้องแล็บที่เกี่ยวข้อง "
+            "อ้างอิงข้อเท็จจริงทางวิทยาศาสตร์ที่ตรวจสอบได้เท่านั้น ห้ามแต่งตัวเลขเอง"
             f"{summary_part}{hook_part}{angle_part}"
-        )[:1100]
+        )[:1200]
     if slot == "history":
         return (
-            f"คลิปสั้นเล่าเรื่องประวัติศาสตร์น่ารู้เรื่อง '{topic}' สำหรับ YouTube Shorts ความยาวเป้าหมาย {duration_sec} วินาที "
-            "โครงสร้าง: 1) Hook ที่น่าทึ่งใน 3 วินาทีแรก 2) เล่าเหตุการณ์จริง บริบท ยุคสมัย และจุดพลิกผันที่ตรวจสอบได้ทางประวัติศาสตร์ "
-            "3) บทสรุปหรือเกร็ดสำคัญที่ยังเชื่อมโยงถึงโลกปัจจุบัน ห้ามแต่งตัวเลขหรือแต่งเรื่องเสริมเอง "
-            "โทนเสียงสารคดีเล่าเรื่องสนุก ชวนติดตาม ชัดเจน"
+            f"คลิปเล่าเรื่องประวัติศาสตร์น่ารู้เรื่อง '{topic}' ความยาวเป้าหมาย {duration_sec} วินาที "
+            "โครงสร้าง: 1) Hook ที่น่าทึ่งใน 3 วินาทีแรก + พาเห็นสถานที่ ยุคสมัย และวัตถุ/สถาปัตยกรรมจริงของเรื่องนี้ "
+            "2) เล่าเหตุการณ์จริง บริบท วิธีการทำงานหรือกลยุทธ์ทีละขั้น และจุดพลิกผันที่ตรวจสอบได้ทางประวัติศาสตร์ (ห้ามมีแต่ไทม์ไลน์ตัวเลขลอยๆ) "
+            "3) บทสรุปที่เชื่อมโยงถึงโลกปัจจุบันอย่างจบสมบูรณ์ "
+            "ทุกซีนต้องระบุ direction.propBrief วาดสถานที่ อาคาร สิ่งประดิษฐ์ แผนที่ หรือฉากเหตุการณ์จริงให้เห็นภาพชัดเจน ห้ามแต่งตัวเลขหรือแต่งเรื่องเสริมเอง"
             f"{summary_part}{source_part}{hook_part}{angle_part}"
-        )[:1100]
+        )[:1200]
     if slot == "tazkiyah":
         return (
             f"คลิปสั้นขัดเกลาใจและข้อคิดอิสลาม (สไตล์ look-50 กระดาษตัด 2D โทนฟ้าคราม-ครีม-ทอง) เรื่อง '{topic}' ความยาวเป้าหมาย {duration_sec} วินาที "
@@ -3254,12 +3293,14 @@ def build_slot_notes(
             f"{summary_part}{source_part}{hook_part}{angle_part}"
         )[:1100]
     return (
-        f"คลิปสั้นให้ความรู้ด้านสุขภาพเรื่อง '{topic}' สำหรับ YouTube Shorts ความยาวเป้าหมาย {duration_sec} วินาที "
-        "โครงสร้าง: 1) Hook ปัญหาใกล้ตัวที่คนเจอบ่อย 2) อธิบายกลไกของร่างกายและวิธีดูแลตัวเองที่ใช้ได้จริง อ้างอิงหลักฐานทางการแพทย์ที่ยอมรับทั่วไป (เช่น WHO/CDC/งานวิจัยมาตรฐาน) "
-        "3) ข้อควรระวังและสรุปสั้นๆ ห้ามวินิจฉัยโรค ห้ามสั่งยา ห้ามโฆษณาเกินจริง ห้ามแต่งตัวเลขสถิติเอง "
-        "โทนเสียงอบอุ่น ชัดเจน น่าเชื่อถือ"
+        f"คลิปให้ความรู้ด้านสุขภาพเรื่อง '{topic}' ความยาวเป้าหมาย {duration_sec} วินาที "
+        "โครงสร้างอธิบายให้เห็นภาพครบจบจริง: "
+        "1) Hook ปัญหาใกล้ตัว + ชี้ให้เห็นอวัยวะ/กลไกที่เกี่ยวข้องจริงๆ "
+        "2) อธิบายกลไกทางชีววิทยาในร่างกายทีละขั้นอย่างชัดเจน (เมื่อทำสิ่งนี้ → เกิดอะไรในเซลล์/หลอดเลือด/สมอง → ส่งผลต่อร่างกายยังไง) ห้ามมีแต่ตัวเลขสถิติลอยๆ โดยไม่อธิบายเหตุ-ผล "
+        "3) วิธีปฏิบัติที่ทำได้จริง ข้อควรระวัง และบทสรุปจบสมบูรณ์ อ้างอิงหลักฐานทางการแพทย์ที่ยอมรับทั่วไป (WHO/CDC/งานวิจัยมาตรฐาน) "
+        "ทุกซีนต้องระบุ direction.propBrief วาดภาพอวัยวะ เซลล์ แผนภาพกลไกร่างกาย หรือวัตถุจริงให้ชัดเจน ห้ามวินิจฉัยโรค ห้ามสั่งยา"
         f"{summary_part}{hook_part}{angle_part}"
-    )[:1100]
+    )[:1200]
 
 
 def make_watch_url(video_path: str) -> str:
@@ -3986,7 +4027,7 @@ def main(argv: list[str] | None = None) -> int:
 
     slot: str = args.slot
     slot_strategy = load_strategy_for_slot(slot)
-    default_dur = 60 if slot == "tazkiyah" else (55 if slot == "islamic" else DEFAULT_DURATION)
+    default_dur = int(SLOT_DEFAULTS[slot].get("defaultDurationSec") or (60 if slot == "tazkiyah" else (58 if slot == "islamic" else DEFAULT_DURATION)))
     duration_sec = int(args.duration) if args.duration is not None else int(slot_strategy.get("targetDurationSec") or default_dur)
     if duration_sec < MIN_DURATION or duration_sec > MAX_DURATION:
         print(f"Error: --duration ต้องอยู่ระหว่าง {MIN_DURATION} ถึง {MAX_DURATION} วินาที", file=sys.stderr)

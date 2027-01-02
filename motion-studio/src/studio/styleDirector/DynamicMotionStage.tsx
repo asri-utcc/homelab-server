@@ -549,7 +549,7 @@ function getZoneBox(zone: StudioVectorTextZone | undefined): {
       return { top: 1180, maxHeight: Math.min(320, SAFE_BOTTOM - 1180) };
     case 'top':
     default:
-      return { top: 180, maxHeight: 340 };
+      return { top: 185, maxHeight: 390 };
   }
 }
 
@@ -643,6 +643,33 @@ export const DynamicMotionStage: React.FC<DynamicMotionStageProps> = ({
   const subColor = lightBg ? '#334155' : 'rgba(241, 245, 249, 0.92)';
 
   const hasText = Boolean(texts.badge || texts.title || texts.subtitle);
+
+  // Extract up to 3 concise on-screen key chips (steps / beats / bullets) so explanatory SVG
+  // scenes still surface structured facts/steps cleanly without covering the central illustration.
+  const keyChips: string[] = [];
+  if (Array.isArray(scene.steps) && scene.steps.length > 0) {
+    for (const st of scene.steps.slice(0, 3)) {
+      if (typeof st === 'string') {
+        const lbl = st.trim();
+        if (lbl) keyChips.push(lbl);
+      } else if (st && typeof st === 'object') {
+        const lbl = String(st.title || st.detail || '').trim();
+        if (lbl) keyChips.push(st.step ? `${st.step} ${lbl}` : lbl);
+      }
+    }
+  } else if (Array.isArray((scene.direction as { beats?: unknown[] } | undefined)?.beats)) {
+    const beats = (scene.direction as { beats?: unknown[] }).beats || [];
+    for (const b of beats.slice(0, 3)) {
+      const lbl = String(b || '').trim();
+      if (lbl && lbl.length <= 34) keyChips.push(lbl);
+    }
+  } else if (Array.isArray(scene.bullets) && scene.bullets.length > 0) {
+    for (const b of scene.bullets.slice(0, 3)) {
+      const lbl = String(b || '').trim();
+      if (lbl && lbl.length <= 34) keyChips.push(lbl);
+    }
+  }
+  const chipsAppear = appear(localFrame, 15, 14);
 
   return (
     <div
@@ -750,6 +777,45 @@ export const DynamicMotionStage: React.FC<DynamicMotionStageProps> = ({
                 align="center"
                 lineHeight={1.34}
               />
+            </div>
+          ) : null}
+
+          {keyChips.length > 0 ? (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: 10,
+                marginTop: 4,
+                opacity: chipsAppear,
+                transform: `translate3d(0, ${((1 - chipsAppear) * 10).toFixed(1)}px, 0)`,
+              }}
+            >
+              {keyChips.map((chip, cIdx) => (
+                <div
+                  key={cIdx}
+                  style={{
+                    padding: '6px 16px',
+                    borderRadius: 999,
+                    backgroundColor: lightBg
+                      ? hexToRgba(tokens.palette.accent, 0.12)
+                      : 'rgba(255, 255, 255, 0.10)',
+                    border: `1.5px solid ${hexToRgba(tokens.palette.accent, lightBg ? 0.35 : 0.45)}`,
+                    maxWidth: 420,
+                  }}
+                >
+                  <FitText
+                    text={chip}
+                    baseSize={22}
+                    minSize={17}
+                    maxLines={1}
+                    color={lightBg ? '#1E293B' : '#F8FAFC'}
+                    fontWeight={600}
+                    align="center"
+                  />
+                </div>
+              ))}
             </div>
           ) : null}
         </div>

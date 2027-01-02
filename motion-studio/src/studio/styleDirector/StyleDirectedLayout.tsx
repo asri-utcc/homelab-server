@@ -103,7 +103,15 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
       scene.vector.elements.length > 0,
   );
 
-  const art = isPureWorld ? undefined : scene.art;
+  const heroProp =
+    !isPureWorld && !hasVector && Array.isArray(scene.storyProps)
+      ? scene.storyProps.find(
+          (p) => p && p.role === 'hero' && Array.isArray(p.elements) && p.elements.length > 0,
+        )
+      : undefined;
+
+  // Topic-specific AI-drawn StoryProp always wins over generic stock Blender scene_art icons.
+  const art = isPureWorld || heroProp ? undefined : scene.art;
   const isDataShot = activeShot.startsWith('data-');
   const artLayout = art?.src
     ? pickArtLayout(sceneIndex, variant, isDataShot, hasVector)
@@ -160,17 +168,10 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
     </div>
   );
 
-  const heroProp =
-    !isPureWorld && !artNode && !hasVector && Array.isArray(scene.storyProps)
-      ? scene.storyProps.find(
-          (p) => p && p.role === 'hero' && Array.isArray(p.elements) && p.elements.length > 0,
-        )
-      : undefined;
-
   const storyPropOverlay = heroProp
     ? (() => {
-        const cardSize = Math.round(STAGE_W * 0.23);
-        const cardPadding = 14;
+        const cardSize = Math.round(STAGE_W * 0.31);
+        const cardPadding = 16;
         const svgSize = cardSize - cardPadding * 2;
         const placeRight = Math.abs(sceneIndex) % 2 === 0;
         const useLightCard = tokens.isLight || LIGHT_SURFACE_STYLE_IDS.has(normStyleId);
@@ -185,25 +186,25 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
           extrapolateRight: 'clamp',
         });
         const floatY = Math.sin((localFrame / Math.max(1, fps)) * 2.1) * 5;
-        const cardBg = useLightCard ? 'rgba(255, 255, 255, 0.86)' : 'rgba(11, 16, 30, 0.72)';
+        const cardBg = useLightCard ? 'rgba(255, 255, 255, 0.90)' : 'rgba(11, 16, 30, 0.78)';
         const cardBorder = useLightCard
-          ? '1.5px solid rgba(15, 23, 42, 0.14)'
-          : '1.5px solid rgba(255, 255, 255, 0.18)';
+          ? '1.5px solid rgba(15, 23, 42, 0.16)'
+          : '1.5px solid rgba(255, 255, 255, 0.22)';
         const cardShadow = useLightCard
-          ? '0 14px 36px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8)'
-          : '0 16px 40px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.12)';
+          ? '0 16px 40px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85)'
+          : '0 18px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14)';
         const shadowColor = useLightCard ? 'rgba(15, 23, 42, 0.18)' : 'rgba(0, 0, 0, 0.42)';
         return (
           <div
             style={{
               position: 'absolute',
-              bottom: 390,
-              ...(placeRight ? { right: 36 } : { left: 36 }),
+              bottom: 396,
+              ...(placeRight ? { right: 32 } : { left: 32 }),
               width: cardSize,
               height: cardSize,
               padding: cardPadding,
               boxSizing: 'border-box',
-              borderRadius: 28,
+              borderRadius: 30,
               background: cardBg,
               border: cardBorder,
               boxShadow: cardShadow,

@@ -64,23 +64,19 @@ RELIGIOUS_KEYWORDS = (
 
 STYLE_POOLS: dict[str, list[str]] = {
     "tech": [
-        "look-1", "look-2", "look-3", "look-5", "look-7", "look-8", "look-9",
-        "look-10", "look-12", "look-15", "look-19", "look-20", "look-21", "look-22",
-        "look-24", "look-27", "look-29", "look-33", "look-34", "look-35", "look-37",
-        "look-38", "look-39", "look-40", "look-41", "look-42", "look-45", "look-46",
-        "look-47", "look-49", "look-51",
+        "look-47", "look-51", "look-46", "look-29", "look-9", "look-21",
+        "look-10", "look-16", "look-41", "look-1", "look-2", "look-3",
+        "look-5", "look-8", "look-19", "look-49",
     ],
     "health": [
-        "look-1", "look-2", "look-5", "look-7", "look-8", "look-14", "look-16",
-        "look-18", "look-21", "look-23", "look-24", "look-26", "look-27", "look-31",
-        "look-33", "look-36", "look-37", "look-38", "look-39", "look-43", "look-44",
-        "look-45", "look-47", "look-48", "look-49", "look-51",
+        "look-51", "look-47", "look-49", "look-48", "look-2", "look-5",
+        "look-8", "look-21", "look-23", "look-14", "look-16", "look-29",
+        "look-44", "look-1",
     ],
     "history": [
-        "look-1", "look-3", "look-4", "look-6", "look-14", "look-16", "look-17",
-        "look-19", "look-23", "look-26", "look-28", "look-30", "look-31", "look-32",
-        "look-36", "look-43", "look-44", "look-46", "look-47", "look-48", "look-49",
-        "look-51",
+        "look-49", "look-48", "look-47", "look-51", "look-4", "look-19",
+        "look-28", "look-14", "look-16", "look-31", "look-42", "look-44",
+        "look-5", "look-1",
     ],
     "islamic": [
         "look-48", "look-49", "look-47", "look-51",
@@ -745,13 +741,13 @@ def _compute_empirical_baseline(videos: list[dict[str, Any]]) -> dict[str, Any]:
         slot_shorts = [v for v in shorts if v.get("slot") == slot and (v.get("views") or 0) >= 50]
         top_ref = slot_shorts if slot_shorts else [v for v in shorts if (v.get("views") or 0) >= 50]
         if not top_ref:
-            defaults = {"tech": 38, "health": 42, "history": 48, "islamic": 52}
-            return defaults.get(slot, 42)
-        weighted_sum = sum((v.get("durationSec") or 35) * max(1.0, float(v.get("score") or 1.0)) for v in top_ref[:4])
+            defaults = {"tech": 58, "health": 56, "history": 60, "islamic": 58}
+            return defaults.get(slot, 58)
+        weighted_sum = sum((v.get("durationSec") or 56) * max(1.0, float(v.get("score") or 1.0)) for v in top_ref[:4])
         weight_total = sum(max(1.0, float(v.get("score") or 1.0)) for v in top_ref[:4])
         avg_dur = int(round(weighted_sum / max(1.0, weight_total)))
-        # Keep in sweet spot [28, 55] (slightly nudge up to allow full Thai explanations)
-        return max(28, min(55, avg_dur + 5))
+        # Keep in explainer sweet spot [50, 68] so science/mechanism clips have room for full explanations
+        return max(50, min(68, max(54, avg_dur + 4)))
 
     top_performers = [
         {
@@ -859,17 +855,17 @@ def synthesize_strategy(
         f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ history: {json.dumps(STYLE_POOLS['history'])}\n"
         f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ islamic: {json.dumps(STYLE_POOLS['islamic'])}\n\n"
         "กติกาบังคับ:\n"
-        "1. targetDurationSec ของ tech, health, history, islamic ต้องเป็นจำนวนเต็มระหว่าง 28 ถึง 55 วินาที\n"
+        "1. targetDurationSec ของ tech, health, history, islamic ต้องเป็นจำนวนเต็มระหว่าง 50 ถึง 68 วินาที (เพื่อให้มีเวลาอธิบายหลักการวิทยาศาสตร์/วัตถุ/กลไกครบจบจริง ไม่ตัดห้วน)\n"
         "2. preferredStyles ของ tech, health, history เลือกจากรายการสไตล์ที่อนุญาตอย่างน้อย 6-10 สไตล์ (รวม look-47/48/49/51 ได้); สำหรับ islamic เลือกจาก look-48, look-49, look-47, look-51, sacred-night, sacred-dawn, sacred-sunset\n"
         "3. ห้ามแต่งสถิติเอง สำหรับ tech/health/history/news ห้ามมีเนื้อหาศาสนา (เฉพาะ islamic เท่านั้นที่เป็นศาสนาอิสลามแบบอ้างอิงหะดีษเศาะฮีหฺ/อัลกุรอาน)\n"
         "4. สำคัญมาก: topicGuidance ต้องพูดถึง 'รูปแบบการเล่าเรื่องและมิติความหลากหลาย' เท่านั้น ห้ามเจาะจงชื่อหัวข้อเดิมซ้ำๆ (เช่น ห้ามสั่งให้วนแต่เรื่องกาแฟ การเดิน ก่อนนอน หรือหลังละหมาด)\n"
         "5. ตอบเป็น JSON object เดียวเท่านั้นตามโครงสร้างนี้:\n"
         "{\n"
         '  "slots": {\n'
-        '    "tech": {"preferredStyles": [...], "targetDurationSec": 35, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
-        '    "health": {"preferredStyles": [...], "targetDurationSec": 38, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
-        '    "history": {"preferredStyles": [...], "targetDurationSec": 48, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
-        '    "islamic": {"preferredStyles": ["sacred-night", "sacred-dawn", "sacred-sunset"], "targetDurationSec": 52, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
+        '    "tech": {"preferredStyles": [...], "targetDurationSec": 58, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
+        '    "health": {"preferredStyles": [...], "targetDurationSec": 56, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
+        '    "history": {"preferredStyles": [...], "targetDurationSec": 60, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
+        '    "islamic": {"preferredStyles": ["look-48", "look-49", "look-47", "look-51", "sacred-night", "sacred-dawn", "sacred-sunset"], "targetDurationSec": 58, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
         '    "news": {"hookGuidance": "...", "titleGuidance": "...", "pacingGuidance": "..."}\n'
         "  },\n"
         '  "summaryTh": ["ข้อค้นพบ/การปรับ 1", "ข้อค้นพบ/การปรับ 2", "ข้อค้นพบ/การปรับ 3"]\n'
@@ -936,7 +932,7 @@ def synthesize_strategy(
             dur = int(round(float(raw.get("targetDurationSec") or base["targetDurationSec"])))
         except (TypeError, ValueError):
             dur = int(base["targetDurationSec"])
-        dur = max(28, min(55, dur))
+        dur = max(50, min(68, dur))
         strip_rel = slot != "islamic"
         return {
             "preferredStyles": clean_styles[:10],
@@ -1121,7 +1117,7 @@ def format_telegram_report(
 
     if studio_summary.get("studioAuthExpired"):
         lines.append("")
-        lines.append("⚠️ <i>คุกกี้ YouTube Studio หมดอายุ (ดึงข้อมูลเฉพาะ Data API) — แนะนำล็อกอิน Shared Auth ใหม่เพื่อเก็บ % หยุดดูค่ะ</i>")
+        lines.append("⚠️ <i>คุกกี้ YouTube Studio หมดอายุ (ดึงข้อมูลเฉพาะ Data API) — แนะนำล็อกอิน Shared Auth ใหม่เพื่อเก็บ % หยุดดูครับ</i>")
 
     return "\n".join(lines)
 

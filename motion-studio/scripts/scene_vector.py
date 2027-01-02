@@ -13,6 +13,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,7 @@ COORD_MIN = -200.0
 COORD_MAX = 2120.0
 
 DATA_VISUALS = frozenset({
-    "stat", "compare", "steps", "bullets", "chart", "timeline", "data", "table", "grid",
+    "stat", "compare", "chart", "table", "grid",
 })
 
 PATH_D_RE = re.compile(r"^[MLHVCSQTAZmlhvcsqtaz0-9eE ,.\-]{1,4000}$")
@@ -93,8 +94,26 @@ def _is_data_scene(sc: dict[str, Any]) -> bool:
     return False
 
 
+def _is_pure_numeric_or_compare_scene(sc: dict[str, Any]) -> bool:
+    """True only when a scene explicitly needs a structured stat counter or A-vs-B comparison card."""
+    vis = str(sc.get("visual") or "").strip().lower()
+    if vis == "compare" and isinstance(sc.get("compare"), dict):
+        c = sc["compare"]
+        if (c.get("leftItems") or c.get("rightItems")):
+            return True
+    if vis == "stat" and isinstance(sc.get("stat"), dict) and str(sc["stat"].get("value") or "").strip():
+        return True
+    return False
+
+
 def choose_scenes(script: dict[str, Any], mode: str = "auto") -> list[str]:
-    """Select which scene IDs should get a DynamicMotionStage vector spec."""
+    """Select which scene IDs should get a DynamicMotionStage vector spec.
+
+    Visual-first policy: draw bespoke explanatory SVG scenes (objects, physics diagrams,
+    step-by-step process illustrations, historical places) for MOST scenes in the video
+    (typically 75-100%, up to 10 scenes), leaving at most 1-2 explicit compare/stat scenes
+    for structured data shots (which still receive AI StoryProp illustrations alongside).
+    """
     norm = str(mode or "auto").strip().lower()
     if norm in ("off", "0", "false", "none"):
         return []
@@ -109,27 +128,24 @@ def choose_scenes(script: dict[str, Any], mode: str = "auto") -> list[str]:
     if norm == "all":
         return [sid for sid, _ in indexed]
 
-    # mode == "auto": prefer non-data storytelling/hero scenes; guarantee >= 2 when available
-    non_data = [sid for sid, sc in indexed if not _is_data_scene(sc)]
-    max_pick = min(5, max(2, (len(indexed) + 1) // 2))
-
-    if len(non_data) >= 2:
-        if len(non_data) <= max_pick:
-            return non_data
-        # Evenly spread across non-data scenes, always including the first
-        step = (len(non_data) - 1) / float(max_pick - 1)
-        picked: list[str] = []
-        for k in range(max_pick):
-            sid = non_data[round(k * step)]
-            if sid not in picked:
-                picked.append(sid)
-        return picked
-
-    # Fewer than 2 non-data scenes: take non-data scenes first, then top up to 2 from remaining
-    picked = list(non_data)
-    for sid, _ in indexed:
-        if len(picked) >= min(2, len(indexed)):
+    reserved_data: set[str] = set()
+    max_data_reserve = 2 if len(indexed) >= 7 else (1 if len(indexed) >= 5 else 0)
+    for idx, (sid, sc) in enumerate(indexed):
+        if idx == 0 or idx == len(indexed) - 1:
+            continue
+        if len(reserved_data) >= max_data_reserve:
             break
+        if _is_pure_numeric_or_compare_scene(sc):
+            reserved_data.add(sid)
+
+    candidates = [sid for sid, _ in indexed if sid not in reserved_data]
+    max_pick = min(10, max(len(candidates), 4))
+    if len(candidates) <= max_pick:
+        return candidates
+    step = (len(candidates) - 1) / float(max_pick - 1)
+    picked: list[str] = []
+    for k in range(max_pick):
+        sid = candidates[round(k * step)]
         if sid not in picked:
             picked.append(sid)
     return picked
@@ -453,8 +469,9 @@ def _ai_vector_spec(
         "direction": scene.get("direction"),
     }
     prompt = (
-        "You are a senior motion-graphics art director designing a full-screen 1080x1920 vertical SVG vector scene "
-        "for a Thai explainer video. Return ONLY a single JSON object (no markdown, no explanation) matching this EXACT schema:\n"
+        "You are a senior scientific & documentary illustrator designing a full-screen 1080x1920 vertical SVG vector scene "
+        "for a Thai explainer video (like Kurzgesagt / animated science museum diagrams). "
+        "Return ONLY a single JSON object (no markdown, no explanation) matching this EXACT schema:\n"
         "{\n"
         '  "version": 1,\n'
         '  "bg": {"type": "solid"|"linear"|"radial", "colors": ["#rrggbb", "#rrggbb"], "angle": 0-360},\n'
@@ -468,15 +485,24 @@ def _ai_vector_spec(
         '              "loop": "none"|"float"|"pulse"|"spin"|"sway"|"orbit", "loopAmp": 0-60, "loopSpeed": 0.2-3}}\n'
         "  ],\n"
         '  "textZone": "top"|"middle"|"bottom",\n'
-        '  "motif": "short description of the visual metaphor"\n'
+        '  "motif": "short description of the concrete visual object/diagram"\n'
         "}\n"
-        "STRICT RULES:\n"
-        "- Canvas viewBox is 0 0 1080 1920. Keep main visual artwork inside x: 60..1020, y: 140..1500 (NEVER below y=1540).\n"
-        "- NEVER draw any text, letters, or numbers. The engine overlays real Thai title/subtitle in textZone "
-        "(top: y 180-520, middle: y 760-1100, bottom: y 1180-1500), so leave clean visual space in your chosen textZone.\n"
-        "- Design 14 to 28 rich, layered vector elements (max 48) that vividly illustrate the scene's meaning: "
-        "atmospheric glows/shapes in back, a bold central visual metaphor in mid-ground, and crisp animated accents in front.\n"
-        "- Use staggered enter delays (0.0 to 1.4s) and lively loop animations (float, pulse, spin, sway, orbit) on key parts.\n"
+        "STRICT VISUAL GROUNDING RULES:\n"
+        "- Canvas viewBox is 0 0 1080 1920. Place the main detailed illustration clearly in the middle/lower-middle canvas "
+        "(x: 70..1010, y: 540..1420 when textZone='top'; or y: 200..1120 when textZone='bottom'; NEVER below y=1480 so subtitles stay clear).\n"
+        "- Prefer textZone='top' for most scenes so the title sits cleanly at y:180..480 and the large concrete diagram/object owns y:540..1400.\n"
+        "- NEVER draw any text, letters, or numbers inside SVG. The engine overlays Thai title/subtitle/key-chips in textZone.\n"
+        "- CONCRETE REPRESENTATION MANDATORY (NO abstract floating circles/decorative swirls):\n"
+        "  * If the scene discusses a PHYSICAL OBJECT/MATERIAL/ORGAN/MACHINE (e.g. Aerogel block, EV battery pack, sensor, heart, ship, tool): "
+        "draw its unmistakable real-world silhouette, cutaway cross-section, or internal structure so a viewer recognizes it at a glance!\n"
+        "  * If the scene explains a PHYSICS/SCIENCE MECHANISM OR PROCESS (like turning seawater into salt: intake pipe -> tank -> evaporator -> crystals, "
+        "or heat waves blocked by nanopores): draw an EXPLANATORY DIAGRAM showing input -> transformation -> output with clear directional flow arrows, "
+        "moving particles/waves/fluid paths, and distinct stage containers/chambers!\n"
+        "  * If the scene discusses a PLACE, HISTORICAL ARCHITECTURE, OR SCIENTIST'S LAB: draw recognizable architectural silhouettes, lab apparatus, or landscape landmarks!\n"
+        "- Honor direction.propBrief and direction.action closely when designing the artwork.\n"
+        "- Design 18 to 34 rich, layered vector elements (max 48): subtle backdrop glow (2-3 els), main concrete subject/cutaway/process diagram (12-24 els), "
+        "and animated motion cues like flow arrows, heat rays, bouncing molecules, or rotating parts (4-8 els).\n"
+        "- Use staggered enter delays (0.0 to 1.4s) and meaningful loop animations (float, pulse, spin, sway, orbit) that express real physical motion.\n"
         "- Use ONLY hex (#rrggbb) or rgba(r,g,b,a) or \"none\" for colors. Harmonize with this style palette: "
         f"{json.dumps(palette, ensure_ascii=False)}\n"
         f"- Style ID: {style_id} | Video title: {video_title}\n"
@@ -535,6 +561,7 @@ def run_scene_vector_stage(
 
         cached_count = 0
         generated_count = 0
+        pending_ai: list[tuple[str, dict[str, Any], Path]] = []
 
         for sid in target_ids:
             sc = by_id.get(sid)
@@ -550,12 +577,35 @@ def run_scene_vector_stage(
                     spec = validate_vector_spec(cached_raw, palette)
                     if spec is not None:
                         cached_count += 1
+                        out_scenes[sid] = spec
                         _log(job_dir, f"{sid}: cache hit ({key}, {len(spec['elements'])} elements)")
+                        continue
 
-                if spec is None and use_ai:
-                    spec = _ai_vector_spec(job_dir, sc, style_id, palette, video_title=video_title)
-                    if spec is not None:
-                        sj.atomic_write_json(cache_path, spec)
+                if use_ai:
+                    pending_ai.append((sid, sc, cache_path))
+            except Exception as exc:
+                _log(job_dir, f"{sid}: cache check failed ({exc}); skipping")
+
+        if pending_ai:
+            def _gen_one(item: tuple[str, dict[str, Any], Path]) -> tuple[str, dict[str, Any] | None, Path, str | None]:
+                sid_i, sc_i, cpath_i = item
+                try:
+                    sp = _ai_vector_spec(job_dir, sc_i, style_id, palette, video_title=video_title)
+                    return sid_i, sp, cpath_i, None
+                except Exception as exc:  # noqa: BLE001
+                    return sid_i, None, cpath_i, str(exc)
+
+            workers = min(3, len(pending_ai))
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                for sid, spec, cache_path, err in ex.map(_gen_one, pending_ai):
+                    if err:
+                        _log(job_dir, f"{sid}: failed ({err}); skipping")
+                    elif spec is not None:
+                        try:
+                            sj.atomic_write_json(cache_path, spec)
+                        except Exception:
+                            pass
+                        out_scenes[sid] = spec
                         generated_count += 1
                         _log(
                             job_dir,
@@ -564,11 +614,6 @@ def run_scene_vector_stage(
                         )
                     else:
                         _log(job_dir, f"{sid}: AI returned invalid/empty spec; skipping")
-
-                if spec is not None:
-                    out_scenes[sid] = spec
-            except Exception as exc:
-                _log(job_dir, f"{sid}: failed ({exc}); skipping")
 
         doc = {
             "version": SPEC_VERSION,

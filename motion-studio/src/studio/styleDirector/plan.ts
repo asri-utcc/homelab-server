@@ -145,9 +145,20 @@ export function planStyleShots(
       pool = basePool;
     }
 
-    const poolSet = new Set(pool);
-    const poolStyle = pool.filter((k) => !isDataShot(k));
-    const poolData = pool.filter((k) => isDataShot(k));
+    // Never force a scene without actual compare data into 'data-versus' (prevents fabricated A vs B cards).
+    const hasCompareData = Boolean(
+      scenes[i]?.compare &&
+        ((Array.isArray(scenes[i].compare?.leftItems) && (scenes[i].compare?.leftItems?.length || 0) > 0) ||
+          (Array.isArray(scenes[i].compare?.rightItems) && (scenes[i].compare?.rightItems?.length || 0) > 0)),
+    );
+    const filterDataPool = (arr: string[]) =>
+      hasCompareData ? arr : arr.filter((k) => k !== 'data-versus');
+    const safePool = filterDataPool(pool);
+    const effectivePool = safePool.length > 0 ? safePool : pool;
+
+    const poolSet = new Set(effectivePool);
+    const poolStyle = effectivePool.filter((k) => !isDataShot(k));
+    const poolData = effectivePool.filter((k) => isDataShot(k));
 
     // (b) Priority order:
     // 1. direction.shot -> 2. def.infer -> 3. dataShotForScene

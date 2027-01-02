@@ -40,9 +40,9 @@ SUBPROC_TIMEOUT_SEC = 190
 
 SLOT_POLICIES: dict[str, dict[str, int | bool]] = {
     "news": {"enabled": False, "minImages": 0, "maxImages": 0},
-    "tech": {"enabled": True, "minImages": 0, "maxImages": 1},
-    "health": {"enabled": True, "minImages": 0, "maxImages": 1},
-    "history": {"enabled": True, "minImages": 1, "maxImages": 2},
+    "tech": {"enabled": True, "minImages": 0, "maxImages": 2},
+    "health": {"enabled": True, "minImages": 0, "maxImages": 2},
+    "history": {"enabled": True, "minImages": 1, "maxImages": 3},
     "islamic": {"enabled": True, "minImages": 1, "maxImages": 2},
 }
 
@@ -57,9 +57,11 @@ ANICONIC_FORBIDDEN_RE = re.compile(
 )
 
 TECH_VISUAL_WORTHY_RE = re.compile(
-    r"(อวกาศ|ดาวเทียม|gps|โซลาร์|solar|แสงอาทิตย์|รถยนต์|รถไฟฟ้า|\bev\b|เบรก|แบตเตอรี่|ไฟเบอร์|fiber|"
+    r"(อวกาศ|ดาวเทียม|ดาวหาง|gps|โซลาร์|solar|แสงอาทิตย์|รถยนต์|รถไฟฟ้า|\bev\b|เบรก|แบตเตอรี่|ไฟเบอร์|fiber|"
     r"สมอง|ai\b|เอไอ|หุ่นยนต์|robot|ควอนตัม|quantum|แผ่นดินไหว|คลื่นเสียง|หูฟัง|คลื่น|พลังงาน|"
-    r"เซิร์ฟเวอร์|สายเคเบิล|ใต้ทะเล|ชิป|แผ่นเวเฟอร์|กล้อง|เรดาร์|ธรรมชาติ|อนาคต)",
+    r"เซิร์ฟเวอร์|สายเคเบิล|ใต้ทะเล|ชิป|แผ่นเวเฟอร์|กล้อง|เรดาร์|ธรรมชาติ|อนาคต|"
+    r"แอโรเจล|aerogel|วัสดุ|นาโน|ห้องแล็บ|นักวิทยาศาสตร์|โรงงาน|เครื่องปฏิกรณ์|ฟิวชัน|เลเซอร์|"
+    r"เรือ|เครื่องบิน|รถไฟ|สะพาน|เขื่อน|ภูเขา|มหาสมุทร|กล้องโทรทรรศน์|สถาปัตยกรรม|สถานที่)",
     re.I,
 )
 

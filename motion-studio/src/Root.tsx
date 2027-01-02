@@ -137,6 +137,11 @@ import {
   type HandControlGuideProps,
 } from './projects/hand-control-guide/HandControlGuide';
 import {
+  HandGestureReal,
+  DEFAULT_HAND_REAL_PROPS,
+  type HandGestureRealProps,
+} from './projects/hand-gesture-real/HandGestureReal';
+import {
   DEFAULT_KHAIDEE_GUIDE_PROPS,
   KhaideeFamilyGuide,
   type KhaideeFamilyGuideProps,
@@ -747,6 +752,21 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_HAND_GUIDE_PROPS as Partial<HandControlGuideProps> & Record<string, unknown>}
         calculateMetadata={({ props }: { props: Partial<HandControlGuideProps> & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_HAND_GUIDE_PROPS.totalFrames || 900),
+          fps: props.fps || 30,
+          width: 1920,
+          height: 1080,
+        })}
+      />
+      <Composition
+        id="HandGestureReal"
+        component={HandGestureReal as React.ComponentType<Partial<HandGestureRealProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_HAND_REAL_PROPS.totalFrames}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={DEFAULT_HAND_REAL_PROPS as Partial<HandGestureRealProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<HandGestureRealProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_HAND_REAL_PROPS.totalFrames || 900),
           fps: props.fps || 30,
           width: 1920,
           height: 1080,

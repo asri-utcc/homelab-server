@@ -804,14 +804,22 @@ async function generateVideo(prompt, opts = {}, deps = {}) {
     let lastShot = 0;
     let lastPct = null;
     let sawPending = false;
+    let firstPoll = true;
     while (Date.now() < deadline) {
       await page.waitForTimeout(5000);
       const snap = await collectVideos(page);
+      // A new clip can't be finished 5 s after the click: anything "ready" but unseen on the first poll is an
+      // older tile whose thumbnail loaded late (it used to be downloaded as the new clip, one clip behind).
+      if (firstPoll) {
+        for (const t of snap.tiles) if (t.ready && t.key) knownKeys.add(t.key);
+        firstPoll = false;
+        continue;
+      }
       // Finished tiles with an unseen thumbnail are ours; unfinished ones show "NN%".
       const pending = snap.tiles.filter((t) => !t.ready && !knownKeys.has(t.key));
       if (pending.length) { sawPending = true; lastPct = pending[0].pct; }
       fresh = snap.tiles.filter((t) => t.ready && t.key && !knownKeys.has(t.key));
-      if (fresh.length >= want.count) break;
+      if (fresh.length >= want.count && (sawPending || !pending.length)) break;
       if (snap.errText && !pending.length && sawPending) { result.flowError = snap.errText; break; }
       if (Date.now() - lastShot > 60000) {
         await page.screenshot({ path: `${sidecarBase}-progress.png` }).catch(() => {});

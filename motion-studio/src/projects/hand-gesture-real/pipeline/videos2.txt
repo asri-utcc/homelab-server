@@ -1,0 +1,2 @@
+v_fist_close|r_open_center.jpg|r_fist.jpg|3|the right hand stays in front of the middle of his chest; (0-1s) still, open palm; (1-2s) it closes into a relaxed fist; (2-3s) holds the fist still.
+v_fist_move|r_fist.jpg|r_open.jpg|5|(0-3s) keeping the hand closed in a fist the whole time, the right fist moves slowly and smoothly to the right, back to the right side of the frame where the open hand is in the last frame; (3-4s) the fist opens into a flat open palm facing the camera; (4-5s) holds still.

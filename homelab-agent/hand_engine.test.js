@@ -21,6 +21,10 @@ function pose(name) {
   if (name === 'fist' || name === 'thumbsUp') {
     curl(p, 5, 6, 7, 8); curl(p, 9, 10, 11, 12); curl(p, 13, 14, 15, 16); curl(p, 17, 18, 19, 20);
     if (name === 'fist') { p[3] = [-0.3, -0.6]; p[4] = [-0.1, -0.7]; } else { p[3] = [-0.5, -1.1]; p[4] = [-0.5, -1.5]; }
+  } else if (name === 'fistSweep') {
+    // mid-way into a fist: fingers curled, but the index tip still past its knuckle and the thumb on it
+    curl(p, 5, 6, 7, 8); curl(p, 9, 10, 11, 12); curl(p, 13, 14, 15, 16); curl(p, 17, 18, 19, 20);
+    p[8] = [-0.3, -1.05]; p[4] = [-0.32, -1.08]; p[3] = [-0.5, -0.8];
   } else if (name === 'pinch') {
     p[4] = [-0.5, -1.2]; p[3] = [-0.6, -0.9]; p[6] = [-0.38, -1.3]; p[7] = [-0.42, -1.3]; p[8] = [-0.46, -1.24];
   } else if (name === 'midpinch') {
@@ -30,10 +34,10 @@ function pose(name) {
   }
   return p;
 }
-// side: the user's real hand. MediaPipe labels raw (un-mirrored) frames the other way round.
+// side: the user's real hand. MediaPipe Tasks labels raw (un-mirrored) frames with the real hand.
 function hand(name, cx, cy, side = 'right', s = 0.12) {
   const landmarks = pose(name).map(([x, y]) => ({ x: 1 - (cx + x * s), y: cy + y * s, z: 0 }));
-  return { landmarks, label: side === 'right' ? 'Left' : 'Right' };
+  return { landmarks, label: side === 'right' ? 'Right' : 'Left' };
 }
 
 function run(engine, frames, t0 = 0, dt = 33) {
@@ -146,4 +150,10 @@ test('relative mode starts from the real cursor position', () => {
   const { events } = run(e, steady(15, () => [hand('open', 0.5, 0.6)]));
   const m = events.filter((v) => v.t === 'move').pop();
   assert.ok(Math.abs(m.x - 0.9) < 0.02 && Math.abs(m.y - 0.1) < 0.02, JSON.stringify(m));
+});
+
+test('closing a fist sweeps the thumb over the fingertips without clicking', () => {
+  const e = createEngine({});
+  const { events } = run(e, [...steady(12, () => [hand('open', 0.5, 0.6)]), ...steady(6, () => [hand('fistSweep', 0.5, 0.6)]), ...steady(6, () => [hand('fist', 0.5, 0.6)])]);
+  assert.equal(events.filter((v) => v.t === 'down').length, 0, JSON.stringify(events.filter((v) => v.t !== 'move')));
 });

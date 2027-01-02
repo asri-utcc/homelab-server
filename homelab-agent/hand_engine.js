@@ -114,18 +114,21 @@
     const fingers = { index: ext(8, 6), middle: ext(12, 10), ring: ext(16, 14), pinky: ext(20, 18) };
     const thumbOut = d2(pts[4], pts[17]) > d2(pts[3], pts[17]) * 1.05 && d2(pts[4], pts[5]) / scale > 0.5;
     const nExt = fingers.index + fingers.middle + fingers.ring + fingers.pinky;
-    // A fist also brings thumb and index together; a real pinch keeps the fingertip past its knuckle.
+    // Closing or opening a fist sweeps the thumb across the curled fingertips. A real pinch keeps the
+    // fingertip past its knuckle and the fingers it doesn't use up (thumb+index: 2 of middle/ring/little;
+    // thumb+middle: index plus ring or little), so a fist never clicks.
     const idxReach = d2(pts[8], w) > d2(pts[5], w) * 1.0;
-    const midReach = d2(pts[12], w) > d2(pts[9], w) * 1.0;
-    const pinchIdx = idxReach ? d2(pts[4], pts[8]) / scale : 9;
-    const pinchMid = midReach ? d2(pts[4], pts[12]) / scale : 9;
+    const restUp = fingers.middle + fingers.ring + fingers.pinky;
+    const pinchIdx = idxReach && restUp >= 2 ? d2(pts[4], pts[8]) / scale : 9;
+    const pinchMid = fingers.index && (fingers.ring || fingers.pinky) ? d2(pts[4], pts[12]) / scale : 9;
     let pose = 'other';
     if (nExt === 0 && thumbOut && pts[4].y < pts[5].y - 0.45 * scale) pose = 'thumbsUp';
     else if (nExt === 0) pose = 'fist';
     else if (fingers.index && fingers.middle && !fingers.ring && !fingers.pinky) pose = 'two';
     else if (nExt >= 4) pose = 'open';
     else if (fingers.index && nExt === 1) pose = 'point';
-    let side = label === 'Left' ? 'right' : label === 'Right' ? 'left' : 'unknown'; // raw frames invert MediaPipe's label
+    // MediaPipe Tasks labels the subject's real hand on un-mirrored frames (a mirrored input would swap it).
+    let side = label === 'Right' ? 'right' : label === 'Left' ? 'left' : 'unknown';
     if (cfg.swapHandedness && side !== 'unknown') side = side === 'right' ? 'left' : 'right';
     return { pts, scale, palm, fingers, nExt, thumbOut, pinchIdx, pinchMid, pose, side };
   }

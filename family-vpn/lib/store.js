@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const EMPTY = () => ({ users: {}, devices: {}, requests: {}, invites: {}, sessions: {}, audit: [] });
+const EMPTY = () => ({ users: {}, devices: {}, requests: {}, invites: {}, p2pRules: {}, magicLinks: {}, dnsFilter: { allow: [], block: [] }, sessions: {}, audit: [] });
 
 class Store {
     constructor(file) {

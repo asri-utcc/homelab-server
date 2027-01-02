@@ -6,27 +6,29 @@
 <meta name="robots" content="noindex">
 <title>Family VPN · บ้านเรา</title>
 <style>
-:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#2f81f7;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--r:14px}
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#2f81f7;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--purp:#a371f7;--r:14px}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;background:var(--bg);color:var(--fg)}
 header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.92);backdrop-filter:blur(8px);z-index:5}
 header h1{font-size:17px;margin:0;flex:1}
-main{max-width:980px;margin:0 auto;padding:16px}
+main{max-width:1060px;margin:0 auto;padding:16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
 h2{font-size:16px;margin:0 0 12px}
 h3{font-size:14px;margin:14px 0 8px;color:var(--mut)}
-input,select,textarea{background:#0d1117;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;width:100%}
-button,.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+input,select,textarea{background:#0d1117;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;width:100%}
+button,.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:8px 13px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 button.sec,.btn.sec{background:#21262d;border:1px solid var(--line);color:var(--fg)}
+button.sec.on{background:var(--acc);border-color:var(--acc);color:#fff}
 button.bad{background:#da3633}
 button.ok{background:#238636}
+button.sm,.btn.sm{padding:5px 9px;font-size:12.5px;border-radius:8px}
 button:disabled{opacity:.5;cursor:default}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row>*{flex:0 0 auto}
 .grow{flex:1 1 180px!important}
 .mut{color:var(--mut);font-size:13px}
-.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--mut)}
-.b-ok{color:var(--ok);border-color:#238636}.b-warn{color:var(--warn);border-color:#9e6a03}.b-bad{color:var(--bad);border-color:#da3633}.b-acc{color:#79c0ff;border-color:#1f6feb}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+.b-ok{color:var(--ok);border-color:#238636}.b-warn{color:var(--warn);border-color:#9e6a03}.b-bad{color:var(--bad);border-color:#da3633}.b-acc{color:#79c0ff;border-color:#1f6feb}.b-purp{color:#d2a8ff;border-color:#8957e5}
 .dev{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
 .dev .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}
 .dev .name{font-weight:700;font-size:16px}
@@ -46,17 +48,33 @@ th{color:var(--mut);font-weight:600}
 .apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .app{display:block;padding:14px;border:1px solid var(--line);border-radius:12px;color:var(--fg);text-decoration:none;background:#0d1117}
 .app b{display:block;font-size:22px;margin-bottom:4px}
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+.fam-strip{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.fam-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:#0d1117;color:#79c0ff;text-decoration:none;font-size:12.5px}
+.fam-pill:hover{border-color:#1f6feb;background:#132035}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px}
+.subpanel{background:#0d1117;border:1px solid var(--line);border-radius:12px;padding:12px}
+.bar-wrap{height:7px;background:#21262d;border-radius:999px;overflow:hidden;margin-top:4px;max-width:220px}
+.bar-fill{height:100%;background:var(--acc)}
+.bar-fill.warn{background:var(--warn)}.bar-fill.bad{background:var(--bad)}
+.chart-svg{width:100%;height:145px;display:block}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
 .modal.on{display:flex}
-.modal .box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;max-width:440px;width:100%;max-height:92vh;overflow:auto;text-align:center}
+.modal .box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;max-width:480px;width:100%;max-height:92vh;overflow:auto;text-align:center}
+.modal .form{text-align:left;display:flex;flex-direction:column;gap:8px}
+.modal .form label{font-size:12.5px;color:var(--mut);margin-top:4px}
 .qr{background:#fff;border-radius:12px;padding:8px;display:inline-block}
 .qr svg{width:300px;height:300px;max-width:72vw;max-height:72vw;display:block}
+details.adv{margin-top:8px}
+details.adv summary{cursor:pointer;font-size:12.5px;color:var(--mut);user-select:none}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#21262d;border:1px solid var(--line);padding:10px 16px;border-radius:12px;display:none;z-index:30;max-width:90vw}
 ol{padding-left:20px;margin:6px 0}
 a{color:#79c0ff}
 .btn{color:#fff}
 code{background:#21262d;padding:1px 6px;border-radius:6px;overflow-wrap:anywhere;word-break:break-word}
 .hide{display:none!important}
+.day-checks{display:flex;gap:6px;flex-wrap:wrap}
+.day-checks label{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--fg);margin:0;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:#0d1117}
+.day-checks input{width:auto}
 </style>
 </head>
 <body>
@@ -72,6 +90,7 @@ const BASE = location.pathname.startsWith('/vpn') ? '/vpn/' : '/';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const KIND = { phone: '📱 มือถือ', pc: '💻 คอม', tablet: '📟 แท็บเล็ต', iot: '📡 IoT', other: '🔌 อื่นๆ' };
+const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 const bytes = (n) => { if (!n) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return (n / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]; };
 const ago = (t) => { if (!t) return 'ยังไม่เคยต่อ'; const s = Math.round((Date.now() - t) / 1000); if (s < 60) return s + ' วิที่แล้ว'; if (s < 3600) return Math.round(s / 60) + ' นาทีที่แล้ว'; if (s < 86400) return Math.round(s / 3600) + ' ชม.ที่แล้ว'; return Math.round(s / 86400) + ' วันที่แล้ว'; };
 const date = (t) => t ? new Date(t).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
@@ -84,6 +103,7 @@ const invite = () => sessionStorage.getItem('fv_invite') || '';
 let ME = null;
 let ADMIN = null;
 let tab = location.hash === '#admin' ? 'admin' : 'me';
+let chartRange = '7d';
 
 function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.display = 'none'; }, ms); }
 
@@ -144,22 +164,40 @@ async function renderLogin() {
 
 // ── member view ───────────────────────────────────────────────────────────
 function devCard(d) {
-  const st = !d.allowed ? `<span class="badge b-bad">⛔ ${esc({ 'device-expired': 'หมดอายุ', 'device-disabled': 'ถูกปิด', 'user-not-active': 'บัญชีถูกระงับ' }[d.blocked] || d.blocked)}</span>`
+  const blockedMap = { 'device-expired': 'หมดอายุ', 'device-disabled': 'ถูกปิด', 'user-not-active': 'บัญชีถูกระงับ', 'schedule-curfew': 'นอกเวลาใช้งาน', 'quota-exceeded': 'โควต้าวันนี้เต็ม' };
+  const st = !d.allowed ? `<span class="badge b-bad">⛔ ${esc(blockedMap[d.blocked] || d.blocked)}</span>`
     : d.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">○ ${esc(ago(d.latestHandshake))}</span>`;
   const prof = ME.profiles[d.profile] ? ME.profiles[d.profile].label : d.profile;
-  const net = d.internet ? `<span class="badge b-acc">🌐 ออกเน็ตผ่านบ้าน ${esc(until(d.internetUntil))}</span>` : '';
+  const dnsP = ME.dnsPolicies && ME.dnsPolicies[d.dnsPolicy] ? ME.dnsPolicies[d.dnsPolicy].label : '';
+  const net = d.internet ? `<span class="badge b-acc">🌐 ออกเน็ต ${esc(until(d.internetUntil))}</span>`
+    : d.internetBlockedReason ? `<span class="badge b-warn">⏸️ พักออกเน็ต (${esc(blockedMap[d.internetBlockedReason] || d.internetBlockedReason)})</span>` : '';
   const pend = ME.requests.find((r) => r.type === 'internet' && r.deviceId === d.id && r.status === 'pending');
+  const qPct = d.dailyQuotaGb > 0 ? Math.min(100, Math.round((d.todayBytes / (d.dailyQuotaGb * 1024 ** 3)) * 100)) : 0;
+  const quotaHtml = d.dailyQuotaGb > 0 ? `<div class="mut">📊 วันนี้ ${bytes(d.todayBytes)} / ${d.dailyQuotaGb} GB (${qPct}%)<div class="bar-wrap"><div class="bar-fill ${qPct >= 100 ? 'bad' : qPct >= 80 ? 'warn' : ''}" style="width:${qPct}%"></div></div></div>` : '';
+  const extraBadges = [
+    dnsP && d.dnsPolicy !== 'off' ? `<span class="badge b-purp">${esc(dnsP)}</span>` : '',
+    d.speedMbps > 0 ? `<span class="badge">⚡ ${d.speedMbps} Mbps</span>` : '',
+    d.schedule && d.schedule.enabled ? `<span class="badge">🕒 ${esc(d.schedule.start)}–${esc(d.schedule.end)}</span>` : '',
+  ].filter(Boolean).join(' ');
   return `<div class="dev">
     <div class="top"><div><div class="name">${esc(KIND[d.kind] || '')} ${esc(d.name)}</div>
-      <div class="mut">${esc(d.address)} · ${esc(d.dnsName)} · ใช้ไป ↓${bytes(d.tx)} ↑${bytes(d.rx)} · หมดอายุ ${esc(date(d.expiresAt))}</div></div>
-      <div class="row">${st} <span class="badge">${esc(prof)}</span> ${net}</div></div>
+      <div class="mut">${esc(d.address)} · ${esc(d.dnsName)} · รวม ↓${bytes(d.tx)} ↑${bytes(d.rx)} · หมดอายุ ${esc(date(d.expiresAt))}</div>
+      ${quotaHtml}</div>
+      <div class="row">${st} <span class="badge">${esc(prof)}</span> ${net} ${extraBadges}</div></div>
     <div class="row" style="margin-top:10px">
       ${d.allowed ? `<button data-qr="${d.id}" data-v="apps">📷 QR บ้าน-แอป</button><a class="btn sec" href="${BASE}api/devices/${d.id}/config?variant=apps">⬇️ .conf</a>` : ''}
       ${d.allowed && d.internet ? `<button data-qr="${d.id}" data-v="internet">📷 QR บ้าน-ออกเน็ต</button><a class="btn sec" href="${BASE}api/devices/${d.id}/config?variant=internet">⬇️ .conf ออกเน็ต</a>` : ''}
-      ${d.allowed && !d.internet && d.profile !== 'iot' ? (pend ? '<span class="badge b-warn">⏳ รออนุมัติออกเน็ต</span>' : `<button class="sec" data-net="${d.id}">🌐 ขอออกเน็ตผ่านบ้าน</button>`) : ''}
+      ${d.allowed && !d.internet && !d.internetBlockedReason && d.profile !== 'iot' ? (pend ? '<span class="badge b-warn">⏳ รออนุมัติออกเน็ต</span>' : `<button class="sec" data-net="${d.id}">🌐 ขอออกเน็ตผ่านบ้าน</button>`) : ''}
       ${d.blocked === 'device-expired' || (d.expiresAt - Date.now() < 14 * 864e5) ? `<button class="sec" data-renew="${d.id}">🔄 ต่ออายุ</button>` : ''}
       <button class="sec" data-del="${d.id}">🗑️ ลบ</button>
-    </div></div>`;
+    </div>
+    ${d.allowed ? `<details class="adv"><summary>⚙️ ตัวเลือกขั้นสูง (ทะลุ Wi-Fi บล็อก UDP / หมุนคีย์${d.kind === 'iot' || ME.isAdmin ? ' / ESP32' : ''})</summary>
+      <div class="row" style="margin-top:8px">
+        <button class="sec sm" data-relay="${d.id}" data-name="${esc(d.name)}" data-inet="${d.internet ? '1' : '0'}">🛡️ โหมดสำรอง TCP/TLS (Wi-Fi บล็อก UDP)</button>
+        <button class="sec sm" data-rotate="${d.id}">🔄 หมุนคีย์ใหม่ (Rotate Key)</button>
+        ${d.kind === 'iot' || ME.isAdmin ? `<a class="btn sec sm" href="${BASE}api/devices/${d.id}/esp32-header">📡 โหลด ESP32 wg_config.h</a>` : ''}
+      </div></details>` : ''}
+  </div>`;
 }
 
 function renderMember() {
@@ -175,6 +213,9 @@ function renderMember() {
     return `<div class="row" style="margin-bottom:8px"><div class="grow"><b>${esc(s.name)}</b><div class="mut">${esc(s.desc || '')}</div></div>
       ${has ? `<a class="btn sec" href="${esc(s.url)}" target="_blank" rel="noopener">เปิด</a>` : pend ? '<span class="badge b-warn">⏳ รออนุมัติ</span>' : `<button class="sec" data-svc="${esc(s.id)}">ขอสิทธิ์</button>`}</div>`;
   }).join('');
+  const famHtml = (ME.famShortcuts || []).length
+    ? `<div class="mut" style="margin-top:12px">ชื่อสั้นจำง่าย (พิมพ์ในเบราว์เซอร์ได้เลยเมื่อเปิด VPN):</div><div class="fam-strip">${ME.famShortcuts.map((f) => `<a class="fam-pill" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.icon)} <code>${esc(f.host)}</code></a>`).join('')}</div>`
+    : '';
   return `
   <div class="card"><h2>📱 เครื่องของฉัน (${ME.devices.length}/${u.deviceLimit || '-'})</h2>
     ${ME.devices.map(devCard).join('') || '<p class="mut">ยังไม่มีเครื่อง เพิ่มด้านล่างได้เลย</p>'}
@@ -186,14 +227,14 @@ function renderMember() {
   <div class="card"><h2>🏠 แอปในบ้าน</h2>
     <p class="mut">ต้องเปิด VPN (tunnel บ้าน-แอป) ก่อนถึงจะกดเข้าได้</p>
     <div class="apps">${ME.apps.map((a) => `<a class="app" href="${esc(a.url)}" target="_blank" rel="noopener"><b>${esc(a.icon || '🔗')}</b>${esc(a.name)}<div class="mut">${esc(a.desc || '')}</div></a>`).join('') || '<span class="mut">ยังไม่มีแอป</span>'}</div>
-    <p class="mut">ถ้าเปิดไม่ขึ้น ลองพิมพ์ <code>http://${esc(ME.vip)}/</code> ตามด้วยชื่อแอปแทน</p>
+    ${famHtml}
   </div>
   ${svcs ? `<div class="card"><h2>🧩 ขอสิทธิ์เพิ่ม</h2>${svcs}</div>` : ''}
   <div class="card"><h2>📖 วิธีติดตั้ง</h2><ol>
     <li>ลงแอป <b>WireGuard</b>: <a href="https://play.google.com/store/apps/details?id=com.wireguard.android" target="_blank" rel="noopener">Android</a> · <a href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">iPhone/iPad</a> · <a href="https://www.wireguard.com/install/" target="_blank" rel="noopener">Windows/Mac</a></li>
     <li>กด <b>📷 QR บ้าน-แอป</b> แล้วในแอป WireGuard กด <b>+</b> → <b>สแกนจาก QR code</b> ตั้งชื่อว่า <code>บ้าน-แอป</code> (คอมให้ดาวน์โหลด .conf แล้ว Import)</li>
-    <li>เปิดสวิตช์ tunnel แล้วกดแอปในบ้านด้านบนได้เลย เน็ตอื่นยังออกทางเน็ตของตัวเองตามปกติ</li>
-    <li>ถ้าได้รับอนุมัติออกเน็ตผ่านบ้าน จะมี QR <b>บ้าน-ออกเน็ต</b> เพิ่ม ให้สแกนเป็นอีก tunnel แล้วเปิดตัวนั้นแทนเวลาต้องการ</li>
+    <li>เปิดสวิตช์ tunnel แล้วกดแอปในบ้านด้านบน หรือพิมพ์ชื่อสั้น <code>pos.fam</code> / <code>english.fam</code> ได้เลย</li>
+    <li>ถ้าต่อ Wi-Fi โรงแรม/ออฟฟิศที่บล็อก UDP 51820 ให้เปิด <b>ตัวเลือกขั้นสูง → โหมดสำรอง TCP/TLS</b></li>
   </ol></div>
   <div class="card"><h2>🧾 คำขอของฉัน</h2>${ME.requests.length ? `<div class="scroll"><table><tr><th>เมื่อ</th><th>เรื่อง</th><th>สถานะ</th><th></th></tr>${ME.requests.map((r) => `<tr><td>${esc(date(r.createdAt))}</td><td>${esc(reqLabel(r))}</td><td>${statusBadge(r.status)}</td><td>${r.status === 'pending' && r.type !== 'user' ? `<button class="sec" data-cancel="${r.id}">ยกเลิก</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="mut">ยังไม่มีคำขอ</p>'}</div>`;
 }
@@ -205,6 +246,24 @@ function reqLabel(r) {
 }
 function statusBadge(s) { return `<span class="badge ${{ approved: 'b-ok', pending: 'b-warn', denied: 'b-bad', active: 'b-ok', suspended: 'b-bad' }[s] || ''}">${esc({ approved: 'อนุมัติ', pending: 'รอ', denied: 'ไม่อนุมัติ', cancelled: 'ยกเลิก', active: 'ใช้งาน', suspended: 'ระงับ', expired: 'หมดอายุ', disabled: 'ปิด' }[s] || s)}</span>`; }
 
+function openRelayModal(devId, devName, hasInternet) {
+  modal(`<h2>🛡️ โหมดสำรอง TCP/TLS Relay</h2>
+    <div class="form">
+      <p class="mut">ใช้เฉพาะเวลาต่อ Wi-Fi โรงแรม/หอพัก/ออฟฟิศที่บล็อก WireGuard UDP 51820 (วิ่งผ่าน WSS/TLS พอร์ต 10000 แทน — ไม่ต้องเช่า VPS!)</p>
+      <ol style="font-size:13.5px;margin:4px 0">
+        <li>ดาวน์โหลดสคริปต์ Relay ของเครื่อง <b>${esc(devName)}</b> (Python 3 stdlib ไม่ต้องลงแพ็กเกจเพิ่ม)</li>
+        <li>รัน <code>python3 fv-relay-*.py</code> ทิ้งไว้ในเทอร์มินัล</li>
+        <li>ดาวน์โหลดไฟล์ <code>*-tcp.conf</code> (ชี้ไป <code>127.0.0.1:51820</code>) แล้ว Import เข้าแอป WireGuard</li>
+      </ol>
+      <div class="row" style="margin-top:8px">
+        <a class="btn" href="${BASE}api/devices/${devId}/relay-script">⬇️ โหลดสคริปต์ fv-relay.py</a>
+        <a class="btn sec" href="${BASE}api/devices/${devId}/config?variant=apps-tcp">⬇️ home-apps-tcp.conf</a>
+        ${hasInternet ? `<a class="btn sec" href="${BASE}api/devices/${devId}/config?variant=internet-tcp">⬇️ home-internet-tcp.conf</a>` : ''}
+      </div>
+      <p class="mut">⚠️ สคริปต์มีโทเค็นผูกกับคีย์ของเครื่องนี้ หากหมุนคีย์ใหม่ (Rotate Key) สคริปต์เก่าจะใช้ไม่ได้ทันที</p>
+    </div>`);
+}
+
 function bindMember() {
   const add = $('#addDev');
   if (add) add.onclick = () => act(add, () => api('api/devices', { method: 'POST', body: { name: $('#dname').value, kind: $('#dkind').value } }), '✅ เพิ่มเครื่องแล้ว กด QR เพื่อสแกน');
@@ -215,6 +274,12 @@ function bindMember() {
       if (!r.ok) throw new Error((await r.json()).error);
       modal(`<h2>${v === 'internet' ? '🌐 บ้าน-ออกเน็ต' : '🏠 บ้าน-แอป'}</h2><div class="qr">${await r.text()}</div><p class="mut">สแกนด้วยแอป WireGuard · อย่าแชร์ QR นี้ให้คนอื่น (เป็นกุญแจของเครื่องนี้)</p>`);
     } catch (e) { toast('❌ ' + e.message, 5000); }
+  });
+  document.querySelectorAll('[data-relay]').forEach((b) => b.onclick = () => openRelayModal(b.dataset.relay, b.dataset.name, b.dataset.inet === '1'));
+  document.querySelectorAll('[data-rotate]').forEach((b) => b.onclick = () => {
+    if (confirm('หมุนคีย์ใหม่ให้เครื่องนี้?\n• IP และสิทธิ์ทั้งหมดจะอยู่เหมือนเดิม\n• แต่ QR / .conf เก่าจะหลุดทันที ต้องสแกน QR ใหม่')) {
+      act(b, () => api(`api/devices/${b.dataset.rotate}/rotate`, { method: 'POST', body: {} }), '🔄 หมุนคีย์ใหม่แล้ว! กด QR สแกนเข้าเครื่องใหม่ได้เลย');
+    }
   });
   document.querySelectorAll('[data-net]').forEach((b) => b.onclick = () => {
     modal(`<h2>🌐 ขอออกเน็ตผ่านบ้าน</h2><p class="mut">เช่น ไปต่างประเทศ/ใช้ WiFi สาธารณะ อยากให้เน็ตวิ่งผ่านบ้าน</p>
@@ -229,82 +294,248 @@ function bindMember() {
   document.querySelectorAll('[data-cancel]').forEach((b) => b.onclick = () => act(b, () => api(`api/requests/${b.dataset.cancel}/cancel`, { method: 'POST', body: {} }), 'ยกเลิกแล้ว'));
 }
 
+// ── SVG bar chart helper (CSP-safe inline SVG) ────────────────────────────
+function renderTrafficChart(items, labelKey) {
+  const maxVal = Math.max(1, ...items.map((x) => x.total || 0));
+  const w = 520, h = 135, padB = 22, padT = 14, chartH = h - padB - padT;
+  const step = w / Math.max(1, items.length);
+  const bw = Math.max(6, Math.min(34, step * 0.65));
+  const bars = items.map((x, i) => {
+    const cx = i * step + step / 2;
+    const bh = Math.max(x.total > 0 ? 3 : 1, Math.round((x.total / maxVal) * chartH));
+    const y = padT + chartH - bh;
+    const lbl = String(x[labelKey]).slice(-5);
+    const showLbl = items.length <= 10 || i % 3 === 0 || i === items.length - 1;
+    return `<g>
+      <rect x="${(cx - bw / 2).toFixed(1)}" y="${y}" width="${bw.toFixed(1)}" height="${bh}" rx="3" fill="${x.total > 0 ? '#2f81f7' : '#30363d'}"><title>${esc(x[labelKey])}: ↓${bytes(x.tx)} ↑${bytes(x.rx)} · DNS blocked ${x.dnsBlocked || 0}</title></rect>
+      ${showLbl ? `<text x="${cx.toFixed(1)}" y="${h - 5}" text-anchor="middle" fill="#8b949e" font-size="10">${esc(lbl)}</text>` : ''}
+    </g>`;
+  }).join('');
+  return `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <line x1="0" y1="${padT + chartH}" x2="${w}" y2="${padT + chartH}" stroke="#30363d" stroke-width="1"/>
+    <text x="4" y="11" fill="#8b949e" font-size="10">สูงสุด ${esc(bytes(maxVal))}</text>
+    ${bars}
+  </svg>`;
+}
+
 // ── admin view ────────────────────────────────────────────────────────────
 function renderAdmin() {
   const A = ADMIN;
   const pending = A.requests.filter((r) => r.status === 'pending');
   const userName = (e) => (A.users.find((x) => x.email === e) || {}).name || e;
   const profOpts = (cur) => Object.entries(ME.profiles).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
+  const dnsOpts = (cur) => Object.entries(ME.dnsPolicies || {}).map(([k, v]) => `<option value="${k}" ${k === (cur || 'off') ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
+  const ddns = (A.health && A.health.ddns) || {};
+  const ddnsBadge = ddns.match === true
+    ? `<span class="badge b-ok">🌐 DDNS ตรง (${esc(ddns.publicIp)})</span>`
+    : ddns.match === false
+      ? `<span class="badge b-bad">🚨 DDNS ไม่ตรง! DNS=${esc(ddns.dnsIp)} / บ้าน=${esc(ddns.publicIp)}</span>`
+      : `<span class="badge">🌐 DDNS ${esc(ddns.error || 'กำลังเช็ก')}</span>`;
+  const df = A.dnsFilter || { adsCount: 0, familyCount: 0, blockedTotal: 0, customAllow: [], customBlock: [], topBlocked: [] };
+  const rel = A.relay || { enabled: false, activeSessions: 0, totalSessions: 0 };
+  const met = A.metrics || { days: [], hours: [] };
+  const chartItems = chartRange === '24h' ? (met.hours || []) : (met.days || []);
+  const chartKey = chartRange === '24h' ? 'hour' : 'day';
+  const total7d = (met.days || []).reduce((s, d) => s + (d.total || 0), 0);
+  const blocked7d = (met.days || []).reduce((s, d) => s + (d.dnsBlocked || 0), 0);
+  const activeDevs = A.devices.filter((d) => d.status === 'active');
+  const activeP2p = (A.p2pRules || []).filter((r) => !r.revoked);
+
   return `
-  <div class="card"><div class="card-head"><h2>🩺 สถานะระบบ</h2><a class="guide-chip" href="${BASE}admin/guide#sec-troubleshoot">📘 คู่มือแก้ปัญหา</a></div><div class="row">
-    <span class="badge ${A.firewall.ok ? 'b-ok' : 'b-bad'}">🧱 Firewall ${A.firewall.ok ? 'OK' : 'FAIL'} · ${esc(ago(A.firewall.at))}</span>
-    <span class="badge ${A.dns.listening ? 'b-ok' : 'b-bad'}">🧭 DNS ${A.dns.listening ? 'OK' : 'DOWN'} · local ${A.dns.local} / fwd ${A.dns.forwarded} / fail ${A.dns.failed}</span>
-    <span class="badge">Endpoint ${esc(A.server.endpoint)}:51820/udp</span>
-    <span class="badge">วง family ${esc(A.server.familyCidr)}</span>
-    <span class="badge ${A.server.googleEnabled ? 'b-ok' : ''}">Google login ${A.server.googleEnabled ? 'เปิด' : 'ปิด'}</span>
-    <button class="sec" id="recon">🔁 Sync ตอนนี้</button></div>
+  <div class="card"><div class="card-head"><h2>🩺 สถานะระบบ (เฟส A–D)</h2><a class="guide-chip" href="${BASE}admin/guide#sec-troubleshoot">📘 คู่มือแก้ปัญหา</a></div><div class="row">
+    <span class="badge ${A.firewall.ok ? 'b-ok' : 'b-bad'}">🧱 Firewall ${A.firewall.ok ? 'OK' : 'FAIL'}${A.firewall.tcLimited ? ` · tc ${A.firewall.tcLimited}` : ''} · ${esc(ago(A.firewall.at))}</span>
+    <span class="badge ${A.dns.listening ? 'b-ok' : 'b-bad'}">🧭 DNS ${A.dns.listening ? 'OK' : 'DOWN'} (5454–5456) · local ${A.dns.local} / fwd ${A.dns.forwarded} / 🚫 ${A.dns.blocked || 0}</span>
+    ${ddnsBadge}
+    <span class="badge ${rel.enabled ? 'b-acc' : ''}">🛡️ TCP Relay ${rel.enabled ? `พร้อม (ต่อ ${rel.activeSessions})` : 'ปิด'}</span>
+    <span class="badge ${A.server.googleEnabled ? 'b-ok' : ''}">Google ${A.server.googleEnabled ? 'เปิด' : 'ปิด'}</span>
+    <button class="sec sm" id="ddnsBtn">🌐 เช็ก DDNS</button>
+    <button class="sec sm" id="recon">🔁 Sync ตอนนี้</button></div>
+    <div class="mut" style="margin-top:8px">Endpoint <code>${esc(A.server.endpoint)}:51820/udp</code> · วง family <code>${esc(A.server.familyCidr)}</code> · ควบคุมใน Telegram: <code>/vpn</code> (อนุมัติ+สถานะ) · <code>/vpnlist</code> (ระงับ/ตัดเน็ต/เฝ้าหลุด)</div>
     ${A.firewall.error ? `<p class="b-bad">${esc(A.firewall.error)} · <a href="${BASE}admin/guide#ts-fw">วิธีแก้</a></p>` : ''}
     ${!A.dns.listening ? `<p class="b-bad">DNS ภายในไม่ตอบ · <a href="${BASE}admin/guide#ts-dns">วิธีแก้</a></p>` : ''}
-    ${A.server.googleEnabled ? '' : `<p class="mut">เปิด Google login: สร้าง OAuth Client (Web) แล้วใส่ redirect URI <code>${esc(A.server.googleRedirect)}</code> · <a href="${BASE}admin/guide#sec-google">ดูขั้นตอน</a></p>`}
   </div>
+
   <div class="card"><div class="card-head"><h2>🔔 รออนุมัติ (${pending.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-approvals">📘 ดูขั้นตอน</a></div>
     ${pending.map((r) => `<div class="dev"><div class="top"><div><b>${esc(reqLabel(r))}</b><div class="mut">${esc(userName(r.email))} &lt;${esc(r.email)}&gt; · ${esc(date(r.createdAt))}</div>${r.reason ? `<div>💬 ${esc(r.reason)}</div>` : ''}</div>
       <div class="row">${r.type === 'internet' ? `<select data-days="${r.id}" style="width:auto">${[1, 3, 7, 30, 0].map((d) => `<option value="${d}" ${d === r.days ? 'selected' : ''}>${d ? d + ' วัน' : 'ถาวร'}</option>`).join('')}</select>` : ''}
-      <button class="ok" data-approve="${r.id}">✅ อนุมัติ</button><button class="bad" data-deny="${r.id}">✖ ไม่อนุมัติ</button></div></div></div>`).join('') || '<p class="mut">ไม่มีคำขอค้าง</p>'}
+      <button class="ok" data-approve="${r.id}">✅ อนุมัติ</button><button class="bad" data-deny="${r.id}">✖ ไม่อนุมัติ</button></div></div></div>`).join('') || '<p class="mut">ไม่มีคำขอค้าง (หรือกดอนุมัติจาก Telegram ได้เลยเมื่อมีคนขอใหม่)</p>'}
   </div>
+
+  <div class="card"><div class="card-head"><h2>📊 สถิติการใช้งาน &amp; DNS กันโฆษณา / SafeSearch</h2>
+    <div class="row"><button class="sec sm ${chartRange === '7d' ? 'on' : ''}" id="ch7d">7 วัน</button><button class="sec sm ${chartRange === '24h' ? 'on' : ''}" id="ch24h">24 ชม.</button></div></div>
+    <div class="grid2">
+      <div class="subpanel">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px"><b>📈 ปริมาณข้อมูล VPN (${chartRange === '24h' ? '24 ชม.' : '7 วัน'})</b><span class="mut">รวม 7 วัน: ${bytes(total7d)} · บล็อก DNS ${blocked7d.toLocaleString()}</span></div>
+        ${renderTrafficChart(chartItems, chartKey)}
+      </div>
+      <div class="subpanel">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px"><b>🛡️ DNS Blocklist</b><button class="sec sm" id="dnsRefresh" ${df.updating ? 'disabled' : ''}>${df.updating ? 'กำลังโหลด…' : '🔄 อัปเดต List'}</button></div>
+        <div class="mut">โฆษณา/มัลแวร์: <b>${(df.adsCount || 0).toLocaleString()}</b> · ครอบครัว/พนัน: <b>${(df.familyCount || 0).toLocaleString()}</b> · บล็อกสะสม: <b>${(df.blockedTotal || 0).toLocaleString()}</b> · SafeSearch: <b>${A.dns.safesearch || 0}</b></div>
+        <div class="mut" style="margin-top:4px">อัปเดตล่าสุด: ${df.updatedAt ? esc(date(df.updatedAt)) : 'ใช้รายการพื้นฐาน'}</div>
+        ${(df.topBlocked || []).length ? `<div class="mut" style="margin-top:6px">โดเมนที่โดนบล็อกบ่อย: ${df.topBlocked.slice(0, 6).map((x) => `<code>${esc(x.domain)} (${x.hits})</code>`).join(' ')}</div>` : '<div class="mut" style="margin-top:6px">ยังไม่มีโดเมนที่ถูกบล็อก (เปิดโปรไฟล์กรอง DNS ที่เครื่องด้านล่าง)</div>'}
+        <div style="margin-top:8px"><button class="sec sm" id="dnsCustomBtn">⚙️ โดเมนยกเว้น / บล็อกเพิ่ม (${(df.customAllow || []).length}/${(df.customBlock || []).length})</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card"><div class="card-head"><h2>🖥️ เครื่องในวง family (${A.devices.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-devices">📘 คู่มือเครื่อง</a></div><div class="scroll"><table>
+    <tr><th>เครื่อง / นโยบาย</th><th>เจ้าของ</th><th>สถานะ</th><th>โปรไฟล์ / DNS</th><th>ออกเน็ต</th><th>ใช้งาน</th><th>จัดการ</th></tr>
+    ${A.devices.map((d) => {
+      const pills = [
+        d.speedMbps > 0 ? `<span class="badge">⚡${d.speedMbps}M</span>` : '',
+        d.dailyQuotaGb > 0 ? `<span class="badge ${d.quotaHit ? 'b-bad' : ''}">📊${bytes(d.todayBytes)}/${d.dailyQuotaGb}G</span>` : '',
+        d.schedule && d.schedule.enabled ? `<span class="badge ${d.curfewHit ? 'b-warn' : ''}">🕒${esc(d.schedule.start)}-${esc(d.schedule.end)}</span>` : '',
+        d.watchOffline ? `<span class="badge b-acc">👁️เฝ้าหลุด</span>` : '',
+      ].filter(Boolean).join(' ');
+      return `<tr><td><b>${esc(KIND[d.kind] || '')} ${esc(d.name)}</b><div class="mut">${esc(d.address)} · ${esc(d.dnsName)}<br>หมดอายุ ${esc(date(d.expiresAt))}</div>${pills ? `<div style="margin-top:4px">${pills}</div>` : ''}</td>
+      <td>${esc(userName(d.owner))}</td>
+      <td>${d.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">${esc(ago(d.latestHandshake))}</span>`}<br>${statusBadge(d.status)}${d.blocked ? `<div class="mut">${esc(d.blocked)}</div>` : ''}</td>
+      <td><select data-prof="${d.id}" style="width:auto;margin-bottom:4px">${profOpts(d.profile)}</select><br><select data-dnsp="${d.id}" style="width:auto">${dnsOpts(d.dnsPolicy)}</select></td>
+      <td><select data-inet="${d.id}" style="width:auto"><option value="-1" ${!d.internetUntil ? 'selected' : ''}>ปิด</option><option value="1">1 วัน</option><option value="7">7 วัน</option><option value="30">30 วัน</option><option value="0" ${d.internetUntil === 'forever' ? 'selected' : ''}>ถาวร</option>${typeof d.internetUntil === 'number' ? `<option selected>${esc(until(d.internetUntil))}</option>` : ''}</select></td>
+      <td class="mut">วันนี้ ${bytes(d.todayBytes)}<br>รวม ↓${bytes(d.tx)} ↑${bytes(d.rx)}<br>${esc(d.endpoint || '')}</td>
+      <td><div class="row" style="gap:4px">
+        <button class="sec sm" data-dcfg="${d.id}" title="ความเร็ว/โควต้า/เคอร์ฟิว/เฝ้าหลุด">⚙️ ตั้งค่า</button>
+        ${d.allowed ? `<button class="sec sm" data-ml="${d.id}" title="สร้างลิงก์ 15 นาทีให้ญาติสแกน QR โดยไม่ต้องล็อกอิน">🔗 ลิงก์ด่วน</button>` : ''}
+        ${d.status === 'disabled' ? `<button class="ok sm" data-dstat="${d.id}" data-v="active">เปิด</button>` : `<button class="sec sm" data-dstat="${d.id}" data-v="disabled">ปิด</button>`}
+        <button class="sec sm" data-dext="${d.id}">+180ด.</button>
+        ${d.allowed ? `<button class="sec sm" data-qr="${d.id}" data-v="apps">QR</button>` : ''}
+        ${d.allowed ? `<button class="sec sm" data-rotate="${d.id}" title="หมุนคีย์ใหม่คง IP เดิม">🔄 คีย์</button>` : ''}
+        ${d.allowed ? `<button class="sec sm" data-relay="${d.id}" data-name="${esc(d.name)}" data-inet="${d.internet ? '1' : '0'}" title="โหมด TCP/TLS สำรอง">🛡️ TCP</button>` : ''}
+        ${d.allowed && (d.kind === 'iot' || d.profile === 'iot') ? `<a class="btn sec sm" href="${BASE}api/devices/${d.id}/esp32-header">📡 ESP32</a>` : ''}
+        <button class="bad sm" data-ddel="${d.id}">ลบ</button>
+      </div></td></tr>`;
+    }).join('')}
+  </table></div>
+  ${(A.magicLinks || []).length ? `<div class="mut" style="margin-top:8px">🔗 ลิงก์ตั้งค่าด่วนที่ยังไม่หมดอายุ: ${A.magicLinks.map((m) => `<span class="badge b-acc">${esc(m.deviceName)} (${m.views}/${m.maxViews} · หมด ${esc(date(m.expiresAt))}) <a href="#" data-mlrev="${m.id}" style="color:#f85149;margin-left:4px">ยกเลิก</a></span>`).join(' ')}</div>` : ''}
+  </div>
+
+  <div class="card"><div class="card-head"><h2>🔀 กฎเชื่อมข้ามเครื่อง / LAN ชั่วคราว (Scoped P2P ACL · ${activeP2p.length})</h2></div>
+    <p class="mut">ค่าเริ่มต้นทุกเครื่องในวง family แยกขาดจากกัน เพิ่มกฎที่นี่เพื่อให้คุยกันเฉพาะเครื่อง/พอร์ตที่อนุญาต (เช่น ซ่อมคอมทาง RDP/SSH 2 ชม. หรือให้เครื่องร้านพิมพ์ออกปริ้นเตอร์บ้าน)</p>
+    <div class="row" style="margin-bottom:8px">
+      <select id="p2pFrom" style="width:auto"><option value="">-- เครื่องต้นทาง --</option>${activeDevs.map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.address)})</option>`).join('')}</select>
+      <span class="mut">→</span>
+      <select id="p2pToDev" style="width:auto"><option value="">(หรือกรอก IP LAN ด้านขวา)</option>${activeDevs.map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.address)})</option>`).join('')}</select>
+      <input id="p2pToIp" style="width:140px" placeholder="IP เช่น 192.168.1.50">
+      <input id="p2pPorts" style="width:120px" placeholder="พอร์ต 445,9100" value="3389">
+      <select id="p2pProto" style="width:auto"><option value="tcp">TCP</option><option value="udp">UDP</option><option value="both">TCP+UDP</option></select>
+      <select id="p2pHours" style="width:auto"><option value="2">2 ชม. (ซ่อมชั่วคราว)</option><option value="24">24 ชม.</option><option value="168">7 วัน</option><option value="0">ถาวร</option></select>
+      <input id="p2pNote" class="grow" placeholder="หมายเหตุ เช่น ซ่อมคอมร้าน / ปริ้นเตอร์">
+      <button id="p2pAdd">➕ เพิ่มกฎ</button>
+    </div>
+    ${activeP2p.length ? `<div class="scroll"><table><tr><th>ต้นทาง</th><th>ปลายทาง</th><th>พอร์ต</th><th>หมดอายุ</th><th>หมายเหตุ</th><th></th></tr>
+      ${activeP2p.map((r) => `<tr><td>${esc(r.fromLabel)}</td><td>${esc(r.toLabel)}</td><td><code>${esc(r.proto.toUpperCase())} ${esc((r.ports || []).join(','))}</code></td><td>${r.expiresAt ? esc(date(r.expiresAt)) : 'ถาวร'}</td><td>${esc(r.note || '-')}</td><td><button class="bad sm" data-p2pdel="${r.id}">ยกเลิก</button></td></tr>`).join('')}
+    </table></div>` : '<p class="mut">ยังไม่มีกฎเชื่อมข้ามเครื่อง</p>'}
+  </div>
+
   <div class="card"><div class="card-head"><h2>👥 สมาชิก (${A.users.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-users">📘 คู่มือสมาชิก</a></div><div class="scroll"><table>
     <tr><th>ชื่อ / อีเมล</th><th>สถานะ</th><th>บทบาท</th><th>เครื่อง</th><th>พอร์ตเพิ่ม</th><th></th></tr>
     ${A.users.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="mut">${esc(x.email)} · ${esc(x.via || '')} · ล่าสุด ${esc(ago(x.lastLoginAt))}</div></td>
       <td>${statusBadge(x.status)}</td><td>${esc(x.role)}</td><td>${x.devices}/${x.deviceLimit}</td><td>${esc((x.extraPorts || []).join(', ') || '-')}</td>
-      <td class="row">${x.status !== 'active' ? `<button class="ok" data-ustat="${esc(x.email)}" data-v="active">เปิด</button>` : `<button class="sec" data-ustat="${esc(x.email)}" data-v="suspended">ระงับ</button>`}
-      <button class="sec" data-uedit="${esc(x.email)}">แก้</button><button class="bad" data-udel="${esc(x.email)}">ลบ</button></td></tr>`).join('')}
+      <td class="row">${x.status !== 'active' ? `<button class="ok sm" data-ustat="${esc(x.email)}" data-v="active">เปิด</button>` : `<button class="sec sm" data-ustat="${esc(x.email)}" data-v="suspended">ระงับ</button>`}
+      <button class="sec sm" data-uedit="${esc(x.email)}">แก้</button><button class="bad sm" data-udel="${esc(x.email)}">ลบ</button></td></tr>`).join('')}
   </table></div></div>
-  <div class="card"><div class="card-head"><h2>🖥️ เครื่องในวง family (${A.devices.length})</h2><a class="guide-chip" href="${BASE}admin/guide#sec-devices">📘 คู่มือเครื่อง</a></div><div class="scroll"><table>
-    <tr><th>เครื่อง</th><th>เจ้าของ</th><th>สถานะ</th><th>โปรไฟล์</th><th>ออกเน็ต</th><th>ใช้งาน</th><th></th></tr>
-    ${A.devices.map((d) => `<tr><td><b>${esc(KIND[d.kind] || '')} ${esc(d.name)}</b><div class="mut">${esc(d.address)} · ${esc(d.dnsName)}<br>หมดอายุ ${esc(date(d.expiresAt))}</div></td>
-      <td>${esc(userName(d.owner))}</td>
-      <td>${d.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">${esc(ago(d.latestHandshake))}</span>`}<br>${statusBadge(d.status)}${d.blocked ? `<div class="mut">${esc(d.blocked)}</div>` : ''}</td>
-      <td><select data-prof="${d.id}" style="width:auto">${profOpts(d.profile)}</select></td>
-      <td><select data-inet="${d.id}" style="width:auto"><option value="-1" ${!d.internetUntil ? 'selected' : ''}>ปิด</option><option value="1">1 วัน</option><option value="7">7 วัน</option><option value="30">30 วัน</option><option value="0" ${d.internetUntil === 'forever' ? 'selected' : ''}>ถาวร</option>${typeof d.internetUntil === 'number' ? `<option selected>${esc(until(d.internetUntil))}</option>` : ''}</select></td>
-      <td class="mut">↓${bytes(d.tx)} ↑${bytes(d.rx)}<br>${esc(d.endpoint || '')}</td>
-      <td class="row">${d.status === 'disabled' ? `<button class="ok" data-dstat="${d.id}" data-v="active">เปิด</button>` : `<button class="sec" data-dstat="${d.id}" data-v="disabled">ปิด</button>`}
-      <button class="sec" data-dext="${d.id}">+180 วัน</button>${d.allowed ? `<button class="sec" data-qr="${d.id}" data-v="apps">QR</button>` : ''}<button class="bad" data-ddel="${d.id}">ลบ</button></td></tr>`).join('')}
-  </table></div></div>
+
   <div class="card"><div class="card-head"><h2>🎟️ ลิงก์เชิญ</h2><a class="guide-chip" href="${BASE}admin/guide#sec-invites">📘 วิธีชวนญาติ</a></div>
     <div class="row"><input id="iemail" class="grow" placeholder="ล็อกอีเมล (เว้นว่าง = ใครก็ใช้ได้)"><select id="idays" style="width:auto"><option value="1">1 วัน</option><option value="7" selected>7 วัน</option><option value="30">30 วัน</option></select>
       <select id="iuses" style="width:auto"><option value="1">ใช้ได้ 1 คน</option><option value="5">5 คน</option><option value="20">20 คน</option></select>
       <label class="row mut"><input type="checkbox" id="isend" style="width:auto"> ส่งอีเมลเชิญ</label><button id="inew">สร้างลิงก์</button></div>
     <div class="scroll" style="margin-top:10px"><table><tr><th>ลิงก์</th><th>สำหรับ</th><th>ใช้แล้ว</th><th>หมดอายุ</th><th></th></tr>
-      ${A.invites.map((i) => `<tr><td><code style="word-break:break-all">${esc(i.link)}</code></td><td>${esc(i.email || 'ทุกคน')}</td><td>${i.used}/${i.maxUses}</td><td>${i.revoked ? 'ยกเลิกแล้ว' : esc(date(i.expiresAt))}</td><td>${!i.revoked ? `<button class="sec" data-copy="${esc(i.link)}">คัดลอก</button><button class="bad" data-irev="${esc(i.code)}">ยกเลิก</button>` : ''}</td></tr>`).join('')}
+      ${A.invites.map((i) => `<tr><td><code style="word-break:break-all">${esc(i.link)}</code></td><td>${esc(i.email || 'ทุกคน')}</td><td>${i.used}/${i.maxUses}</td><td>${i.revoked ? 'ยกเลิกแล้ว' : esc(date(i.expiresAt))}</td><td>${!i.revoked ? `<button class="sec sm" data-copy="${esc(i.link)}">คัดลอก</button><button class="bad sm" data-irev="${esc(i.code)}">ยกเลิก</button>` : ''}</td></tr>`).join('')}
     </table></div></div>
+
   <div class="card"><div class="card-head"><h2>🔑 Peer เดิม (นอกระบบ family — จัดการใน lab-dashboard)</h2><a class="guide-chip" href="${BASE}admin/guide#sec-legacy">📘 หมายเหตุ</a></div><div class="scroll"><table>
     <tr><th>ชื่อ</th><th>IP</th><th>สถานะ</th><th>ใช้งาน</th></tr>
     ${A.legacy.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.address)}</td><td>${c.enabled ? (c.online ? '<span class="badge b-ok">● ออนไลน์</span>' : `<span class="badge">${esc(ago(c.latestHandshake))}</span>`) : '<span class="badge b-bad">ปิด</span>'}</td><td class="mut">↓${bytes(c.tx)} ↑${bytes(c.rx)} ${esc(c.endpoint)}</td></tr>`).join('')}
   </table></div></div>
+
   <div class="card"><div class="card-head"><h2>📜 Audit log</h2><a class="guide-chip" href="${BASE}admin/guide#sec-audit">📘 ดูความหมาย</a></div><div class="scroll" style="max-height:420px;overflow:auto"><table>
     ${A.audit.map((a) => `<tr><td class="mut" style="white-space:nowrap">${esc(date(a.t))}</td><td>${esc(a.who)}</td><td><b>${esc(a.action)}</b></td><td class="mut">${esc(JSON.stringify(a.detail))}</td></tr>`).join('')}
   </table></div></div>`;
 }
 
+function openDeviceConfigModal(d) {
+  const sc = d.schedule || { enabled: false, start: '07:00', end: '22:00', scope: 'internet', days: [0, 1, 2, 3, 4, 5, 6] };
+  const days = Array.isArray(sc.days) ? sc.days : [0, 1, 2, 3, 4, 5, 6];
+  modal(`<h2>⚙️ ตั้งค่าขั้นสูง · ${esc(d.name)}</h2>
+    <div class="form">
+      <label>⚡ จำกัดความเร็วดาวน์โหลด (Mbps · 0 = ไม่จำกัด, ใช้ Linux tc HTB)</label>
+      <input id="cSpeed" type="number" min="0" max="1000" step="1" value="${d.speedMbps || 0}">
+      <label>📊 โควต้าเน็ตต่อวัน (GB · 0 = ไม่จำกัด, รีเซ็ตเที่ยงคืนไทย)</label>
+      <div class="row"><input id="cQuota" type="number" min="0" max="1000" step="0.5" value="${d.dailyQuotaGb || 0}" style="width:120px">
+        <select id="cQAct" class="grow"><option value="block_internet" ${d.quotaAction !== 'block_all' ? 'selected' : ''}>ตัดเฉพาะออกเน็ต (แอปในบ้านยังใช้ได้)</option><option value="block_all" ${d.quotaAction === 'block_all' ? 'selected' : ''}>ปิดเครื่องทั้งหมดจนถึงเที่ยงคืน</option></select></div>
+      <label style="margin-top:10px"><input type="checkbox" id="cSchOn" ${sc.enabled ? 'checked' : ''} style="width:auto;margin-right:6px"> 🕒 เปิดตารางเวลาใช้งาน (เวลาไทย)</label>
+      <div class="row"><input id="cSchStart" type="time" value="${esc(sc.start || '07:00')}" style="width:130px"><span class="mut">ถึง</span><input id="cSchEnd" type="time" value="${esc(sc.end || '22:00')}" style="width:130px">
+        <select id="cSchScope" class="grow"><option value="internet" ${sc.scope !== 'all' ? 'selected' : ''}>คุมเฉพาะออกเน็ต</option><option value="all" ${sc.scope === 'all' ? 'selected' : ''}>ปิด VPN ทั้งหมด</option></select></div>
+      <div class="day-checks">${DOW.map((lbl, idx) => `<label><input type="checkbox" class="cDay" value="${idx}" ${days.includes(idx) ? 'checked' : ''}>${lbl}</label>`).join('')}</div>
+      <label style="margin-top:10px"><input type="checkbox" id="cWatch" ${d.watchOffline ? 'checked' : ''} style="width:auto;margin-right:6px"> 👁️ เฝ้าเตือน Telegram เมื่อเครื่องนี้หลุด (เหมาะกับคอมร้าน / IoT)</label>
+      <div class="row"><input id="cWHours" value="${esc(d.watchHours || '24/7')}" placeholder="24/7 หรือ 08:00-20:00" class="grow">
+        <input id="cWMin" type="number" min="5" max="1440" value="${d.offlineMin || 15}" style="width:110px" title="แจ้งเตือนเมื่อหลุดเกินกี่นาที"><span class="mut">นาที</span></div>
+      <button id="cSave" style="margin-top:12px">💾 บันทึกการตั้งค่า</button>
+    </div>`);
+  $('#cSave').onclick = () => {
+    const selDays = [...document.querySelectorAll('.cDay:checked')].map((el) => Number(el.value));
+    act($('#cSave'), () => api(`api/admin/devices/${d.id}`, {
+      method: 'POST',
+      body: {
+        speedMbps: Number($('#cSpeed').value) || 0,
+        dailyQuotaGb: Number($('#cQuota').value) || 0,
+        quotaAction: $('#cQAct').value,
+        schedule: $('#cSchOn').checked ? { enabled: true, start: $('#cSchStart').value, end: $('#cSchEnd').value, scope: $('#cSchScope').value, days: selDays } : null,
+        watchOffline: $('#cWatch').checked,
+        watchHours: $('#cWHours').value.trim() || '24/7',
+        offlineMin: Number($('#cWMin').value) || 15,
+      },
+    }).then(() => $('#modal').classList.remove('on')), '✅ บันทึกและอัปเดตกฎแล้ว');
+  };
+}
+
 function bindAdmin() {
   const post = (path, body, msg, btn) => act(btn, () => api(path, { method: 'POST', body }), msg);
   $('#recon').onclick = () => post('api/admin/reconcile', {}, '🔁 sync แล้ว', $('#recon'));
+  $('#ddnsBtn').onclick = () => post('api/admin/ddns-check', {}, '🌐 เช็ก DDNS แล้ว', $('#ddnsBtn'));
+  $('#ch7d').onclick = () => { chartRange = '7d'; load(); };
+  $('#ch24h').onclick = () => { chartRange = '24h'; load(); };
+  $('#dnsRefresh').onclick = () => post('api/admin/dns-filter', { refresh: true }, '🔄 อัปเดต Blocklist แล้ว', $('#dnsRefresh'));
+  $('#dnsCustomBtn').onclick = () => {
+    const df = ADMIN.dnsFilter || { customAllow: [], customBlock: [] };
+    modal(`<h2>🛡️ กำหนดโดเมน DNS เอง</h2><div class="form">
+      <label>✅ โดเมนที่อนุญาตเสมอ (Allowlist · 1 โดเมนต่อบรรทัด)</label>
+      <textarea id="dfAllow" rows="4" placeholder="example.com">${esc((df.customAllow || []).join('\n'))}</textarea>
+      <label>🚫 โดเมนที่บล็อกเพิ่ม (Blocklist · 1 โดเมนต่อบรรทัด)</label>
+      <textarea id="dfBlock" rows="4" placeholder="badsite.com">${esc((df.customBlock || []).join('\n'))}</textarea>
+      <button id="dfSave" style="margin-top:10px">💾 บันทึก</button>
+    </div>`);
+    $('#dfSave').onclick = () => post('api/admin/dns-filter', {
+      allow: $('#dfAllow').value.split('\n').map((s) => s.trim()).filter(Boolean),
+      block: $('#dfBlock').value.split('\n').map((s) => s.trim()).filter(Boolean),
+    }, '✅ บันทึกรายการ DNS แล้ว', $('#dfSave')).then(() => $('#modal').classList.remove('on'));
+  };
+
   document.querySelectorAll('[data-approve]').forEach((b) => b.onclick = () => { const s = document.querySelector(`[data-days="${b.dataset.approve}"]`); post(`api/admin/requests/${b.dataset.approve}/decide`, { approve: true, days: s ? Number(s.value) : undefined }, '✅ อนุมัติแล้ว', b); });
-  document.querySelectorAll('[data-deny]').forEach((b) => b.onclick = () => { const note = prompt('เหตุผล (ส่งให้ผู้ขอ)', '') ; if (note !== null) post(`api/admin/requests/${b.dataset.deny}/decide`, { approve: false, note }, 'ปฏิเสธแล้ว', b); });
+  document.querySelectorAll('[data-deny]').forEach((b) => b.onclick = () => { const note = prompt('เหตุผล (ส่งให้ผู้ขอ)', ''); if (note !== null) post(`api/admin/requests/${b.dataset.deny}/decide`, { approve: false, note }, 'ปฏิเสธแล้ว', b); });
   document.querySelectorAll('[data-ustat]').forEach((b) => b.onclick = () => post(`api/admin/users/${encodeURIComponent(b.dataset.ustat)}`, { status: b.dataset.v }, 'อัปเดตแล้ว', b));
   document.querySelectorAll('[data-udel]').forEach((b) => b.onclick = () => { if (confirm(`ลบ ${b.dataset.udel} และทุกเครื่องของเขา?`)) act(b, () => api(`api/admin/users/${encodeURIComponent(b.dataset.udel)}`, { method: 'DELETE' }), 'ลบแล้ว'); });
   document.querySelectorAll('[data-uedit]').forEach((b) => b.onclick = () => {
     const x = ADMIN.users.find((y) => y.email === b.dataset.uedit);
-    modal(`<h2>แก้ ${esc(x.name)}</h2><div style="text-align:left">
-      <label class="mut">ชื่อ</label><input id="ename" value="${esc(x.name)}">
-      <label class="mut">บทบาท</label><select id="erole"><option value="member" ${x.role === 'member' ? 'selected' : ''}>member</option><option value="admin" ${x.role === 'admin' ? 'selected' : ''}>admin</option></select>
-      <label class="mut">จำนวนเครื่องสูงสุด</label><input id="elimit" type="number" min="0" max="50" value="${x.deviceLimit}">
-      <label class="mut">พอร์ตบนเครื่อง homelab ที่ให้เพิ่ม (คั่นด้วย ,) เช่น 8123</label><input id="eports" value="${esc((x.extraPorts || []).join(','))}">
+    modal(`<h2>แก้ ${esc(x.name)}</h2><div class="form">
+      <label>ชื่อ</label><input id="ename" value="${esc(x.name)}">
+      <label>บทบาท</label><select id="erole"><option value="member" ${x.role === 'member' ? 'selected' : ''}>member</option><option value="admin" ${x.role === 'admin' ? 'selected' : ''}>admin</option></select>
+      <label>จำนวนเครื่องสูงสุด</label><input id="elimit" type="number" min="0" max="50" value="${x.deviceLimit}">
+      <label>พอร์ตบนเครื่อง homelab ที่ให้เพิ่ม (คั่นด้วย ,) เช่น 8123</label><input id="eports" value="${esc((x.extraPorts || []).join(','))}">
       <button id="esave" style="margin-top:12px">บันทึก</button></div>`);
     $('#esave').onclick = () => post(`api/admin/users/${encodeURIComponent(x.email)}`, { name: $('#ename').value, role: $('#erole').value, deviceLimit: Number($('#elimit').value), extraPorts: $('#eports').value.split(',').map((s) => s.trim()).filter(Boolean).map(Number) }, 'บันทึกแล้ว', $('#esave')).then(() => $('#modal').classList.remove('on'));
   });
+
   document.querySelectorAll('[data-prof]').forEach((s) => s.onchange = () => post(`api/admin/devices/${s.dataset.prof}`, { profile: s.value }, 'เปลี่ยนโปรไฟล์แล้ว'));
+  document.querySelectorAll('[data-dnsp]').forEach((s) => s.onchange = () => post(`api/admin/devices/${s.dataset.dnsp}`, { dnsPolicy: s.value }, 'เปลี่ยนโหมดกรอง DNS แล้ว'));
   document.querySelectorAll('[data-inet]').forEach((s) => s.onchange = () => { if (!/^-?\d+$/.test(s.value)) return; post(`api/admin/devices/${s.dataset.inet}`, { internetDays: Number(s.value) }, 'อัปเดตสิทธิ์ออกเน็ตแล้ว'); });
+  document.querySelectorAll('[data-dcfg]').forEach((b) => b.onclick = () => { const d = ADMIN.devices.find((x) => x.id === b.dataset.dcfg); if (d) openDeviceConfigModal(d); });
+  document.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => act(b, async () => {
+    const r = await api(`api/admin/devices/${b.dataset.ml}/magic-link`, { method: 'POST', body: { variant: 'apps', minutes: 15 } });
+    await navigator.clipboard.writeText(r.link).catch(() => {});
+    modal(`<h2>🔗 ลิงก์ตั้งค่าด่วน (15 นาที)</h2><p class="mut">ส่งให้ญาติทาง LINE ได้เลย เปิดแล้วเห็น QR + ปุ่มโหลด .conf ทันทีโดยไม่ต้องล็อกอิน</p><code style="display:block;padding:10px;margin:10px 0">${esc(r.link)}</code><button class="sec" onclick="navigator.clipboard.writeText(${JSON.stringify(r.link)}).then(()=>toast('📋 คัดลอกแล้ว'))">📋 คัดลอกลิงก์</button>`);
+  }));
+  document.querySelectorAll('[data-mlrev]').forEach((a) => a.onclick = (e) => { e.preventDefault(); act(null, () => api(`api/admin/magic-links/${a.dataset.mlrev}`, { method: 'DELETE' }), 'ยกเลิกลิงก์ด่วนแล้ว'); });
   document.querySelectorAll('[data-dstat]').forEach((b) => b.onclick = () => post(`api/admin/devices/${b.dataset.dstat}`, { status: b.dataset.v }, 'อัปเดตแล้ว', b));
   document.querySelectorAll('[data-dext]').forEach((b) => b.onclick = () => post(`api/admin/devices/${b.dataset.dext}`, { extendDays: 180 }, 'ต่ออายุแล้ว', b));
   document.querySelectorAll('[data-ddel]').forEach((b) => b.onclick = () => { if (confirm('ลบเครื่องนี้?')) act(b, () => api(`api/devices/${b.dataset.ddel}`, { method: 'DELETE' }), 'ลบแล้ว'); });
@@ -315,6 +546,16 @@ function bindAdmin() {
     await navigator.clipboard.writeText(r.link).catch(() => {});
     toast('🎟️ สร้างแล้ว (คัดลอกลิงก์ให้แล้ว)');
   });
+  $('#p2pAdd').onclick = () => post('api/admin/p2p', {
+    fromDeviceId: $('#p2pFrom').value,
+    toDeviceId: $('#p2pToDev').value,
+    toIp: $('#p2pToIp').value,
+    ports: $('#p2pPorts').value,
+    proto: $('#p2pProto').value,
+    hours: Number($('#p2pHours').value),
+    note: $('#p2pNote').value,
+  }, '✅ เพิ่มกฎเชื่อมข้ามเครื่องแล้ว', $('#p2pAdd'));
+  document.querySelectorAll('[data-p2pdel]').forEach((b) => b.onclick = () => act(b, () => api(`api/admin/p2p/${b.dataset.p2pdel}`, { method: 'DELETE' }), 'ยกเลิกกฎ P2P แล้ว'));
 }
 
 // ── shell ─────────────────────────────────────────────────────────────────

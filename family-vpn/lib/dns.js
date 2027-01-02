@@ -1,8 +1,9 @@
 'use strict';
-// Minimal split-horizon DNS for VPN clients ("MagicDNS-lite").
-// Clients use 10.10.10.1:53, which lab-wireguard DNATs to <dnsBind>:<dnsPort> here.
-//   - names in `overrides()` (homelab.tail…ts.net, *.fam device names) are answered locally
-//   - everything else is relayed verbatim to public resolvers (UDP, TCP on truncation/TCP queries)
+// Multi-policy split-horizon DNS for VPN clients (Phase B):
+//   - Port dnsPort     (5454) -> policy 'off'    (split DNS only, raw upstream)
+//   - Port dnsPort + 1 (5455) -> policy 'ads'    (ad-block + trackers + malware)
+//   - Port dnsPort + 2 (5456) -> policy 'family' (ads + adult/gambling + SafeSearch)
+// Clients always query 10.10.10.1:53; lab-wireguard FV_DNAT routes each device IP to its policy port.
 
 const dgram = require('dgram');
 const net = require('net');
@@ -31,7 +32,7 @@ function parseQuestion(msg) {
     };
 }
 
-function buildAnswer(query, q, ip, rcode = 0) {
+function buildAnswer(query, q, ip, rcode = 0, ttl = 60) {
     const question = query.subarray(12, q.end);
     const answers = [];
     if (ip && q.type === TYPE_A && rcode === 0) {
@@ -39,7 +40,7 @@ function buildAnswer(query, q, ip, rcode = 0) {
         rr.writeUInt16BE(0xc00c, 0); // pointer to the question name
         rr.writeUInt16BE(TYPE_A, 2);
         rr.writeUInt16BE(1, 4);
-        rr.writeUInt32BE(60, 6);
+        rr.writeUInt32BE(ttl, 6);
         rr.writeUInt16BE(4, 10);
         ip.split('.').forEach((o, i) => rr.writeUInt8(parseInt(o, 10), 12 + i));
         answers.push(rr);
@@ -55,17 +56,25 @@ function buildAnswer(query, q, ip, rcode = 0) {
 }
 
 class SplitDns {
-    constructor({ bind, port, upstream, zone, overrides, log }) {
+    constructor({ bind, port, upstream, zone, overrides, filter, log }) {
         this.bind = bind;
         this.port = port;
+        this.policyPorts = [
+            { policy: 'off', port: port },
+            { policy: 'ads', port: port + 1 },
+            { policy: 'family', port: port + 2 },
+        ];
         this.upstream = upstream;
         this.zone = zone; // e.g. "fam" -> unknown *.fam names get NXDOMAIN instead of leaking upstream
         this.overrides = overrides; // () => Map(name -> ipv4)
+        this.filter = filter || null;
         this.log = log || (() => {});
-        this.stats = { local: 0, forwarded: 0, failed: 0 };
+        this.stats = { local: 0, forwarded: 0, blocked: 0, safesearch: 0, failed: 0 };
+        this.sockets = [];
+        this.listening = false;
     }
 
-    localAnswer(msg) {
+    localAnswer(msg, policy = 'off') {
         const q = parseQuestion(msg);
         if (!q) return null;
         const map = this.overrides();
@@ -77,6 +86,17 @@ class SplitDns {
             this.stats.local += 1;
             return buildAnswer(msg, q, null, 3); // NXDOMAIN
         }
+        if (this.filter && policy && policy !== 'off') {
+            const verdict = this.filter.check(q.name, policy);
+            if (verdict.action === 'block') {
+                this.stats.blocked += 1;
+                return buildAnswer(msg, q, q.type === TYPE_A ? '0.0.0.0' : null, 0, 60);
+            }
+            if (verdict.action === 'rewrite' && verdict.ip) {
+                this.stats.safesearch += 1;
+                return buildAnswer(msg, q, verdict.ip, 0, 300); // AAAA -> empty NOERROR so IPv6 cannot bypass SafeSearch
+            }
+        }
         return null;
     }
 
@@ -84,9 +104,9 @@ class SplitDns {
         return new Promise((resolve) => {
             if (idx >= this.upstream.length) { this.stats.failed += 1; return resolve(null); }
             const sock = dgram.createSocket('udp4');
-            const timer = setTimeout(() => { sock.close(); resolve(this.forwardUdp(msg, idx + 1)); }, 2500);
-            sock.on('message', (reply) => { clearTimeout(timer); sock.close(); this.stats.forwarded += 1; resolve(reply); });
-            sock.on('error', () => { clearTimeout(timer); sock.close(); resolve(this.forwardUdp(msg, idx + 1)); });
+            const timer = setTimeout(() => { try { sock.close(); } catch (_) {} resolve(this.forwardUdp(msg, idx + 1)); }, 2500);
+            sock.on('message', (reply) => { clearTimeout(timer); try { sock.close(); } catch (_) {} this.stats.forwarded += 1; resolve(reply); });
+            sock.on('error', () => { clearTimeout(timer); try { sock.close(); } catch (_) {} resolve(this.forwardUdp(msg, idx + 1)); });
             sock.send(msg, 53, this.upstream[idx]);
         });
     }
@@ -105,21 +125,24 @@ class SplitDns {
             });
             s.on('data', (c) => {
                 buf = Buffer.concat([buf, c]);
-                if (buf.length >= 2 && buf.length >= 2 + buf.readUInt16BE(0)) done(buf.subarray(2, 2 + buf.readUInt16BE(0)));
+                if (buf.length >= 2 && buf.length >= 2 + buf.readUInt16BE(0)) {
+                    this.stats.forwarded += 1;
+                    done(buf.subarray(2, 2 + buf.readUInt16BE(0)));
+                }
             });
         });
     }
 
-    start() {
-        this.udp = dgram.createSocket('udp4');
-        this.udp.on('message', async (msg, rinfo) => {
-            const reply = this.localAnswer(msg) || await this.forwardUdp(msg);
-            if (reply) this.udp.send(reply, rinfo.port, rinfo.address);
+    startPolicy({ policy, port }) {
+        const udp = dgram.createSocket('udp4');
+        udp.on('message', async (msg, rinfo) => {
+            const reply = this.localAnswer(msg, policy) || await this.forwardUdp(msg);
+            if (reply) udp.send(reply, rinfo.port, rinfo.address);
         });
-        this.udp.on('error', (e) => this.retry(`udp ${e.message}`));
-        this.udp.bind(this.port, this.bind);
+        udp.on('error', (e) => this.retry(`udp:${port} ${e.message}`));
+        udp.bind(port, this.bind);
 
-        this.tcp = net.createServer((sock) => {
+        const tcp = net.createServer((sock) => {
             let buf = Buffer.alloc(0);
             sock.setTimeout(8000, () => sock.destroy());
             sock.on('error', () => {});
@@ -128,7 +151,7 @@ class SplitDns {
                 while (buf.length >= 2 && buf.length >= 2 + buf.readUInt16BE(0)) {
                     const msg = buf.subarray(2, 2 + buf.readUInt16BE(0));
                     buf = buf.subarray(2 + msg.length);
-                    const reply = this.localAnswer(msg) || await this.forwardTcp(msg);
+                    const reply = this.localAnswer(msg, policy) || await this.forwardTcp(msg);
                     if (!reply) { sock.destroy(); return; }
                     const len = Buffer.alloc(2);
                     len.writeUInt16BE(reply.length);
@@ -136,9 +159,20 @@ class SplitDns {
                 }
             });
         });
-        this.tcp.on('error', (e) => this.retry(`tcp ${e.message}`));
-        this.tcp.on('listening', () => { this.listening = true; this.log(`split DNS listening on ${this.bind}:${this.port} (udp+tcp)`); });
-        this.tcp.listen(this.port, this.bind);
+        tcp.on('error', (e) => this.retry(`tcp:${port} ${e.message}`));
+        tcp.on('listening', () => {
+            if (policy === 'off') {
+                this.listening = true;
+                this.log(`split DNS listening on ${this.bind}:${this.port}-${this.port + 2} (off/ads/family udp+tcp)`);
+            }
+        });
+        tcp.listen(port, this.bind);
+        this.sockets.push(udp, tcp);
+    }
+
+    start() {
+        this.stop();
+        for (const entry of this.policyPorts) this.startPolicy(entry);
     }
 
     // The docker bridge IP can vanish while the lab network is recreated; keep retrying.
@@ -152,8 +186,10 @@ class SplitDns {
     }
 
     stop() {
-        try { this.udp.close(); } catch (_) { /* already closed */ }
-        try { this.tcp.close(); } catch (_) { /* already closed */ }
+        for (const s of this.sockets) {
+            try { s.close(); } catch (_) { /* already closed */ }
+        }
+        this.sockets = [];
     }
 }
 

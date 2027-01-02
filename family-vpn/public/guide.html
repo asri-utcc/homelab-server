@@ -264,6 +264,7 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
     </div>
     <div class="toc-group">
       <div class="toc-title">ตั้งค่าเพิ่มเติม</div>
+      <a href="#sec-v2">ฟีเจอร์ขั้นสูง เฟส A–D (ใหม่!)</a>
       <a href="#sec-google">เปิดปุ่ม Login ด้วย Google</a>
       <a href="#sec-iot">เพิ่มอุปกรณ์ IoT / ESP32</a>
     </div>
@@ -732,6 +733,23 @@ details.ts .body{padding:0 16px 14px;border-top:1px solid #21262d;font-size:14px
         <div class="bar"><span>สำรอง config + รายชื่อสมาชิก/เครื่อง (เก็บไฟล์ลับให้ปลอดภัย!)</span><button class="copy-btn" data-copy="tar -czf ~/family-vpn-backup-$(date +%F).tgz -C ~ .config/family-vpn">คัดลอก</button></div>
         <pre>tar -czf ~/family-vpn-backup-$(date +%F).tgz -C ~ .config/family-vpn</pre>
       </div>
+    </section>
+
+    <section id="sec-v2" data-keywords="เฟส ddns watchdog backup adblock dns safesearch fam quota speed tc curfew p2p rotate key magic link relay tcp wss esp32 telegram vpnlist">
+      <h2>🚀 ฟีเจอร์ขั้นสูง (เฟส A–D — เหนือกว่า Tailscale)</h2>
+      <div class="scroll"><table>
+        <tr><th>ฟีเจอร์</th><th>ทำงานยังไง / กดใช้ตรงไหน</th></tr>
+        <tr><td><b>🛡️ Watchdog &amp; Backup (เฟส A)</b></td><td>Cron ทุก 5 นาทีรัน <code>/home/dev/.local/bin/family-vpn-watchdog</code> เช็ก <code>/healthz</code> ถ้าระบบค้างจะรีสตาร์ต PM2 อัตโนมัติ + เก็บ snapshot 7 วันใน <code>~/.config/family-vpn/backups/</code> (คู่กับ backup เข้ารหัสขึ้น Google Drive รายวัน)</td></tr>
+        <tr><td><b>🌐 DDNS Monitor &amp; เตือนหมดอายุ</b></td><td>เทียบ IP บ้านจริงกับ <code>asri-minipc.thaiddns.com</code> ทุก 5 นาที ถ้าไม่ตรงแจ้ง Telegram ทันที + เตือนหมดอายุล่วงหน้า 7 วัน/1 วัน และสิทธิ์ออกเน็ตล่วงหน้า 24 ชม.</td></tr>
+        <tr><td><b>🚫 DNS กันโฆษณา + SafeSearch (เฟส B)</b></td><td>เลือกได้รายเครื่อง 3 โหมด: <b>ไม่กรอง (:5454)</b> / <b>กันโฆษณา+เว็บหลอก (:5455 · OISD small)</b> / <b>โหมดครอบครัว+เด็ก (:5456 · กันเว็บผู้ใหญ่/พนัน + บังคับ SafeSearch Google/YouTube/Bing/DDG)</b> แก้ Allow/Block เพิ่มเองได้ในหน้าแอดมิน</td></tr>
+        <tr><td><b>🏷️ ชื่อสั้น <code>.fam</code></b></td><td>เมื่อต่อ VPN พิมพ์ชื่อสั้นได้เลย: <code>pos.fam</code> (Mizan POS), <code>english.fam</code> (BrightSpeak), <code>iot.fam</code>, <code>files.fam</code>, <code>vpn.fam</code>, <code>ha.fam</code> (ยังบังคับสิทธิ์พอร์ต 8123 เหมือนเดิม)</td></tr>
+        <tr><td><b>⚡ จำกัดความเร็ว + โควต้า + เคอร์ฟิว</b></td><td>กดปุ่ม <b>⚙️ ตั้งค่า</b> ที่เครื่องใดก็ได้ ตั้งความเร็ว Mbps (Linux <code>tc</code> HTB บน <code>wg0</code>), โควต้า GB/วัน (รีเซ็ตเที่ยงคืนไทย), ตารางเวลาไทย (คุมเฉพาะออกเน็ตหรือทั้งเครื่อง), และ <b>👁️ เฝ้าเตือนหลุด</b> (เช่น คอมร้านขาดเกิน 15 นาทีในเวลาร้าน → แจ้ง Telegram ทันที)</td></tr>
+        <tr><td><b>🤖 ควบคุมผ่าน Telegram ครบชุด</b></td><td>คำขอใหม่เด้งพร้อมปุ่ม <b>อนุมัติ / ไม่อนุมัติ / ข้ามไว้ก่อน</b> ทันที + พิมพ์ <code>/vpn</code> ดูคิวและสถานะระบบ, พิมพ์ <code>/vpnlist</code> ระงับเครื่อง/ตัดออกเน็ต/เปิด-ปิดเฝ้าหลุดได้จากแชทเลย</td></tr>
+        <tr><td><b>🔀 P2P / LAN ชั่วคราว (เฟส C)</b></td><td>เปิดให้เครื่องคุยกันข้ามเครื่องหรือเข้า IP LAN เฉพาะพอร์ตได้ เช่น ซ่อมคอมทาง RDP 3389 (ตั้งหมดอายุ 2 ชม. อัตโนมัติ) หรือแชร์ปริ้นเตอร์ 9100</td></tr>
+        <tr><td><b>🔄 หมุนคีย์ + 🔗 ลิงก์ด่วน 15 นาที</b></td><td><b>🔄 คีย์</b> = ออกคีย์ใหม่โดยคง IP และสิทธิ์เดิมทั้งหมด (กันไฟล์หลุด) · <b>🔗 ลิงก์ด่วน</b> = ลิงก์ 15 นาทีให้ญาติเปิดสแกน QR ได้เลยโดยไม่ต้องล็อกอิน/OTP</td></tr>
+        <tr><td><b>🛡️ TCP/TLS Fallback Relay</b></td><td>กรณีต่อ Wi-Fi โรงแรม/ออฟฟิศที่บล็อก UDP 51820 กด <b>🛡️ TCP</b> โหลด <code>fv-relay.py</code> (Python stdlib ไม่ต้องลงอะไรเพิ่ม) + <code>*-tcp.conf</code> วิ่งผ่าน WSS/TLS พอร์ต 10000 แทน (ไม่ต้องเช่า VPS)</td></tr>
+        <tr><td><b>📡 ESP32 Ready-to-Flash (เฟส D)</b></td><td>อุปกรณ์ <code>iot</code> กดโหลดไฟล์ <b><code>wg_config.h</code></b> ไปวางในโปรเจกต์ Arduino / ESP-IDF ได้เลย (ผูก MQTT VIP <code>10.10.10.1:1883/8883</code> + เปิดเฝ้าเตือนหลุด 24/7 อัตโนมัติ)</td></tr>
+      </table></div>
     </section>
 
     <div style="text-align:center;color:var(--mut);font-size:13px;padding-top:6px">

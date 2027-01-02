@@ -110,12 +110,13 @@ def arrive_card(since_ts: float, kwh_start: float | None) -> str | None:
     hours = mins / 60
     k = energy_kwh_now()
     used_kwh = (k - kwh_start) if (k is not None and kwh_start is not None and k >= kwh_start) else None
-    watch_labels = set(c.get('arrive_cam_labels') or ['หน้าบ้าน', 'นอกบ้าน2'])
+    watch_labels = set(c.get('arrive_cam_labels') or ['ประตูรั้ว', 'โรงรถ'])
     people = []
     try:
         import camera_watch
         ev = camera_watch.history(hours or 1)
-        people = [e for e in ev if (e['people'] or e['packages']) and e.get('label') in watch_labels]
+        # ครอบครัวอยู่บ้านทั้งวัน — สรุปเฉพาะเหตุการณ์ที่เคยแจ้ง (กลางคืน/พัสดุ/น่าสงสัย) ไม่ใช่ทุกคนที่เดินผ่าน
+        people = [e for e in ev if (e['alert'] or e['packages']) and e.get('label') in watch_labels]
     except Exception as e:  # camera table may not exist yet
         L.log('arrive recap camera skipped:', e)
     # Skip noisy "arrived home" message on short/uneventful trips

@@ -12,7 +12,7 @@ embeddings and load no local model.
 | 2 | Weekly Life Review PDF, plus a วาฮิด phone summary | `weekly_review.py` | Sun 20:00 |
 | 3 | One-brain semantic search (Obsidian, memories, calls, photo OCR, PhD) | `semantic_search.py` | index hourly :45 |
 | 4 | Presence: leave/arrive cards, Away Mode, one-tap switch-off (whitelist) | `presence_watch.py` | inside the bot, every 60 s |
-| 5 | AI cameras (diff → Gemini vision, event log, away/night alerts) | `camera_watch.py` | PM2 `lifeos-camwatch` |
+| 5 | AI cameras — live Xiaomi P2P frames (diff → Gemini vision, event log, night/parcel/suspicious alerts) | `camera_watch.py`, `xiaomi_cam.py` | PM2 `lifeos-camwatch` + `go2rtc` |
 | 6 | Monthly restore drill (real extract + sqlite integrity + pg_restore) | `restore_drill.py` | 2nd of month 04:50 |
 | 7 | Integrity canary (dpkg -V, page-cache vs O_DIRECT, kernel errors) | `integrity_canary.py` | daily 04:20 |
 | 8 | omsin DB secrets moved to `omsin/.env` (600), HA token 640 | — | — |
@@ -36,4 +36,14 @@ Deploy: `pm2 start ecosystem.config.js && pm2 save`. The cron lines are in the u
 Safety notes
 - The bot answers only `TELEGRAM_CHAT_ID`. `haoff:` only switches entities in `presence.json → offer_off`. The swiftlet-house prefixes are hard-blocked.
 - `camera_watch` budget is ≤ 90 vision calls/hour with a 90 s per-camera cooldown. Snapshots are kept 14 days.
+- Cameras = Asri's own house only: CW500 Dual `isa.camera.500dh` (lens 1 ประตูรั้ว, lens 2 โรงรถ) + PTZ `chuangmi.camera.ipc019` (ในบ้าน, log only).
+  The other Mi cameras on the account (046a01 ×4, C301, 2nd CW500) are at บ้านอาเยาะ and are not watched.
+- HA xiaomi_miot can't show these two (it only proxies the last cloud motion clip: 500dh → "视频文件被删除", Free Home
+  Surveillance thumbnails → "storageId invalidate"). Instead `xiaomi_cam.MiCam.miss_url` asks Mi cloud for one-shot P2P keys
+  with HA's stored login, and local go2rtc (PM2 `go2rtc`, 127.0.0.1:1984, inline config so keys never hit disk) pulls live
+  frames: sd for diffing, 2.5K/1080p for vision. ufw allows UDP from 192.168.1.24 and .19 (CS2 replies from random ports) —
+  if a camera's DHCP IP changes, add a ufw rule for the new IP (or reserve the IPs on the router).
+- Alert rules assume the family is home all day: no alert for people in daytime or just because the owner is away;
+  alert on people outside 22:00–05:00, parcels 07:00–21:00 (gate), Gemini `suspicious` at any time; nothing within 15 min
+  of the owner arriving home. Tune in `~/.gemini/life-os/cameras.json` → `camera_rules`.
 - PDFs come from `lab-browser pdf`, which only accepts http(s), so `L.html_to_pdf` serves the folder on a throwaway loopback port.

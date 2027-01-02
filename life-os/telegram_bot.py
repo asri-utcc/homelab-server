@@ -126,11 +126,11 @@ def cmd_cam(args):
 def cmd_camnow(_):
     def job():
         import camera_watch
-        for e, label in camera_watch.cfg()['cameras'].items():
-            b = camera_watch.snap(e)
+        for e, label, spec in camera_watch.cams(camera_watch.cfg()):
+            b = camera_watch.snap_cam(e, spec, hd=True)
             if b:
                 f = INBOX / f'cam-{label}.jpg'
-                f.write_bytes(b)
+                f.write_bytes(camera_watch.vision_jpeg(b))
                 TG.send_file(f, caption=f'📷 {L.esc(label)} {L.now():%H:%M}', method='sendPhoto', field='photo',
                              chat_id=OWNER)
     bg(job, label='camnow')
